@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 
 // Allocation is deterministic, recorded once, and never refreshed by a push.
 // A legacy PR may adopt the new allocation once; its already-spent calls survive.
-export const MIN_ATTEMPTS = 30;
-export const HARD_ATTEMPT_CAP = 90;
+import { MAX_ATTEMPTS, MAX_ADAPTIVE_ATTEMPTS } from './review-contract.mjs';
+export const MIN_ATTEMPTS = MAX_ATTEMPTS;
+export const HARD_ATTEMPT_CAP = MAX_ADAPTIVE_ATTEMPTS;
 export function allocateAttempts(initialBatches) {
   if (!Number.isSafeInteger(initialBatches) || initialBatches < 0) throw new Error('Invalid batch estimate');
   return Math.min(HARD_ATTEMPT_CAP, Math.max(MIN_ATTEMPTS, 4 * initialBatches));

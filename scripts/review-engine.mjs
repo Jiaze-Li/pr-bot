@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { filePriority } from './review-shards.mjs';
 import {
-  MAX_ATTEMPTS, MAX_FINDINGS, MAX_ROUNDS, SCHEMA_VERSION, SEVERITIES, STALL_LIMIT, isBlocking,
+  MAX_FINDINGS, MAX_ROUNDS, SCHEMA_VERSION, SEVERITIES, STALL_LIMIT, isBlocking, attemptLimit,
 } from './review-contract.mjs';
 
 // A claimed attempt with no result for this long is a crashed or killed run. Above the workflow's job timeout.
@@ -67,8 +67,12 @@ export function planRun({ pr, requestedHead, read, now = Date.now(), mergeBase }
   if (state.completed_rounds >= MAX_ROUNDS) {
     return { action: 'budget_stop', stopCode: 'round_limit', reason: `All review rounds are used (${MAX_ROUNDS}/${MAX_ROUNDS}); HEAD ${pr.head_sha.slice(0, 12)} was not reviewed and no further automatic round starts.`, state, ...(rebased ? { rebase: mergeBase } : {}) };
   }
-  if (state.attempts_used >= MAX_ATTEMPTS) {
-    return { action: 'budget_stop', stopCode: 'budget', reason: `Model execution budget used up (${MAX_ATTEMPTS}/${MAX_ATTEMPTS}); HEAD ${pr.head_sha.slice(0, 12)} cannot be reviewed automatically.`, state, ...(rebased ? { rebase: mergeBase } : {}) };
+  // A legacy terminal budget/capacity stop may adopt the new policy once, after exact-context preflight.
+  // Already allocated PRs never replenish their budget; other legacy exhausted states remain closed.
+  const legacyCapacity = state.attempt_budget === undefined && state.status === 'STOPPED' && ['budget', 'capacity'].includes(state.stop_code);
+  const budget = attemptLimit(state);
+  if (state.attempts_used >= budget && !legacyCapacity) {
+    return { action: 'budget_stop', stopCode: 'budget', reason: `Model execution budget used up (${budget}/${budget}); HEAD ${pr.head_sha.slice(0, 12)} cannot be reviewed automatically.`, state, ...(rebased ? { rebase: mergeBase } : {}) };
   }
   if (state.head_sha === pr.head_sha && !rebased && state.stalled_attempts >= STALL_LIMIT) {
     return { action: 'hold', reason: 'repeated attempts on this HEAD made no progress; owner intervention or manual review is required', state };
@@ -82,9 +86,10 @@ export function planRun({ pr, requestedHead, read, now = Date.now(), mergeBase }
 // it no longer names a concluding HEAD, so it can neither be reused nor be mistaken for progress on the current scope.
 const reopened = (state) => ({ ...state, completed_rounds: state.completed_rounds - 1, completed_head_sha: null });
 
-const baseFrom = (prev) => ({
+const baseFrom = (prev, budget = prev?.attempt_budget) => ({
   completed_rounds: prev?.completed_rounds ?? 0, completed_head_sha: prev?.completed_head_sha ?? null,
   attempts_used: prev?.attempts_used ?? 0,
+  ...(budget === undefined ? {} : { attempt_budget: budget }),
 });
 
 function interrupted(state, now) {
@@ -93,29 +98,29 @@ function interrupted(state, now) {
 }
 
 // STOPPED without a model call (budget, rounds exhausted, scope too large...). Attempts are untouched.
-export function stoppedState({ prev, repo, prNumber, head, scope, reason, now, stalled = false, stopCode }) {
+export function stoppedState({ prev, repo, prNumber, head, scope, reason, now, stalled = false, stopCode, budget }) {
   const same = prev && prev.head_sha === head;
   return {
     schema_version: SCHEMA_VERSION, repo, pr_number: Number(prNumber), head_sha: head, status: 'STOPPED', reason: clamp(reason, 800), ...(stopCode ? { stop_code: stopCode } : {}),
-    ...baseFrom(prev), stalled_attempts: stalled ? STALL_LIMIT : (same ? prev.stalled_attempts : 0),
+    ...baseFrom(prev, budget), stalled_attempts: stalled ? STALL_LIMIT : (same ? prev.stalled_attempts : 0),
     scope: scope ?? prev.scope, reviewed_files: same && scope && sameScope(scope, prev.scope) ? [...prev.reviewed_files] : [],
     findings: (prev?.findings ?? []).map((f) => ({ ...f })), updated_at: iso(now),
   };
 }
 
 // The attempt is recorded HERE, before the model is called. `spend: false` is the no-model path (empty scope).
-export function claimAttempt({ prev, repo, prNumber, head, scope, now, spend = true }) {
+export function claimAttempt({ prev, repo, prNumber, head, scope, now, spend = true, budget }) {
   const keep = Boolean(prev) && prev.head_sha === head && sameScope(prev.scope, scope);
   const attempts = (prev?.attempts_used ?? 0) + (spend ? 1 : 0);
   const state = {
     schema_version: SCHEMA_VERSION, repo, pr_number: Number(prNumber), head_sha: head, status: 'IN_PROGRESS', reason: '',
-    ...baseFrom(prev), attempts_used: attempts, stalled_attempts: keep ? prev.stalled_attempts : 0,
+    ...baseFrom(prev, budget), attempts_used: attempts, stalled_attempts: keep ? prev.stalled_attempts : 0,
     scope, reviewed_files: keep ? [...prev.reviewed_files] : [],
     // A finding last checked on another HEAD must be re-verified here; its old verdict says nothing about this code.
     findings: (prev?.findings ?? []).map((f) => (f.checked_head_sha === head ? { ...f } : { ...f, verification: 'OPEN' })),
     updated_at: iso(now), claimed_at: iso(now),
   };
-  state.reason = `Review round ${state.completed_rounds + 1} of ${MAX_ROUNDS} in progress: attempt ${attempts}/${MAX_ATTEMPTS}, ${state.reviewed_files.length}/${scope.total_files} file(s) reviewed.`;
+  state.reason = `Review round ${state.completed_rounds + 1} of ${MAX_ROUNDS} in progress: attempt ${attempts}/${attemptLimit(state)}, ${state.reviewed_files.length}/${scope.total_files} file(s) reviewed.`;
   return state;
 }
 
@@ -261,7 +266,7 @@ export function applyBatch({ state, assigned, output, needsRead, reads, now }) {
     ...state, findings, reviewed_files: reviewed, stalled_attempts: progress ? 0 : state.stalled_attempts + 1,
     updated_at: iso(now), claimed_at: iso(now),
   };
-  next.reason = `Review round ${state.completed_rounds + 1} of ${MAX_ROUNDS} in progress: attempt ${state.attempts_used}/${MAX_ATTEMPTS}, ${reviewed.length}/${state.scope.total_files} file(s) reviewed.`;
+  next.reason = `Review round ${state.completed_rounds + 1} of ${MAX_ROUNDS} in progress: attempt ${state.attempts_used}/${attemptLimit(state)}, ${reviewed.length}/${state.scope.total_files} file(s) reviewed.`;
   return { state: next, credited, overflow, progress };
 }
 

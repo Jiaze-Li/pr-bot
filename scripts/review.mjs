@@ -12,17 +12,18 @@ import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { postCommitStatus } from './commit-status.mjs';
 import {
-  BOT_LOGIN, MAX_ATTEMPTS, MAX_ROUNDS, MAX_SCOPE_FILES, STALL_LIMIT, commitStatusFor, isBlocking, parseComment, readState, renderComment,
+  BOT_LOGIN, MAX_ROUNDS, MAX_SCOPE_FILES, STALL_LIMIT, commitStatusFor, isBlocking, parseComment, readState, renderComment,
 } from './review-contract.mjs';
 import {
   BATCH_LIMITS, applyBatch, claimAttempt, concludeRound, discardAttempt, failAttempt, isCovered, makeScope, maxReadCalls, countBatches, nextBatch, overflowState,
   parseBatchOutput, planRun, readCallsFor, stopRun, stoppedState, pauseRun, matchesContinuation,
 } from './review-engine.mjs';
 import { DEFAULT_IGNORE, assertDiffCoverage, decodeGitPath, matchesIgnore, parseIgnorePatterns, splitDiffByFile } from './review-shards.mjs';
+import { allocateAttempts } from './review-planning.mjs';
 
 const API = 'https://api.github.com';
 
-// Total worst case per PR, all rounds, rerun and HEAD changes included: MAX_ATTEMPTS x (turns, nominal USD, minutes).
+// Total worst case per PR is the fixed allocation for that PR times the per-execution limits.
 export const DEFAULT_LIMITS = Object.freeze({ maxTurns: 14, maxBudgetUsd: 0.5, timeoutMs: 8 * 60 * 1000 });
 export const RUN_LIMITS = Object.freeze({ maxAttempts: 8, maxWallMs: 30 * 60 * 1000, maxConsecutiveFailures: 2 });
 export const DIAGNOSTICS_PREFIX = 'REVIEW_DIAGNOSTICS';
@@ -488,16 +489,19 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
     return result({ status: 'STOPPED' });
   }
 
-  // The whole PR must fit the attempts that are left, or no attempt is spent on it.
+  // Allocate once from complete first-pass workload, including for an eligible legacy state.
+  // All previously spent calls remain charged, even when adopting the new policy.
+  const budget = plan.state?.attempt_budget ?? allocateAttempts(countBatches({ files: scopeFiles, bytesOf: (file) => byPath.get(file).bytes, readsOf, maxReads: turnReads }));
+  // The whole outstanding scope must fit the attempts that are left, or no attempt is spent on it.
   {
     const keep = plan.state && plan.state.head_sha === head && plan.state.scope.files_sha256 === scope.files_sha256 && plan.state.scope.merge_base_sha === scope.merge_base_sha;
     const done = new Set(keep ? plan.state.reviewed_files : []);
     const todo = scopeFiles.filter((file) => !done.has(file));
-    const left = MAX_ATTEMPTS - (plan.state?.attempts_used ?? 0);
+    const left = budget - (plan.state?.attempts_used ?? 0);
     const need = countBatches({ files: todo, bytesOf: (file) => byPath.get(file).bytes, readsOf, maxReads: turnReads });
     if (need > left) {
-      const stopped = stoppedState({ prev: plan.state, repo: target, prNumber, head, scope, now: now(), stopCode: 'capacity',
-        reason: `${todo.length} file(s) still to review need at least ${need} model executions (a batch is at most ${BATCH_LIMITS.maxFiles} files or about ${Math.round(BATCH_LIMITS.targetBytes / 1000)} KB of diff), but only ${left} of ${MAX_ATTEMPTS} remain for this pull request. Split the pull request or review it manually.` });
+      const stopped = stoppedState({ prev: plan.state, repo: target, prNumber, head, scope, now: now(), stopCode: 'capacity', budget,
+        reason: `${todo.length} file(s) still to review need at least ${need} model executions (a batch is at most ${BATCH_LIMITS.maxFiles} files or about ${Math.round(BATCH_LIMITS.targetBytes / 1000)} KB of diff), but only ${left} of ${budget} remain for this pull request. Split the pull request or review it manually.` });
       await store.write(stopped);
       await project(github, stopped, log);
       return result({ status: 'STOPPED' });
@@ -513,11 +517,11 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
   let shrink = 0;
   let batchNo = 0;
   // A failed execution retries the SAME batch with the fallback provider. It is not a free retry: the next loop
-  // iteration records a new attempt before calling it, so the PR's 30-execution budget bounds both providers.
+  // iteration records a new attempt before calling it, so the PR's lifetime allocation bounds both providers.
   let pendingFallback = null;
 
   if (scopeFiles.length === 0) { // nothing reviewable: the round concludes without a model call
-    const claimed = claimAttempt({ prev: current, repo: target, prNumber, head, scope, now: now(), spend: false });
+    const claimed = claimAttempt({ prev: current, repo: target, prNumber, head, scope, now: now(), spend: false, budget });
     return finish(concludeRound(claimed, now()));
   }
 
@@ -527,21 +531,21 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
     const remaining = scopeFiles.filter((file) => !reviewed.has(file));
     const attemptsUsed = current?.attempts_used ?? 0;
     const stalled = sameScope ? current.stalled_attempts : 0;
-    const hardStop = attemptsUsed >= MAX_ATTEMPTS ? ['budget', `Model execution budget used up (${MAX_ATTEMPTS}/${MAX_ATTEMPTS})`]
+    const hardStop = attemptsUsed >= budget ? ['budget', `Model execution budget used up (${budget}/${budget})`]
       : stalled >= STALL_LIMIT ? [lastFailureKind === 'technical_failure' ? 'technical_failure' : 'no_progress', 'Repeated attempts on this HEAD made no progress']
       : consecutiveUnproductive >= RUN_LIMITS.maxConsecutiveFailures ? [lastFailureKind || 'no_progress', `${consecutiveUnproductive} consecutive attempts made no progress (${lastFailureKind === 'technical_failure' ? 'latest attempt failed to execute' : 'latest result added no evidence'})`] : null;
     const sliceReason = modelCalls >= RUN_LIMITS.maxAttempts ? `This run used its ${RUN_LIMITS.maxAttempts} attempts`
       : now() - startedAt > RUN_LIMITS.maxWallMs ? 'This run reached its time limit' : null;
     if (hardStop || sliceReason) {
-      const base = current && current.status === 'IN_PROGRESS' ? current : claimAttempt({ prev: current, repo: target, prNumber, head, scope, now: now(), spend: false });
+      const base = current && current.status === 'IN_PROGRESS' ? current : claimAttempt({ prev: current, repo: target, prNumber, head, scope, now: now(), spend: false, budget });
       const coverage = `${remaining.length} of ${scope.total_files} file(s) not yet reviewed (${reviewed.size} done).`;
       if (!hardStop && modelCalls > 0 && sameScope && stalled === 0 && !pendingFallback
-        && countBatches({ files: remaining, bytesOf: (file) => byPath.get(file).bytes, readsOf, maxReads: turnReads }) <= MAX_ATTEMPTS - attemptsUsed) {
+        && countBatches({ files: remaining, bytesOf: (file) => byPath.get(file).bytes, readsOf, maxReads: turnReads }) <= budget - attemptsUsed) {
         const checkpoint = pauseRun(base, `${sliceReason}; ${coverage} Automatically continuing with the saved budget and coverage.`, now());
         return finish(checkpoint, { continuationAttempt: attemptsUsed });
       }
       const [code, reason] = hardStop || [lastFailureKind || 'capacity', sliceReason];
-      return finish(stopRun(base, `${reason}; ${coverage} ${attemptsUsed >= MAX_ATTEMPTS || stalled >= STALL_LIMIT ? 'No further automatic attempt for this HEAD.' : 'No automatic continuation; request review again if appropriate.'}`, now(), code));
+      return finish(stopRun(base, `${reason}; ${coverage} ${attemptsUsed >= budget || stalled >= STALL_LIMIT ? 'No further automatic attempt for this HEAD.' : 'No automatic continuation; request review again if appropriate.'}`, now(), code));
     }
 
     // The PR must still be at this HEAD before another attempt is recorded.
@@ -552,7 +556,7 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
       return { action: 'run', reason: plan.reason, status: base?.status, modelCalls };
     }
 
-    const claimed = claimAttempt({ prev: current, repo: target, prNumber, head, scope, now: now() });
+    const claimed = claimAttempt({ prev: current, repo: target, prNumber, head, scope, now: now(), budget });
     await store.write(claimed); // the attempt is durable BEFORE the model is called; if this fails, no model runs
     await project(github, claimed, log);
 

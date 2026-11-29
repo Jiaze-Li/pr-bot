@@ -10,7 +10,9 @@ export const STATUS_CONTEXT = 'claude-review-bot/review';
 export const BOT_LOGIN = 'jiaze-claude-review-bot[bot]';
 
 export const MAX_ROUNDS = 3; // complete review conclusions per PR
-export const MAX_ATTEMPTS = 30; // model executions per PR, ever
+export const MAX_ATTEMPTS = 30; // legacy budget and minimum allocation
+export const MAX_ADAPTIVE_ATTEMPTS = 90; // absolute lifetime ceiling
+export const attemptLimit = (state) => state?.attempt_budget ?? MAX_ATTEMPTS;
 export const STALL_LIMIT = 4; // consecutive attempts on one HEAD without new coverage or definitive blocker verification
 export const MAX_FINDINGS = 40;
 export const MAX_SCOPE_FILES = 400;
@@ -59,7 +61,8 @@ export function validateState(state, expected = {}) {
   if (state.completed_head_sha !== null && !(typeof state.completed_head_sha === 'string' && SHA_RE.test(state.completed_head_sha))) errors.push('completed_head_sha must be a SHA or null');
   if (state.completed_rounds === 0 && state.completed_head_sha !== null) errors.push('completed_head_sha without a completed round');
   // completed_rounds > 0 with a null completed_head_sha is valid: the last concluded round is being redone because its diff changed.
-  if (!Number.isInteger(state.attempts_used) || state.attempts_used < 0 || state.attempts_used > MAX_ATTEMPTS) errors.push('attempts_used out of range');
+  if (state.attempt_budget !== undefined && (!Number.isInteger(state.attempt_budget) || state.attempt_budget < MAX_ATTEMPTS || state.attempt_budget > MAX_ADAPTIVE_ATTEMPTS)) errors.push('attempt_budget out of range');
+  if (!Number.isInteger(state.attempts_used) || state.attempts_used < 0 || state.attempts_used > attemptLimit(state)) errors.push('attempts_used out of range');
   if (!Number.isInteger(state.stalled_attempts) || state.stalled_attempts < 0) errors.push('stalled_attempts must be a non-negative integer');
   const scope = state.scope;
   if (!scope || typeof scope !== 'object' || !SHA_RE.test(scope.merge_base_sha ?? '') || !/^[0-9a-f]{64}$/.test(scope.files_sha256 ?? '')
@@ -84,7 +87,7 @@ export function validateState(state, expected = {}) {
     if (state.status === 'READY' && (!concluded || blocking)) errors.push('READY needs a completed round on this HEAD and no unresolved P0-P2');
     if (state.status === 'CHANGES_REQUESTED' && (!concluded || !blocking || (state.completed_rounds < 1 || state.completed_rounds >= MAX_ROUNDS))) errors.push('CHANGES_REQUESTED needs a completed non-final round on this HEAD with a blocking finding');
     if (state.status === 'IN_PROGRESS' && (state.attempts_used < 1 || typeof state.claimed_at !== 'string')) errors.push('IN_PROGRESS must have a recorded attempt');
-    if (state.continuation_pending && (concluded || state.attempts_used >= MAX_ATTEMPTS || state.completed_rounds >= MAX_ROUNDS || state.stalled_attempts !== 0 || state.reviewed_files.length >= scope.total_files)) errors.push('continuation requires unfinished work, remaining budget and progress');
+    if (state.continuation_pending && (concluded || state.attempts_used >= attemptLimit(state) || state.completed_rounds >= MAX_ROUNDS || state.stalled_attempts !== 0 || state.reviewed_files.length >= scope.total_files)) errors.push('continuation requires unfinished work, remaining budget and progress');
     if (concluded && state.reviewed_files.length) errors.push('a completed round carries no partial progress');
   }
   return { ok: errors.length === 0, errors };
@@ -97,7 +100,7 @@ const safeText = (value, max) => String(value ?? '').replace(/<!--/g, '<​!--')
 export function renderComment(state) {
   const head = (extra) => [
     MARKER, '```json', JSON.stringify(state, null, 2), '```', '',
-    `**Review: ${state.status}** (rounds ${state.completed_rounds}/${MAX_ROUNDS}, attempts ${state.attempts_used}/${MAX_ATTEMPTS}, HEAD \`${state.head_sha.slice(0, 12)}\`)`,
+    `**Review: ${state.status}** (rounds ${state.completed_rounds}/${MAX_ROUNDS}, attempts ${state.attempts_used}/${attemptLimit(state)}, HEAD \`${state.head_sha.slice(0, 12)}\`)`,
     '', safeText(state.reason, 800), ...extra,
   ];
   const pending = state.scope.total_files - state.reviewed_files.length;
