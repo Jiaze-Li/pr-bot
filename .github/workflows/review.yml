@@ -1,7 +1,7 @@
 name: Review
 run-name: Review ${{ inputs.target_repo }}#${{ inputs.pr_number }} trigger ${{ inputs.source_comment_id }}
 
-# The one review workflow for every non-draft PR. Dispatched only by the webhook Worker. State lives in ONE bot
+# The one review workflow for every non-draft PR. Dispatched by the webhook Worker or its own bounded continuation. State lives in ONE bot
 # comment (<!-- agent-delivery:v1 -->, schema_version 2); see docs/review-contract.md.
 
 on:
@@ -13,7 +13,8 @@ on:
       head_sha: { description: PR head SHA captured by the webhook, required: true, type: string }
       trigger_user: { description: GitHub login that caused the event, required: true, type: string }
       source_comment_id: { description: Trigger ID for traceability only, required: true, type: string }
-      source_kind: { description: comment or pull_request, required: false, default: comment, type: string }
+      source_kind: { description: comment or pull_request or continuation, required: false, default: comment, type: string }
+      continuation_attempt: { description: Internal checkpoint attempt number; empty for ordinary triggers, required: false, default: '', type: string }
 
 permissions:
   contents: read
@@ -85,6 +86,7 @@ jobs:
           HEAD_SHA: ${{ inputs.head_sha }}
           BASE_SHA: ${{ inputs.base_sha }}
           EXPECTED_REVIEW_AUTHOR: ${{ steps.app-token.outputs.app-slug }}[bot]
+          CONTINUATION_ATTEMPT: ${{ inputs.continuation_attempt }}
         run: node scripts/review.mjs plan
 
       - name: Checkout exact PR head temporarily
@@ -112,7 +114,9 @@ jobs:
           mkdir -p .review-context
           gh pr view "$PR_NUMBER" --repo "$TARGET_REPO" --json number,title,body,author,baseRefName,headRefName,baseRefOid,headRefOid > .review-context/pr.json
           [[ "$(jq -r '.headRefOid' .review-context/pr.json)" == "$HEAD_SHA" ]] || { echo "PR head moved before review started" >&2; exit 1; }
-          merge_base="$(gh api "repos/${TARGET_REPO}/compare/${BASE_SHA}...${HEAD_SHA}" --jq '.merge_base_commit.sha')"
+          live_base="$(jq -r '.baseRefOid' .review-context/pr.json)"
+          [[ "$live_base" =~ ^[0-9a-f]{40}$ ]] || { echo "GitHub did not return a valid base SHA" >&2; exit 1; }
+          merge_base="$(gh api "repos/${TARGET_REPO}/compare/${live_base}...${HEAD_SHA}" --jq '.merge_base_commit.sha')"
           [[ "$merge_base" =~ ^[0-9a-f]{40}$ ]] || { echo "GitHub did not return a valid merge-base SHA" >&2; exit 1; }
           if ! git -C target cat-file -e "${merge_base}^{commit}" 2>/dev/null; then
             auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
@@ -140,6 +144,7 @@ jobs:
       # Always runs after the plan: it re-reads the PR and the state comment, then reuses, stops, or (only if still
       # needed and allowed) records each attempt durably BEFORE calling the model.
       - name: Run or reuse the review
+        id: review
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           STATUS_TOKEN: ${{ steps.status-token.outputs.token }}
@@ -149,6 +154,7 @@ jobs:
           HEAD_SHA: ${{ inputs.head_sha }}
           BASE_SHA: ${{ inputs.base_sha }}
           EXPECTED_REVIEW_AUTHOR: ${{ steps.app-token.outputs.app-slug }}[bot]
+          CONTINUATION_ATTEMPT: ${{ inputs.continuation_attempt }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # Model selection. Unset REVIEW_PROVIDER keeps the production reviewer on Claude, with no fallback.
           REVIEW_PROVIDER: ${{ vars.REVIEW_PROVIDER }}
@@ -172,3 +178,45 @@ jobs:
           SAFE_REPO_DIR: safe-target
           REVIEW_CONTEXT_DIR: .review-context
         run: node scripts/review.mjs run
+
+      # The model step never receives this control-repository token. The App already has Actions dispatch
+      # permission for the control repository (the webhook uses it); request only that permission here.
+      - name: Create least-privilege continuation token
+        id: continuation-token
+        if: steps.review.outputs.continuation_attempt != ''
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-actions: write
+
+      - name: Queue the next review slice
+        if: steps.review.outputs.continuation_attempt != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          STATUS_TOKEN: ${{ steps.status-token.outputs.token }}
+          STATUS_STRICT: ${{ vars.REQUIRE_STATUS_CHECK }}
+          TARGET_REPO: ${{ inputs.target_repo }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+          EXPECTED_REVIEW_AUTHOR: ${{ steps.app-token.outputs.app-slug }}[bot]
+          CONTINUATION_ATTEMPT: ${{ steps.review.outputs.continuation_attempt }}
+          CONTROL_TOKEN: ${{ steps.continuation-token.outputs.token }}
+          CONTROL_REPO: ${{ github.repository }}
+          CONTROL_REF: ${{ github.ref_name }}
+        run: node scripts/review.mjs continue
+
+      - name: Close a failed continuation checkpoint
+        if: failure() && steps.app-token.outcome == 'success' && (steps.review.outputs.continuation_attempt != '' || inputs.continuation_attempt != '')
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          STATUS_TOKEN: ${{ steps.status-token.outputs.token }}
+          STATUS_STRICT: ${{ vars.REQUIRE_STATUS_CHECK }}
+          TARGET_REPO: ${{ inputs.target_repo }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+          EXPECTED_REVIEW_AUTHOR: ${{ steps.app-token.outputs.app-slug }}[bot]
+          CONTINUATION_ATTEMPT: ${{ steps.review.outputs.continuation_attempt || inputs.continuation_attempt }}
+        run: node scripts/review.mjs abort-continuation

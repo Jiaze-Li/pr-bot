@@ -51,7 +51,7 @@ export function planRun({ pr, requestedHead, read, now = Date.now(), mergeBase }
   let state = read.kind === 'ok' ? read.state : null;
   if (!state) return { action: 'run', reason: 'first review of this pull request', state: null };
 
-  if (state.status === 'IN_PROGRESS') {
+  if (state.status === 'IN_PROGRESS' && !state.continuation_pending) {
     const startedAt = Date.parse(state.claimed_at);
     if (!Number.isFinite(startedAt) || now - startedAt < IN_PROGRESS_TIMEOUT_MS) return { action: 'wait_in_progress', reason: 'a review attempt is still running', state };
     state = interrupted(state, now); // the attempt stays spent; nothing is credited
@@ -65,13 +65,13 @@ export function planRun({ pr, requestedHead, read, now = Date.now(), mergeBase }
   if (rebased && state.completed_head_sha === pr.head_sha) state = reopened(state);
   if (state.completed_head_sha === pr.head_sha) return { action: 'reuse', reason: 'a complete review already exists for this HEAD', state };
   if (state.completed_rounds >= MAX_ROUNDS) {
-    return { action: 'budget_stop', reason: `All review rounds are used (${MAX_ROUNDS}/${MAX_ROUNDS}); HEAD ${pr.head_sha.slice(0, 12)} was not reviewed and no further automatic round starts.`, state, ...(rebased ? { rebase: mergeBase } : {}) };
+    return { action: 'budget_stop', stopCode: 'round_limit', reason: `All review rounds are used (${MAX_ROUNDS}/${MAX_ROUNDS}); HEAD ${pr.head_sha.slice(0, 12)} was not reviewed and no further automatic round starts.`, state, ...(rebased ? { rebase: mergeBase } : {}) };
   }
   if (state.attempts_used >= MAX_ATTEMPTS) {
-    return { action: 'budget_stop', reason: `Model execution budget used up (${MAX_ATTEMPTS}/${MAX_ATTEMPTS}); HEAD ${pr.head_sha.slice(0, 12)} cannot be reviewed automatically.`, state, ...(rebased ? { rebase: mergeBase } : {}) };
+    return { action: 'budget_stop', stopCode: 'budget', reason: `Model execution budget used up (${MAX_ATTEMPTS}/${MAX_ATTEMPTS}); HEAD ${pr.head_sha.slice(0, 12)} cannot be reviewed automatically.`, state, ...(rebased ? { rebase: mergeBase } : {}) };
   }
   if (state.head_sha === pr.head_sha && !rebased && state.stalled_attempts >= STALL_LIMIT) {
-    return { action: 'hold', reason: 'repeated attempts on this HEAD made no progress; push a new commit to continue', state };
+    return { action: 'hold', reason: 'repeated attempts on this HEAD made no progress; owner intervention or manual review is required', state };
   }
   return { action: 'run', reason: `review round ${state.completed_rounds + 1} for this HEAD`, state, ...(rebased ? { rebase: mergeBase } : {}) };
 }
@@ -89,14 +89,14 @@ const baseFrom = (prev) => ({
 
 function interrupted(state, now) {
   const { claimed_at, ...rest } = state; // eslint-disable-line no-unused-vars
-  return { ...rest, status: 'STOPPED', reason: `Attempt ${state.attempts_used} was interrupted before it reported a result; it stays spent and nothing was credited.`, stalled_attempts: state.stalled_attempts + 1, updated_at: iso(now) };
+  return { ...rest, status: 'STOPPED', stop_code: 'technical_failure', reason: `Attempt ${state.attempts_used} was interrupted before it reported a result; it stays spent and nothing was credited.`, stalled_attempts: state.stalled_attempts + 1, updated_at: iso(now) };
 }
 
 // STOPPED without a model call (budget, rounds exhausted, scope too large...). Attempts are untouched.
-export function stoppedState({ prev, repo, prNumber, head, scope, reason, now, stalled = false }) {
+export function stoppedState({ prev, repo, prNumber, head, scope, reason, now, stalled = false, stopCode }) {
   const same = prev && prev.head_sha === head;
   return {
-    schema_version: SCHEMA_VERSION, repo, pr_number: Number(prNumber), head_sha: head, status: 'STOPPED', reason: clamp(reason, 800),
+    schema_version: SCHEMA_VERSION, repo, pr_number: Number(prNumber), head_sha: head, status: 'STOPPED', reason: clamp(reason, 800), ...(stopCode ? { stop_code: stopCode } : {}),
     ...baseFrom(prev), stalled_attempts: stalled ? STALL_LIMIT : (same ? prev.stalled_attempts : 0),
     scope: scope ?? prev.scope, reviewed_files: same && scope && sameScope(scope, prev.scope) ? [...prev.reviewed_files] : [],
     findings: (prev?.findings ?? []).map((f) => ({ ...f })), updated_at: iso(now),
@@ -119,10 +119,21 @@ export function claimAttempt({ prev, repo, prNumber, head, scope, now, spend = t
   return state;
 }
 
-// Marks a state that was neither concluded nor continued (technical stop, HEAD moved, time up). Keeps all progress.
-export function stopRun(state, reason, now) {
-  const { claimed_at, ...rest } = state; // eslint-disable-line no-unused-vars
-  return { ...rest, status: 'STOPPED', reason: clamp(reason, 800), updated_at: iso(now) };
+// Yield only after a completed attempt and real progress. The single comment is the checkpoint; no new attempt is claimed.
+export function pauseRun(state, reason, now) {
+  return { ...state, status: 'IN_PROGRESS', continuation_pending: true, reason: clamp(reason, 800), updated_at: iso(now), claimed_at: iso(now) };
+}
+
+// A pending checkpoint is not a running model lease. An exact dispatch may consume it once; a stale/duplicate dispatch cannot.
+export function matchesContinuation(state, head, attempt) {
+  return state?.status === 'IN_PROGRESS' && state.continuation_pending === true
+    && state.head_sha === head && /^[1-9]\d*$/.test(String(attempt)) && state.attempts_used === Number(attempt);
+}
+
+// Terminal for this automatic execution, not an assertion that the code is defective. Preserve coverage and spend.
+export function stopRun(state, reason, now, stopCode) {
+  const { claimed_at, continuation_pending, stop_code, ...rest } = state; // eslint-disable-line no-unused-vars
+  return { ...rest, status: 'STOPPED', reason: clamp(reason, 800), ...(stopCode ? { stop_code: stopCode } : {}), updated_at: iso(now) };
 }
 
 // An attempt that produced nothing usable (provider failure, bad output, crash): spent, nothing credited.
@@ -132,7 +143,7 @@ export function failAttempt(state, now) {
 
 // A result for a HEAD that is no longer current is never credited: only the spent attempt remains.
 export function discardAttempt(state, newHead, now) {
-  return stopRun({ ...state, stalled_attempts: state.stalled_attempts + 1 }, `HEAD moved to ${String(newHead ?? 'unknown').slice(0, 12)} during the attempt; its result was discarded and the attempt stays spent.`, now);
+  return stopRun({ ...state, stalled_attempts: state.stalled_attempts + 1 }, `HEAD moved to ${String(newHead ?? 'unknown').slice(0, 12)} during the attempt; its result was discarded and the attempt stays spent.`, now, 'scope_changed');
 }
 
 export function isCovered(state, scopeFiles) {
@@ -237,16 +248,25 @@ export function applyBatch({ state, assigned, output, needsRead, reads, now }) {
   }
   const credited = creditedFiles({ assigned, coverage: output.coverage, needsRead, reads });
   const reviewed = [...new Set([...state.reviewed_files, ...credited])].sort();
+  // Resolving a pending blocker on this HEAD is useful even without additional coverage. Only a first,
+  // evidence-backed definitive verification counts; repeated verdicts, contradictions and P3 do not.
+  const verifiedBlocker = state.findings.some((before) => {
+    if (!isBlocking(before) || (before.checked_head_sha === head && before.verification !== 'UNCERTAIN')) return false;
+    const verdict = output.verdicts.get(before.id);
+    const after = findings.find((f) => f.id === before.id);
+    return ['FIXED', 'STILL_OPEN'].includes(verdict) && after?.checked_head_sha === head && after.verification === verdict;
+  });
+  const progress = credited.some((p) => !state.reviewed_files.includes(p)) || verifiedBlocker;
   const next = {
-    ...state, findings, reviewed_files: reviewed, stalled_attempts: credited.some((p) => !state.reviewed_files.includes(p)) ? 0 : state.stalled_attempts + 1,
+    ...state, findings, reviewed_files: reviewed, stalled_attempts: progress ? 0 : state.stalled_attempts + 1,
     updated_at: iso(now), claimed_at: iso(now),
   };
   next.reason = `Review round ${state.completed_rounds + 1} of ${MAX_ROUNDS} in progress: attempt ${state.attempts_used}/${MAX_ATTEMPTS}, ${reviewed.length}/${state.scope.total_files} file(s) reviewed.`;
-  return { state: next, credited, overflow };
+  return { state: next, credited, overflow, progress };
 }
 
 export function overflowState(state, now) {
-  return { ...stopRun(state, `More blocking findings than the ${MAX_FINDINGS} the review state can record; fix the listed ones and push for a new review.`, now), stalled_attempts: STALL_LIMIT };
+  return { ...stopRun(state, `More blocking findings than the ${MAX_FINDINGS} the review state can record; fix the listed ones and push for a new review.`, now, 'findings_overflow'), stalled_attempts: STALL_LIMIT };
 }
 
 // Coverage is complete: turn the accumulated progress into this round's conclusion, counted in the SAME state.
@@ -257,7 +277,7 @@ export function concludeRound(state, now) {
     ? { ...f, verification: 'UNCERTAIN', checked_head_sha: head } : { ...f }));
   const round = state.completed_rounds + 1;
   const blocking = findings.filter(isBlocking);
-  const { claimed_at, ...rest } = state; // eslint-disable-line no-unused-vars
+  const { claimed_at, continuation_pending, stop_code, ...rest } = state; // eslint-disable-line no-unused-vars
   const next = { ...rest, findings, completed_rounds: round, completed_head_sha: head, reviewed_files: [], stalled_attempts: 0, updated_at: iso(now) };
   const skipped = state.scope.skipped_files ? ` ${state.scope.skipped_files} file(s) were outside the review scope (ignore rules or binary content).` : '';
   if (!blocking.length) {
@@ -269,6 +289,7 @@ export function concludeRound(state, now) {
   } else {
     const open = blocking.filter((f) => f.verification !== 'OPEN').length;
     next.status = 'STOPPED';
+    next.stop_code = 'round_limit';
     next.reason = `Final round complete: ${blocking.length} blocking finding(s) remain (${open} still open or uncertain); no further automatic review.${skipped}`;
   }
   return next;
