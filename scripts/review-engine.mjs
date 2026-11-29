@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { filePriority } from './review-shards.mjs';
 import {
-  MAX_ATTEMPTS, MAX_FINDINGS, MAX_ROUNDS, SCHEMA_VERSION, SEVERITIES, STALL_LIMIT, isBlocking,
+  MAX_FINDINGS, MAX_ROUNDS, SCHEMA_VERSION, SEVERITIES, STALL_LIMIT, isBlocking, attemptLimit,
 } from './review-contract.mjs';
 
 // A claimed attempt with no result for this long is a crashed or killed run. Above the workflow's job timeout.
@@ -29,7 +29,7 @@ export function makeScope({ mergeBase, files, skipped = 0 }) {
   const sorted = [...new Set(files)].sort();
   return { merge_base_sha: mergeBase, files_sha256: createHash('sha256').update(sorted.join('\n')).digest('hex'), total_files: sorted.length, skipped_files: skipped };
 }
-const sameScope = (a, b) => a.merge_base_sha === b.merge_base_sha && a.files_sha256 === b.files_sha256;
+export const sameScope = (a, b) => a.merge_base_sha === b.merge_base_sha && a.files_sha256 === b.files_sha256 && a.skipped_files === b.skipped_files && a.requirements_sha256 === b.requirements_sha256;
 
 // Compatibility repair: an old capacity preflight (NO model call) incorrectly
 // wrote stalled_attempts=STALL_LIMIT. Recognize only that historical STOPPED reason,
@@ -43,7 +43,7 @@ const wasCapacityPreflightStop = (state) => state?.status === 'STOPPED'
 // mergeBase: the merge-base the diff would be taken against now. A review (or its progress) done against another
 // merge-base covered a different diff, so the same HEAD is not reused (undefined = not looked up).
 // -> { action, reason, state? }  actions: skip | wait_draft | stop_untrusted | wait_in_progress | reuse | hold | budget_stop | run
-export function planRun({ pr, requestedHead, read, now = Date.now(), mergeBase }) {
+export function planRun({ pr, requestedHead, read, now = Date.now(), mergeBase, requirements }) {
   if (pr.state !== 'open') return { action: 'skip', reason: 'pull request is not open' };
   if (read.kind === 'conflict' || read.kind === 'invalid' || read.kind === 'legacy') return { action: 'stop_untrusted', reason: read.reason };
   if (pr.draft) return { action: 'wait_draft', reason: 'draft pull request: no review until it is marked ready' };
@@ -62,29 +62,38 @@ export function planRun({ pr, requestedHead, read, now = Date.now(), mergeBase }
   // Same HEAD, other merge-base: the diff is a different one. The round that concluded on the old diff is not a verdict on
   // this one and is not a third phase either: it is reopened (redone as the CURRENT phase, under the remaining attempts).
   const rebased = mergeBase !== undefined && state.scope.merge_base_sha !== mergeBase;
-  if (rebased && state.completed_head_sha === pr.head_sha) state = reopened(state);
+  const requirementDrift = requirements !== undefined && state.scope.requirements_sha256 !== undefined && state.scope.requirements_sha256 !== requirements;
+  const changedScope = rebased || requirementDrift;
+  const scopeUpdate = { ...(rebased ? { rebase: mergeBase } : {}), ...(requirementDrift ? { requirements } : {}) };
+  if (changedScope && state.completed_head_sha === pr.head_sha) state = reopened(state);
   if (state.completed_head_sha === pr.head_sha) return { action: 'reuse', reason: 'a complete review already exists for this HEAD', state };
   if (state.completed_rounds >= MAX_ROUNDS) {
-    return { action: 'budget_stop', stopCode: 'round_limit', reason: `All review rounds are used (${MAX_ROUNDS}/${MAX_ROUNDS}); HEAD ${pr.head_sha.slice(0, 12)} was not reviewed and no further automatic round starts.`, state, ...(rebased ? { rebase: mergeBase } : {}) };
+    return { action: 'budget_stop', stopCode: 'round_limit', reason: `All review rounds are used (${MAX_ROUNDS}/${MAX_ROUNDS}); HEAD ${pr.head_sha.slice(0, 12)} was not reviewed and no further automatic round starts.`, state, ...scopeUpdate };
   }
-  if (state.attempts_used >= MAX_ATTEMPTS) {
-    return { action: 'budget_stop', stopCode: 'budget', reason: `Model execution budget used up (${MAX_ATTEMPTS}/${MAX_ATTEMPTS}); HEAD ${pr.head_sha.slice(0, 12)} cannot be reviewed automatically.`, state, ...(rebased ? { rebase: mergeBase } : {}) };
+  // A legacy terminal budget/capacity stop may adopt the new policy once, after exact-context preflight.
+  // Already allocated PRs never replenish their budget; other legacy exhausted states remain closed.
+  const legacyCapacity = state.attempt_budget === undefined && state.status === 'STOPPED' && ['budget', 'capacity'].includes(state.stop_code);
+  const budget = attemptLimit(state);
+  if (state.attempts_used >= budget && !legacyCapacity) {
+    return { action: 'budget_stop', stopCode: 'budget', reason: `Model execution budget used up (${budget}/${budget}); HEAD ${pr.head_sha.slice(0, 12)} cannot be reviewed automatically.`, state, ...scopeUpdate };
   }
-  if (state.head_sha === pr.head_sha && !rebased && state.stalled_attempts >= STALL_LIMIT) {
+  if (state.head_sha === pr.head_sha && !changedScope && state.stalled_attempts >= STALL_LIMIT) {
     return { action: 'hold', reason: 'repeated attempts on this HEAD made no progress; owner intervention or manual review is required', state };
   }
-  return { action: 'run', reason: `review round ${state.completed_rounds + 1} for this HEAD`, state, ...(rebased ? { rebase: mergeBase } : {}) };
+  return { action: 'run', reason: `review round ${state.completed_rounds + 1} for this HEAD`, state, ...scopeUpdate };
 }
 
 // ---------------------------------------------------------------- state transitions
 
 // A concluded round whose diff has since changed (same HEAD, other merge-base) is reopened: its count goes back by one and
 // it no longer names a concluding HEAD, so it can neither be reused nor be mistaken for progress on the current scope.
-const reopened = (state) => ({ ...state, completed_rounds: state.completed_rounds - 1, completed_head_sha: null });
+const reopened = ({ completed_baseline, ...state }) => ({ ...state, completed_rounds: state.completed_rounds - 1, completed_head_sha: null });
 
-const baseFrom = (prev) => ({
+const baseFrom = (prev, budget = prev?.attempt_budget) => ({
   completed_rounds: prev?.completed_rounds ?? 0, completed_head_sha: prev?.completed_head_sha ?? null,
   attempts_used: prev?.attempts_used ?? 0,
+  ...(budget === undefined ? {} : { attempt_budget: budget }),
+  ...(prev?.completed_baseline ? { completed_baseline: prev.completed_baseline } : {}),
 });
 
 function interrupted(state, now) {
@@ -93,29 +102,33 @@ function interrupted(state, now) {
 }
 
 // STOPPED without a model call (budget, rounds exhausted, scope too large...). Attempts are untouched.
-export function stoppedState({ prev, repo, prNumber, head, scope, reason, now, stalled = false, stopCode }) {
+export function stoppedState({ prev, repo, prNumber, head, scope, reason, now, stalled = false, stopCode, budget }) {
   const same = prev && prev.head_sha === head;
   return {
     schema_version: SCHEMA_VERSION, repo, pr_number: Number(prNumber), head_sha: head, status: 'STOPPED', reason: clamp(reason, 800), ...(stopCode ? { stop_code: stopCode } : {}),
-    ...baseFrom(prev), stalled_attempts: stalled ? STALL_LIMIT : (same ? prev.stalled_attempts : 0),
+    ...baseFrom(prev, budget), stalled_attempts: stalled ? STALL_LIMIT : (same ? prev.stalled_attempts : 0),
     scope: scope ?? prev.scope, reviewed_files: same && scope && sameScope(scope, prev.scope) ? [...prev.reviewed_files] : [],
     findings: (prev?.findings ?? []).map((f) => ({ ...f })), updated_at: iso(now),
   };
 }
 
 // The attempt is recorded HERE, before the model is called. `spend: false` is the no-model path (empty scope).
-export function claimAttempt({ prev, repo, prNumber, head, scope, now, spend = true }) {
+export function claimAttempt({ prev, repo, prNumber, head, scope, now, spend = true, budget }) {
   const keep = Boolean(prev) && prev.head_sha === head && sameScope(prev.scope, scope);
+  // Legacy state without a requirements digest cannot supply coverage, but upgrading it must not forgive actual stalls.
+  const keepStall = keep || (prev?.head_sha === head && prev.scope.requirements_sha256 === undefined && prev.scope.merge_base_sha === scope.merge_base_sha && prev.scope.files_sha256 === scope.files_sha256);
   const attempts = (prev?.attempts_used ?? 0) + (spend ? 1 : 0);
+  if (prev?.attempt_budget !== undefined && budget !== undefined && prev.attempt_budget !== budget) throw new Error('attempt allocation is immutable');
+  if (attempts > (budget ?? attemptLimit(prev))) throw new Error('review attempt exceeds lifetime allocation');
   const state = {
     schema_version: SCHEMA_VERSION, repo, pr_number: Number(prNumber), head_sha: head, status: 'IN_PROGRESS', reason: '',
-    ...baseFrom(prev), attempts_used: attempts, stalled_attempts: keep ? prev.stalled_attempts : 0,
+    ...baseFrom(prev, budget), attempts_used: attempts, stalled_attempts: keepStall ? prev.stalled_attempts : 0,
     scope, reviewed_files: keep ? [...prev.reviewed_files] : [],
     // A finding last checked on another HEAD must be re-verified here; its old verdict says nothing about this code.
-    findings: (prev?.findings ?? []).map((f) => (f.checked_head_sha === head ? { ...f } : { ...f, verification: 'OPEN' })),
+    findings: (prev?.findings ?? []).map((f) => (f.checked_head_sha === head && keep ? { ...f } : { ...f, verification: 'OPEN', ...(f.checked_head_sha === head ? { checked_head_sha: null } : {}) })),
     updated_at: iso(now), claimed_at: iso(now),
   };
-  state.reason = `Review round ${state.completed_rounds + 1} of ${MAX_ROUNDS} in progress: attempt ${attempts}/${MAX_ATTEMPTS}, ${state.reviewed_files.length}/${scope.total_files} file(s) reviewed.`;
+  state.reason = `Review round ${state.completed_rounds + 1} of ${MAX_ROUNDS} in progress: attempt ${attempts}/${attemptLimit(state)}, ${state.reviewed_files.length}/${scope.total_files} file(s) reviewed.`;
   return state;
 }
 
@@ -261,7 +274,7 @@ export function applyBatch({ state, assigned, output, needsRead, reads, now }) {
     ...state, findings, reviewed_files: reviewed, stalled_attempts: progress ? 0 : state.stalled_attempts + 1,
     updated_at: iso(now), claimed_at: iso(now),
   };
-  next.reason = `Review round ${state.completed_rounds + 1} of ${MAX_ROUNDS} in progress: attempt ${state.attempts_used}/${MAX_ATTEMPTS}, ${reviewed.length}/${state.scope.total_files} file(s) reviewed.`;
+  next.reason = `Review round ${state.completed_rounds + 1} of ${MAX_ROUNDS} in progress: attempt ${state.attempts_used}/${attemptLimit(state)}, ${reviewed.length}/${state.scope.total_files} file(s) reviewed.`;
   return { state: next, credited, overflow, progress };
 }
 
@@ -270,8 +283,10 @@ export function overflowState(state, now) {
 }
 
 // Coverage is complete: turn the accumulated progress into this round's conclusion, counted in the SAME state.
-export function concludeRound(state, now) {
+export function concludeRound(state, now, revision = null) {
   const head = state.head_sha;
+  if (state.scope.requirements_sha256 && !revision && state.reviewed_files.length !== state.scope.total_files) throw new Error('cannot conclude without full current coverage or validated revision proof');
+  if (revision && (!state.scope.requirements_sha256 || !state.completed_baseline || revision.revision_from_sha !== state.completed_baseline.head_sha || !revision.reviewed_paths.every(p => state.reviewed_files.includes(p)))) throw new Error('invalid revision proof');
   // An earlier blocker nobody verified on this HEAD is not fixed: omission is UNCERTAIN.
   const findings = state.findings.map((f) => (f.severity !== 'P3' && f.verification !== 'FIXED' && f.checked_head_sha !== head
     ? { ...f, verification: 'UNCERTAIN', checked_head_sha: head } : { ...f }));
@@ -279,10 +294,12 @@ export function concludeRound(state, now) {
   const blocking = findings.filter(isBlocking);
   const { claimed_at, continuation_pending, stop_code, ...rest } = state; // eslint-disable-line no-unused-vars
   const next = { ...rest, findings, completed_rounds: round, completed_head_sha: head, reviewed_files: [], stalled_attempts: 0, updated_at: iso(now) };
+  if (state.scope.requirements_sha256) next.completed_baseline = { ...state.scope, head_sha: head, review_kind: revision ? 'revision' : 'full', ...(revision ?? {}) };
+  const coverage = revision ? `revision reviewed ${revision.reviewed_paths.length} of ${state.scope.total_files} files directly; prior coverage retained after impact verification` : `all ${state.scope.total_files} reviewable file(s) were covered`;
   const skipped = state.scope.skipped_files ? ` ${state.scope.skipped_files} file(s) were outside the review scope (ignore rules or binary content).` : '';
   if (!blocking.length) {
     next.status = 'READY';
-    next.reason = `Round ${round} complete: all ${state.scope.total_files} reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).${skipped}`;
+    next.reason = `Round ${round} complete: ${coverage} and there is no unresolved P0-P2 finding (P3 items are suggestions).${skipped}`;
   } else if (round < MAX_ROUNDS) {
     next.status = 'CHANGES_REQUESTED';
     next.reason = `Round ${round} complete: ${blocking.length} blocking finding(s) (P0-P2). Fix them together, run local checks, then push once for review round ${round + 1} of ${MAX_ROUNDS}.${skipped}`;

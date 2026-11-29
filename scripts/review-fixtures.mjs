@@ -59,6 +59,9 @@ export function buildFixtureCases() {
   add({ name: 'round 3 complete, prior P1 verified FIXED, READY', state: verifiedThird, head: h3, expected: { trusted: true, decision: decisionOf(verifiedThird) } });
   const higherBudget = { ...verifiedThird, attempts_used: 18 };
   add({ name: 'round 3 complete after 18 lifetime calls, READY', state: higherBudget, head: h3, expected: { trusted: true, decision: 'READY' } });
+  const adaptive = { ...verifiedThird, attempts_used: 39, attempt_budget: 40 };
+  add({ name: 'adaptive budget: round 3 complete after 39 of 40 calls, READY', state: adaptive, head: h3, expected: { trusted: true, decision: 'READY' } });
+  add({ name: 'adaptive budget: spent attempts exceed recorded allocation', state: { ...adaptive, attempts_used: 41 }, head: h3, expected: { trusted: false, decision: 'WAIT' } });
   const omittedThird = attempt({ prev: unfixed, head: h3, output: modelOutput() });
   add({ name: 'round 3 complete, prior P1 omitted, STOPPED', state: omittedThird, head: h3, expected: { trusted: true, decision: decisionOf(omittedThird) } });
   const docsAfterReady = attempt({ prev: fixed, head: h3, output: modelOutput({ prior: [{ id: 'F001', verification: 'FIXED', evidence: 'original fix still holds on this HEAD' }] }) });

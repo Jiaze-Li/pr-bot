@@ -19,7 +19,7 @@ You get one bot comment (the only record) and the `claude-review-bot/review` com
 | READY | the current commit is completely reviewed and has no unresolved P0/P1/P2 |
 | STOPPED | automatic review cannot continue; the comment says why and what is unreviewed |
 
-Up to three complete review rounds per PR, P3 never blocks, and the SAME hard cap of 30 model executions per PR (never reset by a new HEAD). The third round permits additional verification, not extra calls. Details: [docs/review-contract.md](docs/review-contract.md).
+Up to three complete review rounds per PR, P3 never blocks. First review covers the whole PR; a later small, bounded revision may reuse earlier coverage only after explicit read-backed impact verification, otherwise the bot reviews the full PR again. A lifetime allocation of 30–90 model executions is calculated once from the complete initial workload; neither a new HEAD nor a retry replenishes it. Details: [docs/review-contract.md](docs/review-contract.md).
 
 ## Layout
 
@@ -47,7 +47,7 @@ The review runs one provider. An optional second provider replaces it only when 
 | `GEMINI_MODEL` | `gemini-flash-latest` | Gemini model |
 | `GEMINI_THINKING_LEVEL` | `medium` | `minimal`, `low`, `medium`, `high` |
 
-Every execution - primary or fallback - is one attempt of the same 30-execution lifetime budget, recorded before the call; a fallback never buys extra attempts. All providers get the same prompt, the same Read/Glob/Grep gateway tools, the same result schema and the same validation. Each execution logs a `REVIEW_DIAGNOSTICS` line with the provider, model, token usage, duration and a nominal cost (the SDK's own estimate, or configured per-Mtok prices, or `unknown` - never a fake zero).
+Every execution - primary or fallback - is one attempt of the same allocated lifetime budget, recorded before the call; a fallback never buys extra attempts. All providers get the same prompt, the same Read/Glob/Grep gateway tools, the same result schema and the same validation. Each execution logs a `REVIEW_DIAGNOSTICS` line with the provider, model, token usage, duration and a nominal cost (the SDK's own estimate, or configured per-Mtok prices, or `unknown` - never a fake zero).
 
 Optional nominal prices per million tokens, used only for that diagnostics estimate: `DEEPSEEK_INPUT_PRICE_PER_MTOK`, `DEEPSEEK_OUTPUT_PRICE_PER_MTOK`, `DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK`, `GEMINI_INPUT_PRICE_PER_MTOK`, `GEMINI_OUTPUT_PRICE_PER_MTOK`, `GEMINI_CACHED_INPUT_PRICE_PER_MTOK`.
 
