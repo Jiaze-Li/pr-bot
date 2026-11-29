@@ -35,7 +35,7 @@ Decision is one of `READY | CHANGES_REQUESTED | STOPPED | WAIT`. `WAIT` is a dis
 3. `IN_PROGRESS` is `WAIT`. Otherwise the decision is the status.
 4. A `READY` that contradicts its own JSON (blocking finding, or `completed_head_sha != head_sha`) is invalid, hence `WAIT`.
 
-`STOPPED` on the current HEAD means automatic execution cannot continue; `reason` says why and what is unreviewed. If `completed_head_sha != head_sha` and budget remains, asking for a review again (`@jiaze-claude-review-bot review`) resumes it on the same PR.
+`STOPPED` on the current HEAD means automatic execution cannot continue; `reason` says why and what is unreviewed. A workflow-local attempt/time limit is a recoverable scheduling boundary, not a completed review or evidence of a code defect; the current implementation requires a new trigger to resume that work. If `completed_head_sha != head_sha` and budget remains, asking for a review again (`@jiaze-claude-review-bot review`) resumes it on the same PR.
 
 ## Three-round transition (backward-compatible schema_version 2)
 
