@@ -69,7 +69,8 @@ test('a crash after the attempt was recorded leaves it spent; a stale IN_PROGRES
   // simulate a hard kill: the comment is left IN_PROGRESS
   const s = stateOf(gh);
   const t0 = Date.parse(s.updated_at);
-  const midRun = { ...s, status: 'IN_PROGRESS', claimed_at: new Date(t0).toISOString() };
+  const { stop_code, ...previous } = s; // a running attempt cannot carry a terminal stop code
+  const midRun = { ...previous, status: 'IN_PROGRESS', claimed_at: new Date(t0).toISOString() };
   const { renderComment } = await import('../scripts/review-contract.mjs');
   gh.comments[0].body = renderComment(midRun);
   const fresh = scriptedProvider(all);
