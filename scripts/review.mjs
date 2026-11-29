@@ -62,6 +62,10 @@ export function createGithubClient({ fetchImpl = fetch, token, statusToken = '',
       if (!/^[0-9a-f]{40}$/.test(sha ?? '')) throw new Error('GitHub did not return a valid merge-base SHA');
       return sha;
     },
+    // GitHub Compare paginates commits, not changed files. Page 1 returns up to 300
+    // changed files for the ENTIRE comparison, even with per_page=1. Later pages
+    // omit files. revisionCandidates rejects a missing list or length >= 300.
+    // https://docs.github.com/en/rest/commits/commits#compare-two-commits
     async getRevisionComparison(from, to) {
       if (![from, to].every(s => /^[0-9a-f]{40}$/.test(s ?? ''))) throw new Error('invalid revision comparison SHA');
       return call('GET', `/repos/${target}/compare/${from}...${to}?per_page=1&page=1`);

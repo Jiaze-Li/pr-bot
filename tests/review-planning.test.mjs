@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { allocateAttempts, requirementsHash, revisionCandidates } from '../scripts/review-planning.mjs';
 import { attemptLimit, validateState, renderComment, BOT_LOGIN } from '../scripts/review-contract.mjs';
 import { makeScope } from '../scripts/review-engine.mjs';
-import { loadContext } from '../scripts/review.mjs';
+import { createGithubClient, loadContext } from '../scripts/review.mjs';
 import { MERGE_BASE, PR, REPO, fakeGithub, makeContext, contextFiles, model, review, scriptedProvider, sha } from './helpers/harness.mjs';
 
 test('allocation is proportional, bounded and deterministic', () => {
@@ -55,6 +55,56 @@ test('candidate planning never credits coverage from an incomplete or structural
   assert.equal(revisionCandidates({ ...args, comparison: { ...comparison, files: [] } }).mode,'full');
   assert.equal(revisionCandidates({ ...args, requirements: requirementsHash({ title: 'Task', body: 'changed' }) }).mode,'full');
   assert.equal(revisionCandidates({ ...args, findings: [{ severity: 'P2', path: 'outside.js' }] }).mode,'full');
+});
+
+// Contract-shaped regression, based on the observed first-page response from
+// SpinLab #249: 6d00cea8...29aa7e5a (two commits, two changed files).
+// With per_page=1, the first page contained both changed paths; the second page
+// contained the remaining commit and no files. The mock exercises our transport
+// and planner; the external API behavior is defined by GitHub's Compare docs.
+test('Compare page 1 with per_page=1 retains changed paths from the entire revision', async () => {
+  const old = sha('a'), head = sha('b');
+  const files = ['src/a.js', 'src/b.js', 'src/c.js'];
+  const scope = makeScope({ mergeBase: MERGE_BASE, files });
+  const requirements = requirementsHash({ title: 'Task', body: 'contract' });
+  const baseline = { ...scope, head_sha: old, requirements_sha256: requirements };
+  const firstPage = {
+    status: 'ahead', behind_by: 0, ahead_by: 2, total_commits: 2,
+    base_commit: { sha: old }, merge_base_commit: { sha: old },
+    commits: [{ sha: sha('c') }],
+    files: [
+      { filename: 'src/a.js', status: 'modified' },
+      { filename: 'src/b.js', status: 'modified' },
+    ],
+  };
+  const requests = [];
+  const github = createGithubClient({
+    target: REPO, prNumber: PR, token: 'test',
+    fetchImpl: async (url, options) => {
+      requests.push({ url, method: options.method });
+      return { ok: true, json: async () => firstPage };
+    },
+  });
+  const comparison = await github.getRevisionComparison(old, head);
+  assert.deepEqual(requests, [{ url: `https://api.github.com/repos/${REPO}/compare/${old}...${head}?per_page=1&page=1`, method: 'GET' }]);
+  assert.equal(comparison.commits.length, 1);
+  assert.equal(comparison.files.length, 2);
+  const candidate = revisionCandidates({ baseline, head, scope, files, requirements, comparison });
+  assert.equal(candidate.mode, 'revision');
+  assert.deepEqual(candidate.changed, ['src/a.js', 'src/b.js']);
+  assert.deepEqual(candidate.files, ['src/a.js', 'src/b.js']);
+});
+
+test('Compare missing file list or 300-file boundary forces full review', () => {
+  const old = sha('a'), head = sha('b');
+  const files = Array.from({ length: 301 }, (_, i) => `src/f${i}.js`);
+  const scope = makeScope({ mergeBase: MERGE_BASE, files });
+  const requirements = requirementsHash({ title: 'Task', body: 'contract' });
+  const baseline = { ...scope, head_sha: old, requirements_sha256: requirements };
+  const comparison = { status: 'ahead', behind_by: 0, base_commit: { sha: old }, merge_base_commit: { sha: old } };
+  const args = { baseline, head, scope, files, requirements };
+  assert.equal(revisionCandidates({ ...args, comparison }).mode, 'full');
+  assert.equal(revisionCandidates({ ...args, comparison: { ...comparison, files: files.slice(0, 300).map(filename => ({ filename, status: 'modified' })) } }).mode, 'full');
 });
 
 const related = ['src/a.js','src/b.js','src/c.js','src/d.js'];
