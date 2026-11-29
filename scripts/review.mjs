@@ -16,7 +16,7 @@ import {
 } from './review-contract.mjs';
 import {
   BATCH_LIMITS, applyBatch, claimAttempt, concludeRound, discardAttempt, failAttempt, isCovered, makeScope, maxReadCalls, countBatches, nextBatch, overflowState,
-  parseBatchOutput, planRun, readCallsFor, stopRun, stoppedState,
+  parseBatchOutput, planRun, readCallsFor, stopRun, stoppedState, pauseRun, matchesContinuation,
 } from './review-engine.mjs';
 import { DEFAULT_IGNORE, assertDiffCoverage, decodeGitPath, matchesIgnore, parseIgnorePatterns, splitDiffByFile } from './review-shards.mjs';
 
@@ -357,7 +357,47 @@ async function projectError(github, sha, description, log) {
   try { await github.postStatus(sha, { state: 'error', description: description.slice(0, 140) }); } catch (error) { log(`::warning::commit status not posted: ${String(error.message).slice(0, 160)}`); }
 }
 
-// -> { action, status?, modelCalls }.  planOnly: decide and report, touch nothing.
+// A continuation is scoped to the exact unfinished checkpoint. Recheck the PR and merge base, not merely event inputs.
+async function continuationProblem(github, pr, state) {
+  if (pr.state !== 'open' || pr.draft) return { code: 'pr_inactive', reason: 'PR is closed or Draft' };
+  if (pr.head_sha !== state.head_sha) return { code: 'scope_changed', reason: 'HEAD changed' };
+  if (await github.getMergeBase(pr.base_sha, pr.head_sha) !== state.scope.merge_base_sha) return { code: 'scope_changed', reason: 'merge base changed' };
+  return null;
+}
+
+async function stopCheckpoint({ github, read, botLogin, repo, prNumber, problem, now, log }) {
+  const store = createStateStore({ github, botLogin, repo, prNumber, commentId: read.commentId, lastState: read.state });
+  const state = stopRun(read.state, `Automatic continuation stopped: ${problem.reason}; saved progress and spend are retained. Request review again if appropriate.`, now(), problem.code);
+  await store.write(state);
+  await project(github, state, log);
+  return { action: 'stop', status: state.status };
+}
+
+// Runs in a separate trusted workflow step, with a control-repository Actions token NEVER passed to a provider.
+// A failed/ambiguous dispatch is a visible STOPPED, not indefinite WAIT. A duplicate queued dispatch then skips.
+export async function dispatchContinuation({ env, github, dispatch, abort = false, now = () => Date.now(), log = console.log }) {
+  const repo = env.TARGET_REPO, prNumber = Number(env.PR_NUMBER), botLogin = env.EXPECTED_REVIEW_AUTHOR || BOT_LOGIN;
+  const read = readState(await github.readRecords(), { botLogin, repo, prNumber });
+  if (read.kind !== 'ok' || !matchesContinuation(read.state, env.HEAD_SHA, env.CONTINUATION_ATTEMPT)) return { action: 'skip' };
+  const stop = (problem) => stopCheckpoint({ github, read, botLogin, repo, prNumber, problem, now, log });
+  if (abort) return stop({ code: 'technical_failure', reason: 'workflow failed before continuation could run' });
+  let problem;
+  try {
+    const pr = await github.getPr();
+    problem = await continuationProblem(github, pr, read.state);
+    if (!problem) await dispatch({
+      target_repo: repo, pr_number: String(prNumber), base_sha: pr.base_sha, head_sha: pr.head_sha,
+      trigger_user: 'github-actions[bot]', source_comment_id: env.GITHUB_RUN_ID || String(read.state.attempts_used),
+      source_kind: 'continuation', continuation_attempt: String(read.state.attempts_used),
+    });
+  } catch (error) {
+    problem = { code: 'dispatch_failed', reason: 'could not confirm the next workflow was queued' };
+    log(`::warning::continuation dispatch failed: ${String(error.message).slice(0, 160)}`);
+  }
+  return problem ? stop(problem) : { action: 'queued' };
+}
+
+// -> { action, status?, modelCalls, continuationAttempt? }. planOnly: decide and report, touch nothing.
 export async function runReview({ env = process.env, github, provider, loadCtx = null, now = () => Date.now(), log = console.log, planOnly = false }) {
   const target = env.TARGET_REPO;
   const prNumber = Number(env.PR_NUMBER);
@@ -366,9 +406,17 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
 
   const pr = await github.getPr();
   const read = readState(await github.readRecords(), { botLogin, repo: target, prNumber });
-  const baseSha = env.BASE_SHA || pr.base_sha; // the base the workflow builds the review context from
-  let plan = planRun({ pr, requestedHead: env.HEAD_SHA, read, now: now() });
+  const baseSha = pr.base_sha || env.BASE_SHA; // use the live base, not the event's potentially stale base
   const st = read.kind === 'ok' ? read.state : null;
+  if (env.CONTINUATION_ATTEMPT) {
+    if (!matchesContinuation(st, env.HEAD_SHA, env.CONTINUATION_ATTEMPT)) return { action: 'skip', reason: 'stale or duplicate continuation', modelCalls: 0 };
+    const problem = await continuationProblem(github, pr, st);
+    if (problem) {
+      if (planOnly) return { action: 'cancel_continuation', reason: problem.reason, modelCalls: 0 };
+      return { ...await stopCheckpoint({ github, read, botLogin, repo: target, prNumber, problem, now, log }), modelCalls: 0 };
+    }
+  }
+  let plan = planRun({ pr, requestedHead: env.HEAD_SHA, read, now: now() });
   if (st && baseSha && ['reuse', 'hold', 'budget_stop', 'run'].includes(plan.action) && (st.completed_head_sha === pr.head_sha || st.head_sha === pr.head_sha)) {
     // Same HEAD is only the same review if the diff is the same: look up the merge-base the context would use now.
     plan = planRun({ pr, requestedHead: env.HEAD_SHA, read, now: now(), mergeBase: await github.getMergeBase(baseSha, pr.head_sha) });
@@ -384,11 +432,13 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
       return result({ status: 'STOPPED' });
     case 'reuse':
     case 'hold':
-      await project(github, plan.state, log); // heals a missing status; never changes the result
+      // A crashed final attempt can cross the stall limit during recovery. Publish that STOPPED, not the old lease.
+      if (plan.action === 'hold' && plan.state !== st && plan.state.status === 'STOPPED') await store.write(plan.state);
+      await project(github, plan.state, log);
       return result({ status: plan.state.status });
     case 'budget_stop': {
       // After base drift the STOPPED document names the CURRENT baseline, so a consumer can tell it is about this diff.
-      const stopped = stoppedState({ prev: plan.state, repo: target, prNumber, head: pr.head_sha, reason: plan.reason, now: now(),
+      const stopped = stoppedState({ prev: plan.state, repo: target, prNumber, head: pr.head_sha, reason: plan.reason, now: now(), stopCode: plan.stopCode,
         scope: plan.rebase ? { ...plan.state.scope, merge_base_sha: plan.rebase } : undefined });
       await store.write(stopped);
       await project(github, stopped, log);
@@ -410,12 +460,20 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
     throw error; // nothing was recorded: the budget is untouched
   }
   const { scope, files: scopeFiles, byPath, ignore, deleted = [] } = ctx;
+  // The checkout/context step and executor may straddle a base change. Do not credit an outdated diff.
+  if (scope.merge_base_sha !== await github.getMergeBase(baseSha, head)) {
+    const stopped = stoppedState({ prev: plan.state, repo: target, prNumber, head, scope, now: now(), stopCode: 'scope_changed',
+      reason: 'Review context has a stale merge base; request review of the current scope.' });
+    await store.write(stopped);
+    await project(github, stopped, log);
+    return result({ status: 'STOPPED' });
+  }
   const turnReads = maxReadCalls(provider.limits.maxTurns);
   const readsOf = (file) => (readNeed(file, byPath.get(file)) ? readCallsFor(byPath.get(file).bytes) : 0);
   const tooBig = scopeFiles.filter((file) => readsOf(file) > turnReads);
   // Scope/capacity preflights perform NO model execution; they must not increment the no-progress stall counter.
   if (scope.total_files > MAX_SCOPE_FILES) {
-    const stopped = stoppedState({ prev: plan.state, repo: target, prNumber, head, scope, now: now(),
+    const stopped = stoppedState({ prev: plan.state, repo: target, prNumber, head, scope, now: now(), stopCode: 'capacity',
       reason: `${scope.total_files} reviewable files exceed the ${MAX_SCOPE_FILES}-file limit the review state can track; split the pull request.` });
     await store.write(stopped);
     await project(github, stopped, log);
@@ -423,7 +481,7 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
   }
 
   if (tooBig.length) { // a file no single attempt can read through can never be credited: say so now, do not burn the budget
-    const stopped = stoppedState({ prev: plan.state, repo: target, prNumber, head, scope, now: now(),
+    const stopped = stoppedState({ prev: plan.state, repo: target, prNumber, head, scope, now: now(), stopCode: 'capacity',
       reason: `${tooBig.length} file(s) are too large to read through within one attempt's ${provider.limits.maxTurns}-turn budget (${tooBig.slice(0, 3).join(', ')}); split or shrink them.` });
     await store.write(stopped);
     await project(github, stopped, log);
@@ -438,7 +496,7 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
     const left = MAX_ATTEMPTS - (plan.state?.attempts_used ?? 0);
     const need = countBatches({ files: todo, bytesOf: (file) => byPath.get(file).bytes, readsOf, maxReads: turnReads });
     if (need > left) {
-      const stopped = stoppedState({ prev: plan.state, repo: target, prNumber, head, scope, now: now(),
+      const stopped = stoppedState({ prev: plan.state, repo: target, prNumber, head, scope, now: now(), stopCode: 'capacity',
         reason: `${todo.length} file(s) still to review need at least ${need} model executions (a batch is at most ${BATCH_LIMITS.maxFiles} files or about ${Math.round(BATCH_LIMITS.targetBytes / 1000)} KB of diff), but only ${left} of ${MAX_ATTEMPTS} remain for this pull request. Split the pull request or review it manually.` });
       await store.write(stopped);
       await project(github, stopped, log);
@@ -450,7 +508,8 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
   const finish = async (state, extra = {}) => { await store.write(state); await project(github, state, log); return { action: 'run', reason: plan.reason, status: state.status, modelCalls, ...extra }; };
   let modelCalls = 0;
   let current = plan.state;
-  let consecutiveFailures = 0;
+  let consecutiveUnproductive = 0;
+  let lastFailureKind = null;
   let shrink = 0;
   let batchNo = 0;
   // A failed execution retries the SAME batch with the fallback provider. It is not a free retry: the next loop
@@ -468,22 +527,28 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
     const remaining = scopeFiles.filter((file) => !reviewed.has(file));
     const attemptsUsed = current?.attempts_used ?? 0;
     const stalled = sameScope ? current.stalled_attempts : 0;
-    const stopReason = attemptsUsed >= MAX_ATTEMPTS ? `Model execution budget used up (${MAX_ATTEMPTS}/${MAX_ATTEMPTS})`
-      : modelCalls >= RUN_LIMITS.maxAttempts ? `This run used its ${RUN_LIMITS.maxAttempts} attempts`
-      : now() - startedAt > RUN_LIMITS.maxWallMs ? 'This run reached its time limit'
-      : consecutiveFailures >= RUN_LIMITS.maxConsecutiveFailures ? `${consecutiveFailures} consecutive attempts made no progress`
-      : stalled >= STALL_LIMIT ? 'Repeated attempts on this HEAD made no progress' : null;
-    if (stopReason) {
+    const hardStop = attemptsUsed >= MAX_ATTEMPTS ? ['budget', `Model execution budget used up (${MAX_ATTEMPTS}/${MAX_ATTEMPTS})`]
+      : stalled >= STALL_LIMIT ? [lastFailureKind === 'technical_failure' ? 'technical_failure' : 'no_progress', 'Repeated attempts on this HEAD made no progress']
+      : consecutiveUnproductive >= RUN_LIMITS.maxConsecutiveFailures ? [lastFailureKind || 'no_progress', `${consecutiveUnproductive} consecutive attempts made no progress (${lastFailureKind === 'technical_failure' ? 'latest attempt failed to execute' : 'latest result added no evidence'})`] : null;
+    const sliceReason = modelCalls >= RUN_LIMITS.maxAttempts ? `This run used its ${RUN_LIMITS.maxAttempts} attempts`
+      : now() - startedAt > RUN_LIMITS.maxWallMs ? 'This run reached its time limit' : null;
+    if (hardStop || sliceReason) {
       const base = current && current.status === 'IN_PROGRESS' ? current : claimAttempt({ prev: current, repo: target, prNumber, head, scope, now: now(), spend: false });
-      const hopeless = attemptsUsed >= MAX_ATTEMPTS || stalled >= STALL_LIMIT;
-      return finish(stopRun(base, `${stopReason}; ${remaining.length} of ${scope.total_files} file(s) not yet reviewed (${reviewed.size} done). ${hopeless ? 'No further automatic attempt for this HEAD.' : 'Request a review again to continue where it stopped.'}`, now()));
+      const coverage = `${remaining.length} of ${scope.total_files} file(s) not yet reviewed (${reviewed.size} done).`;
+      if (!hardStop && modelCalls > 0 && sameScope && stalled === 0 && !pendingFallback
+        && countBatches({ files: remaining, bytesOf: (file) => byPath.get(file).bytes, readsOf, maxReads: turnReads }) <= MAX_ATTEMPTS - attemptsUsed) {
+        const checkpoint = pauseRun(base, `${sliceReason}; ${coverage} Automatically continuing with the saved budget and coverage.`, now());
+        return finish(checkpoint, { continuationAttempt: attemptsUsed });
+      }
+      const [code, reason] = hardStop || [lastFailureKind || 'capacity', sliceReason];
+      return finish(stopRun(base, `${reason}; ${coverage} ${attemptsUsed >= MAX_ATTEMPTS || stalled >= STALL_LIMIT ? 'No further automatic attempt for this HEAD.' : 'No automatic continuation; request review again if appropriate.'}`, now(), code));
     }
 
     // The PR must still be at this HEAD before another attempt is recorded.
     const live = await github.getPr();
-    if (live.head_sha !== head || live.state !== 'open') {
+    if (live.head_sha !== head || live.state !== 'open' || live.draft) {
       const base = current && current.status === 'IN_PROGRESS' ? current : null;
-      if (base) await finish(stopRun(base, `HEAD moved to ${String(live.head_sha).slice(0, 12)}; a newer event continues from there.`, now()));
+      if (base) await finish(stopRun(base, live.state !== 'open' || live.draft ? 'PR is closed or Draft; review stopped.' : `HEAD moved to ${String(live.head_sha).slice(0, 12)}; a newer event continues from there.`, now(), live.state !== 'open' || live.draft ? 'pr_inactive' : 'scope_changed'));
       return { action: 'run', reason: plan.reason, status: base?.status, modelCalls };
     }
 
@@ -531,11 +596,12 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
     };
 
     // A result for a HEAD that is no longer current is never credited, whatever it says.
-    let liveHead = null;
-    try { liveHead = (await github.getPr()).head_sha; } catch { /* unreadable HEAD: do not credit */ }
-    if (liveHead !== head) {
+    let liveAfter = null;
+    try { liveAfter = await github.getPr(); } catch { /* unreadable HEAD: do not credit */ }
+    const liveHead = liveAfter?.head_sha;
+    if (liveHead !== head || liveAfter.state !== 'open' || liveAfter.draft) {
       emitDiagnostics(log, { ...diagnostic, result_accepted: false, new_finding_ids: [], verdict_changes: [], credited_files: 0 });
-      return finish(discardAttempt(claimed, liveHead, now()), { modelCalls });
+      return finish(liveHead === head ? stopRun(claimed, 'PR is closed or Draft; result discarded and attempt stays spent.', now(), 'pr_inactive') : discardAttempt(claimed, liveHead, now()), { modelCalls });
     }
 
     const parsed = outcome?.ok ? parseBatchOutput(outcome.structured) : { ok: false, error: outcome?.error ?? 'no result' };
@@ -545,7 +611,8 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
     if (!parsed.ok && !outcome?.ok && !batch.isFallback && provider.canFallback) {
       log(`attempt ${claimed.attempts_used} failed to execute (${String(parsed.error).slice(0, 160)}); retrying the same batch with ${provider.fallbackName}, charged as another attempt`);
       current = failAttempt(claimed, now()); // the failed primary attempt also counts toward stall / consecutive-failure limits
-      consecutiveFailures += 1;
+      consecutiveUnproductive += 1;
+      lastFailureKind = 'technical_failure';
       await store.write(current);
       pendingFallback = { ...batch, isFallback: true };
       continue;
@@ -553,7 +620,8 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
     if (!parsed.ok) {
       log(`attempt ${claimed.attempts_used} unusable: ${String(parsed.error).slice(0, 200)}`);
       current = failAttempt(claimed, now());
-      consecutiveFailures += 1;
+      consecutiveUnproductive += 1;
+      lastFailureKind = 'technical_failure';
       shrink = Math.min(shrink + 1, 4);
       await store.write(current);
       continue;
@@ -567,9 +635,17 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
       verdict_changes: applied.state.findings.filter((f) => before.has(f.id) && (before.get(f.id).verification !== f.verification || before.get(f.id).checked_head_sha !== f.checked_head_sha || before.get(f.id).severity !== f.severity)).map((f) => ({ id: f.id, from: before.get(f.id).verification, to: f.verification, severity_from: before.get(f.id).severity, severity_to: f.severity })),
     });
     if (applied.overflow) return finish(overflowState(applied.state, now()));
-    if (applied.credited.length === 0) { consecutiveFailures += 1; shrink = Math.min(shrink + 1, 4); } else { consecutiveFailures = 0; shrink = applied.credited.length < batch.assigned.length ? Math.min(shrink + 1, 4) : 0; }
+    if (!applied.progress) { consecutiveUnproductive += 1; lastFailureKind = 'no_progress'; }
+    else { consecutiveUnproductive = 0; lastFailureKind = null; }
+    shrink = applied.credited.length < batch.assigned.length ? Math.min(shrink + 1, 4) : 0;
 
-    if (isCovered(applied.state, scopeFiles)) return finish(concludeRound(applied.state, now())); // progress, conclusion and round count in ONE write
+    if (isCovered(applied.state, scopeFiles)) {
+      // Same HEAD with a moved merge base is not a valid conclusion on the current diff.
+      if (await github.getMergeBase(liveAfter.base_sha, head) !== scope.merge_base_sha) {
+        return finish(stopRun(applied.state, 'Merge base changed during review; review of the current scope is required.', now(), 'scope_changed'));
+      }
+      return finish(concludeRound(applied.state, now())); // progress, conclusion and round count in ONE write
+    }
     current = applied.state;
     await store.write(current);
   }
@@ -593,8 +669,22 @@ async function main() {
     setOutput('run', outcome.action === 'run' ? 'true' : 'false');
     return;
   }
+  if (mode === 'continue' || mode === 'abort-continuation') {
+    const dispatch = async (inputs) => {
+      if (!env.CONTROL_TOKEN || !env.CONTROL_REPO || !env.CONTROL_REF) throw new Error('continuation dispatch configuration is missing');
+      const response = await fetch(`${API}/repos/${env.CONTROL_REPO}/actions/workflows/review.yml/dispatches`, {
+        method: 'POST', headers: { Authorization: `Bearer ${env.CONTROL_TOKEN}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json', 'X-GitHub-Api-Version': '2022-11-28' },
+        body: JSON.stringify({ ref: env.CONTROL_REF, inputs }), signal: AbortSignal.timeout(20000),
+      });
+      if (!response.ok) throw new Error(`workflow dispatch HTTP ${response.status}`);
+    };
+    const outcome = await dispatchContinuation({ env, github, dispatch, abort: mode === 'abort-continuation' });
+    console.log(`continuation: ${outcome.action}`);
+    return;
+  }
   const provider = await createProvider({ env });
   const outcome = await runReview({ env, github, provider, loadCtx: () => loadContext({ contextRoot: provider.contextRoot }) });
+  if (outcome.continuationAttempt) setOutput('continuation_attempt', String(outcome.continuationAttempt));
   console.log(`review finished: ${outcome.action}${outcome.status ? ` -> ${outcome.status}` : ''}; model calls: ${outcome.modelCalls}`);
 }
 

@@ -182,7 +182,7 @@ test('eight executions can complete a round with four successful fallbacks', asy
   assert.equal(stateOf(gh).completed_rounds, 1);
 });
 
-test('the per-run attempt limit also covers fallback executions and preserves progress for a rerun', async () => {
+test('the per-run attempt limit also covers fallback executions and checkpoints progress for continuation', async () => {
   // 41 files are five batches; each batch costs two executions (failed primary + fallback). After four credited
   // batches the run has used eight executions, so the fifth batch is not started even though progress was made.
   const changed = files(41);
@@ -194,8 +194,10 @@ test('the per-run attempt limit also covers fallback executions and preserves pr
   assert.equal(primaryCalls.length + fallbackCalls.length, 8, 'eight executions per run, primary and fallback together');
   assert.equal(primaryCalls.length, 4);
   assert.equal(fallbackCalls.length, 4);
-  assert.equal(result.status, 'STOPPED');
+  assert.equal(result.status, 'IN_PROGRESS');
+  assert.equal(result.continuationAttempt, 8);
   const state = stateOf(gh);
+  assert.equal(state.continuation_pending, true);
   assert.match(state.reason, /This run used its 8 attempts/);
   assert.equal(state.attempts_used, 8);
   assert.equal(state.completed_rounds, 0);

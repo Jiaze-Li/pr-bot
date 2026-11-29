@@ -11,12 +11,13 @@ export const BOT_LOGIN = 'jiaze-claude-review-bot[bot]';
 
 export const MAX_ROUNDS = 3; // complete review conclusions per PR
 export const MAX_ATTEMPTS = 30; // model executions per PR, ever
-export const STALL_LIMIT = 4; // consecutive attempts on one HEAD that credited no new file
+export const STALL_LIMIT = 4; // consecutive attempts on one HEAD without new coverage or definitive blocker verification
 export const MAX_FINDINGS = 40;
 export const MAX_SCOPE_FILES = 400;
 const MAX_COMMENT_CHARS = 60000;
 
 export const STATUSES = Object.freeze(['IN_PROGRESS', 'CHANGES_REQUESTED', 'READY', 'STOPPED']);
+export const STOP_CODES = Object.freeze(['budget', 'round_limit', 'capacity', 'technical_failure', 'no_progress', 'scope_changed', 'pr_inactive', 'dispatch_failed', 'findings_overflow']);
 export const SEVERITIES = Object.freeze(['P0', 'P1', 'P2', 'P3']);
 export const VERIFICATIONS = Object.freeze(['OPEN', 'FIXED', 'STILL_OPEN', 'UNCERTAIN']);
 export const DECISIONS = Object.freeze(['READY', 'CHANGES_REQUESTED', 'STOPPED', 'WAIT']);
@@ -75,12 +76,15 @@ export function validateState(state, expected = {}) {
       seen.add(f?.id);
     }
   }
+  if (state.stop_code !== undefined && (state.status !== 'STOPPED' || !STOP_CODES.includes(state.stop_code))) errors.push('bad stop_code');
+  if (state.continuation_pending !== undefined && (state.continuation_pending !== true || state.status !== 'IN_PROGRESS')) errors.push('bad continuation_pending');
   if (errors.length === 0) {
     const blocking = state.findings.some(isBlocking);
     const concluded = state.completed_head_sha === state.head_sha;
     if (state.status === 'READY' && (!concluded || blocking)) errors.push('READY needs a completed round on this HEAD and no unresolved P0-P2');
     if (state.status === 'CHANGES_REQUESTED' && (!concluded || !blocking || (state.completed_rounds < 1 || state.completed_rounds >= MAX_ROUNDS))) errors.push('CHANGES_REQUESTED needs a completed non-final round on this HEAD with a blocking finding');
     if (state.status === 'IN_PROGRESS' && (state.attempts_used < 1 || typeof state.claimed_at !== 'string')) errors.push('IN_PROGRESS must have a recorded attempt');
+    if (state.continuation_pending && (concluded || state.attempts_used >= MAX_ATTEMPTS || state.completed_rounds >= MAX_ROUNDS || state.stalled_attempts !== 0 || state.reviewed_files.length >= scope.total_files)) errors.push('continuation requires unfinished work, remaining budget and progress');
     if (concluded && state.reviewed_files.length) errors.push('a completed round carries no partial progress');
   }
   return { ok: errors.length === 0, errors };
@@ -152,7 +156,7 @@ export function commitStatusFor(state) {
   switch (state.status) {
     case 'READY': return { state: 'success', description: `Review READY (${tag})` };
     case 'CHANGES_REQUESTED': return { state: 'failure', description: `Review: changes requested (${tag})` };
-    case 'IN_PROGRESS': return { state: 'pending', description: `Review running (${state.reviewed_files.length}/${state.scope.total_files} files, ${tag})` };
+    case 'IN_PROGRESS': return { state: 'pending', description: `Review ${state.continuation_pending ? 'continuing' : 'running'} (${state.reviewed_files.length}/${state.scope.total_files} files, ${tag})` };
     default: return { state: 'error', description: `Review stopped: ${state.reason}`.slice(0, 140) };
   }
 }

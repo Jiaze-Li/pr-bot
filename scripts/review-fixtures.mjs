@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BOT_LOGIN, MARKER, MAX_ATTEMPTS, SCHEMA_VERSION, evaluateComment, isBlocking, renderComment } from './review-contract.mjs';
-import { applyBatch, claimAttempt, concludeRound, makeScope, parseBatchOutput, planRun, stopRun, stoppedState } from './review-engine.mjs';
+import { applyBatch, claimAttempt, concludeRound, makeScope, parseBatchOutput, planRun, stopRun, stoppedState, pauseRun } from './review-engine.mjs';
 
 const REPO = 'owner/repo';
 const PR = 123;
@@ -70,6 +70,8 @@ export function buildFixtureCases() {
 
   const partial = attempt({ head: h1, output: modelOutput({ findings: [P2], reviewed: ['src/a.js'], unreviewed: ['src/b.js'], complete: false }) });
   add({ name: 'same-round progress with a P2 is IN_PROGRESS, never CHANGES_REQUESTED', state: partial, head: h1, expected: { trusted: true, decision: decisionOf(partial) } });
+  const checkpoint = pauseRun(partial, 'Slice complete; automatically continuing.', NOW);
+  add({ name: 'slice checkpoint remains IN_PROGRESS and consumer waits', state: checkpoint, head: h1, expected: { trusted: true, decision: 'WAIT' } });
   const paused = stopRun(partial, 'This run used its 6 attempts; 1 of 2 file(s) not yet reviewed. Request a review again to continue where it stopped.', NOW);
   add({ name: 'technical stop with partial coverage keeps the finding, STOPPED', state: paused, head: h1, expected: { trusted: true, decision: decisionOf(paused) } });
 
