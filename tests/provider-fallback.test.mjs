@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { BOT_LOGIN, MAX_ATTEMPTS, renderComment } from '../scripts/review-contract.mjs';
 import { makeScope } from '../scripts/review-engine.mjs';
+import { requirementsHash } from '../scripts/review-planning.mjs';
 import { createProvider, runReview } from '../scripts/review.mjs';
 import { resolveProviderConfig, providerCredentialProblem } from '../scripts/model-provider.mjs';
 import { MERGE_BASE, PR, REPO, assignedFrom, fakeGithub, makeContext, model, sha } from './helpers/harness.mjs';
@@ -95,7 +96,7 @@ test('diagnostics attribute prior verdict changes without logging evidence text'
   const seed = {
     schema_version: 2, repo: REPO, pr_number: PR, head_sha: sha('a'), status: 'STOPPED',
     reason: 'Interrupted earlier; request a review again to continue.', completed_rounds: 0, completed_head_sha: null,
-    attempts_used: 1, stalled_attempts: 0, scope: makeScope({ mergeBase: MERGE_BASE, files: changed }),
+    attempts_used: 1, stalled_attempts: 0, scope: { ...makeScope({ mergeBase: MERGE_BASE, files: changed }), requirements_sha256: requirementsHash(await fakeGithub().getPr()) },
     reviewed_files: [], findings: [{ ...P2, id: 'F001', verification: 'UNCERTAIN', checked_head_sha: sha('a') }], updated_at: '2026-11-24T00:00:00.000Z',
   };
   const { logs, result } = await run({

@@ -115,10 +115,14 @@ export function stoppedState({ prev, repo, prNumber, head, scope, reason, now, s
 // The attempt is recorded HERE, before the model is called. `spend: false` is the no-model path (empty scope).
 export function claimAttempt({ prev, repo, prNumber, head, scope, now, spend = true, budget }) {
   const keep = Boolean(prev) && prev.head_sha === head && sameScope(prev.scope, scope);
+  // Legacy state without a requirements digest cannot supply coverage, but upgrading it must not forgive actual stalls.
+  const keepStall = keep || (prev?.head_sha === head && prev.scope.requirements_sha256 === undefined && prev.scope.merge_base_sha === scope.merge_base_sha && prev.scope.files_sha256 === scope.files_sha256);
   const attempts = (prev?.attempts_used ?? 0) + (spend ? 1 : 0);
+  if (prev?.attempt_budget !== undefined && budget !== undefined && prev.attempt_budget !== budget) throw new Error('attempt allocation is immutable');
+  if (attempts > (budget ?? attemptLimit(prev))) throw new Error('review attempt exceeds lifetime allocation');
   const state = {
     schema_version: SCHEMA_VERSION, repo, pr_number: Number(prNumber), head_sha: head, status: 'IN_PROGRESS', reason: '',
-    ...baseFrom(prev, budget), attempts_used: attempts, stalled_attempts: keep ? prev.stalled_attempts : 0,
+    ...baseFrom(prev, budget), attempts_used: attempts, stalled_attempts: keepStall ? prev.stalled_attempts : 0,
     scope, reviewed_files: keep ? [...prev.reviewed_files] : [],
     // A finding last checked on another HEAD must be re-verified here; its old verdict says nothing about this code.
     findings: (prev?.findings ?? []).map((f) => (f.checked_head_sha === head && keep ? { ...f } : { ...f, verification: 'OPEN', ...(f.checked_head_sha === head ? { checked_head_sha: null } : {}) })),

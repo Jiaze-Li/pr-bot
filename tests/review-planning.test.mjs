@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { allocateAttempts, requirementsHash, revisionCandidates } from '../scripts/review-planning.mjs';
 import { attemptLimit, validateState, renderComment, BOT_LOGIN } from '../scripts/review-contract.mjs';
 import { makeScope } from '../scripts/review-engine.mjs';
-import { MERGE_BASE, PR, REPO, fakeGithub, makeContext, model, review, scriptedProvider, sha } from './helpers/harness.mjs';
+import { loadContext } from '../scripts/review.mjs';
+import { MERGE_BASE, PR, REPO, fakeGithub, makeContext, contextFiles, model, review, scriptedProvider, sha } from './helpers/harness.mjs';
 
 test('allocation is proportional, bounded and deterministic', () => {
   assert.deepEqual([0, 3, 8, 10, 25, 100].map(allocateAttempts), [30, 30, 32, 40, 90, 90]);
@@ -13,8 +14,11 @@ test('allocation is proportional, bounded and deterministic', () => {
 
 test('legacy #249-like capacity stop preserves spent calls and can finish under its workload allocation', async () => {
   const gh = fakeGithub({ head: sha('b') });
-  const names = Array.from({ length: 10 }, (_, i) => `src/f${i}.js`);
-  const ctx = makeContext(names, { bigDiff: names });
+  const names = Array.from({ length: 35 }, (_, i) => `src/f${String(i).padStart(2,'0')}.js`);
+  const store = contextFiles(names);
+  let i = 0;
+  store['pr.diff'] = store['pr.diff'].replace(/\+changed\n/g, () => '+' + 'x'.repeat(i++ < 20 ? 17000 : 23000) + '\n');
+  const ctx = () => loadContext({ contextRoot: 'unused', readFile: name => store[name] ?? '' });
   const seed = { schema_version: 2, repo: REPO, pr_number: PR, head_sha: gh.head,
     status: 'STOPPED', stop_code: 'capacity', reason: '35 files still to review', completed_rounds: 2,
     completed_head_sha: sha('a'), attempts_used: 29, stalled_attempts: 0,
@@ -99,7 +103,7 @@ test('missing, uncertain or ungrounded impact never grants inherited coverage', 
     assert.equal(gh.state_().state.completed_baseline.review_kind, 'full');
   }
 });
-test('same-head metadata change and structural revision force full review', async () => {
+test('changed requirements and structural revision force full review', async () => {
   for (const kind of ['requirements', 'structure', 'unavailable']) {
     const { gh, ctx } = await prepare();
     if (kind === 'requirements') {
@@ -113,4 +117,29 @@ test('same-head metadata change and structural revision force full review', asyn
     assert.deepEqual([...new Set(provider.calls.flatMap(c => c.assigned))].sort(), related);
     assert.equal(gh.state_().state.completed_baseline.review_kind, 'full');
   }
+});
+
+test('an explicitly incomplete impact assessment cannot conclude a revision', async () => {
+  const { gh, ctx } = await prepare();
+  const provider = scriptedProvider(c => {
+    const first = c.n === 1;
+    const out = model.ok({ assigned: c.assigned, prior: fixed, readPaths: ['src/b.js'], complete: !first, unreviewed: first ? ['not-assigned.js'] : [] });
+    if (first) out.structured.revision_impact = impact;
+    return out;
+  });
+  assert.equal((await review({ gh, ctx, provider })).status, 'READY');
+  assert.deepEqual([...new Set(provider.calls.flatMap(c => c.assigned))].sort(), related);
+  assert.equal(gh.state_().state.completed_baseline.review_kind, 'full');
+});
+test('the original allocation survives a substantially larger later HEAD', async () => {
+  const gh = fakeGithub();
+  await review({ gh, ctx: makeContext(related), provider: scriptedProvider(c => model.ok({ assigned: c.assigned, findings: [oldFinding] })) });
+  assert.equal(gh.state_().state.attempt_budget, 30);
+  gh.head = sha('b');
+  const names = Array.from({ length: 35 }, (_, i) => `src/g${i}.js`);
+  const provider = scriptedProvider(c => model.ok({ assigned: c.assigned }));
+  assert.equal((await review({ gh, ctx: makeContext(names, { bigDiff: names }), provider })).status, 'STOPPED');
+  assert.equal(provider.calls.length, 0);
+  assert.equal(gh.state_().state.attempt_budget, 30);
+  assert.equal(gh.state_().state.attempts_used, 1);
 });

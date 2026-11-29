@@ -44,6 +44,7 @@ export function revisionCandidates({ baseline, head, scope, files, requirements,
 
 export function revisionProof({ plan, state, output, reads }) {
   if (!plan || plan.mode !== 'revision' || !plan.files.every(p => state.reviewed_files.includes(p))) return null;
+  if (output?.coverage?.complete !== true || !Array.isArray(output.coverage.unreviewedPaths) || output.coverage.unreviewedPaths.length !== 0) return null;
   const impact = output?.revision_impact;
   if (impact?.reuse_safe !== true || typeof impact.evidence !== 'string' || impact.evidence.trim().length < 30 || !Array.isArray(impact.checked_paths)) return null;
   const paths = [...new Set(impact.checked_paths)];
