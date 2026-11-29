@@ -12,7 +12,7 @@ test('allocation is proportional, bounded and deterministic', () => {
 });
 
 test('legacy #249-like capacity stop preserves spent calls and can finish under its workload allocation', async () => {
-  const gh = fakeGithub();
+  const gh = fakeGithub({ head: sha('b') });
   const names = Array.from({ length: 10 }, (_, i) => `src/f${i}.js`);
   const ctx = makeContext(names, { bigDiff: names });
   const seed = { schema_version: 2, repo: REPO, pr_number: PR, head_sha: gh.head,
@@ -51,4 +51,66 @@ test('candidate planning never credits coverage from an incomplete or structural
   assert.equal(revisionCandidates({ ...args, comparison: { ...comparison, files: [] } }).mode,'full');
   assert.equal(revisionCandidates({ ...args, requirements: requirementsHash({ title: 'Task', body: 'changed' }) }).mode,'full');
   assert.equal(revisionCandidates({ ...args, findings: [{ severity: 'P2', path: 'outside.js' }] }).mode,'full');
+});
+
+const related = ['src/a.js','src/b.js','src/c.js','src/d.js'];
+const compare = (old, paths = ['src/a.js']) => ({ status: 'ahead', behind_by: 0, base_commit: { sha: old }, merge_base_commit: { sha: old }, files: paths.map(filename => ({ filename, status: 'modified' })) });
+const oldFinding = { severity: 'P2', title: 'Retry bug', path: 'src/a.js', failure_path: 'Retry loses the final record.' };
+const prepare = async () => {
+  const gh = fakeGithub(), ctx = makeContext(related);
+  const first = scriptedProvider(c => model.ok({ assigned: c.assigned, findings: [oldFinding] }));
+  assert.equal((await review({ gh, ctx, provider: first })).status, 'CHANGES_REQUESTED');
+  const initial = gh.state_().state;
+  assert.equal(initial.completed_baseline.review_kind, 'full');
+  gh.head = sha('b');
+  gh.getRevisionComparison = async () => compare(initial.head_sha);
+  return { gh, ctx, initial };
+};
+const fixed = [{ id: 'F001', verification: 'FIXED', evidence: 'Current retry includes the final record.' }];
+const impact = { reuse_safe: true, evidence: 'The retry change preserves the caller contract and all saved record invariants in src/b.js.', checked_paths: ['src/b.js'] };
+test('revision completes using actual candidate coverage and related read-backed impact evidence', async () => {
+  const { gh, ctx } = await prepare();
+  const provider = scriptedProvider(c => {
+    const out = model.ok({ assigned: c.assigned, prior: fixed, readPaths: ['src/b.js'] });
+    out.structured.revision_impact = impact;
+    return out;
+  });
+  assert.equal((await review({ gh, ctx, provider })).status, 'READY');
+  assert.deepEqual(provider.calls.flatMap(c => c.assigned), ['src/a.js']);
+  const done = gh.state_().state;
+  assert.equal(done.completed_rounds, 2);
+  assert.equal(done.completed_baseline.review_kind, 'revision');
+  assert.equal(done.completed_baseline.revision_from_sha, sha('a'));
+  assert.equal(done.completed_baseline.head_sha, sha('b'));
+  assert.deepEqual(done.completed_baseline.reviewed_paths, ['src/a.js']);
+  assert.ok(validateState(done).ok);
+  assert.ok(!validateState({ ...done, completed_baseline: { ...done.completed_baseline, impact_evidence: '' } }).ok);
+});
+test('missing, uncertain or ungrounded impact never grants inherited coverage', async () => {
+  for (const verdict of [undefined, { ...impact, reuse_safe: false }, impact]) {
+    const { gh, ctx } = await prepare();
+    const provider = scriptedProvider(c => {
+      const out = model.ok({ assigned: c.assigned, prior: fixed });
+      if (verdict) out.structured.revision_impact = verdict;
+      return out;
+    });
+    assert.equal((await review({ gh, ctx, provider })).status, 'READY');
+    assert.deepEqual([...new Set(provider.calls.flatMap(c => c.assigned))].sort(), related);
+    assert.equal(gh.state_().state.completed_baseline.review_kind, 'full');
+  }
+});
+test('same-head metadata change and structural revision force full review', async () => {
+  for (const kind of ['requirements', 'structure', 'unavailable']) {
+    const { gh, ctx } = await prepare();
+    if (kind === 'requirements') {
+      const get = gh.getPr.bind(gh);
+      gh.getPr = async () => ({ ...await get(), body: 'Different requirements.' });
+    }
+    if (kind === 'structure') gh.getRevisionComparison = async () => ({ ...compare(sha('a')), files: [{ filename: 'src/a.js', status: 'renamed' }] });
+    if (kind === 'unavailable') gh.getRevisionComparison = async () => { throw new Error('compare unavailable'); };
+    const provider = scriptedProvider(c => model.ok({ assigned: c.assigned, prior: fixed }));
+    assert.equal((await review({ gh, ctx, provider })).status, 'READY');
+    assert.deepEqual([...new Set(provider.calls.flatMap(c => c.assigned))].sort(), related);
+    assert.equal(gh.state_().state.completed_baseline.review_kind, 'full');
+  }
 });

@@ -67,6 +67,15 @@ export function validateState(state, expected = {}) {
   const scope = state.scope;
   if (!scope || typeof scope !== 'object' || !SHA_RE.test(scope.merge_base_sha ?? '') || !/^[0-9a-f]{64}$/.test(scope.files_sha256 ?? '')
     || !Number.isInteger(scope.total_files) || scope.total_files < 0 || !Number.isInteger(scope.skipped_files) || scope.skipped_files < 0) errors.push('scope is malformed');
+  if (scope?.requirements_sha256 !== undefined && !/^[0-9a-f]{64}$/.test(scope.requirements_sha256)) errors.push('scope requirements digest is malformed');
+  const baseline = state.completed_baseline;
+  if (baseline !== undefined) {
+    if (!baseline || baseline.head_sha !== state.completed_head_sha || !SHA_RE.test(baseline.head_sha ?? '') || !SHA_RE.test(baseline.merge_base_sha ?? '') || !/^[0-9a-f]{64}$/.test(baseline.files_sha256 ?? '') || !/^[0-9a-f]{64}$/.test(baseline.requirements_sha256 ?? '') || !Number.isInteger(baseline.total_files) || baseline.total_files < 0 || !Number.isInteger(baseline.skipped_files) || baseline.skipped_files < 0 || !['full', 'revision'].includes(baseline.review_kind)) errors.push('completed_baseline is malformed');
+    else {
+      if (state.head_sha === state.completed_head_sha && (!scope || ['merge_base_sha', 'files_sha256', 'requirements_sha256', 'total_files', 'skipped_files'].some(k => scope[k] !== baseline[k]))) errors.push('completed baseline differs from concluded scope');
+      if (baseline.review_kind === 'revision' && (!SHA_RE.test(baseline.revision_from_sha ?? '') || baseline.revision_from_sha === baseline.head_sha || !Array.isArray(baseline.reviewed_paths) || !baseline.reviewed_paths.length || baseline.reviewed_paths.length > 10 || baseline.reviewed_paths.length >= baseline.total_files || new Set(baseline.reviewed_paths).size !== baseline.reviewed_paths.length || baseline.reviewed_paths.some(p => typeof p !== 'string' || !p) || typeof baseline.impact_evidence !== 'string' || !baseline.impact_evidence.trim() || !Array.isArray(baseline.impact_checked_paths) || !baseline.impact_checked_paths.length || baseline.impact_checked_paths.some(p => typeof p !== 'string' || !p))) errors.push('revision baseline lacks impact proof');
+    }
+  }
   if (!Array.isArray(state.reviewed_files) || state.reviewed_files.some((p) => typeof p !== 'string' || !p)) errors.push('reviewed_files must be a path array');
   else if (scope && state.reviewed_files.length > scope.total_files) errors.push('reviewed_files exceeds the scope');
   if (!Array.isArray(state.findings)) errors.push('findings must be an array');
@@ -84,6 +93,7 @@ export function validateState(state, expected = {}) {
   if (errors.length === 0) {
     const blocking = state.findings.some(isBlocking);
     const concluded = state.completed_head_sha === state.head_sha;
+    if (concluded && scope.requirements_sha256 && !baseline) errors.push('a new completed scope requires a trusted completed baseline');
     if (state.status === 'READY' && (!concluded || blocking)) errors.push('READY needs a completed round on this HEAD and no unresolved P0-P2');
     if (state.status === 'CHANGES_REQUESTED' && (!concluded || !blocking || (state.completed_rounds < 1 || state.completed_rounds >= MAX_ROUNDS))) errors.push('CHANGES_REQUESTED needs a completed non-final round on this HEAD with a blocking finding');
     if (state.status === 'IN_PROGRESS' && (state.attempts_used < 1 || typeof state.claimed_at !== 'string')) errors.push('IN_PROGRESS must have a recorded attempt');

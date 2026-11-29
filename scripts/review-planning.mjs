@@ -41,3 +41,14 @@ export function revisionCandidates({ baseline, head, scope, files, requirements,
   return { mode: 'revision', files: required, changed: [...changed].sort(), baseline_head_sha: baseline.head_sha,
     reason: 'exact forward delta and historical blocker paths; mandatory impact verification still required' };
 }
+
+export function revisionProof({ plan, state, output, reads }) {
+  if (!plan || plan.mode !== 'revision' || !plan.files.every(p => state.reviewed_files.includes(p))) return null;
+  const impact = output?.revision_impact;
+  if (impact?.reuse_safe !== true || typeof impact.evidence !== 'string' || impact.evidence.trim().length < 30 || !Array.isArray(impact.checked_paths)) return null;
+  const paths = [...new Set(impact.checked_paths)];
+  if (!paths.length || paths.length > 12 || paths.some(p => typeof p !== 'string' || !p || p.length > 1000 || !reads.get(`safe:${p}`)?.spans?.length) || !paths.some(p => !plan.files.includes(p))) return null;
+  if (state.findings.some(f => f.severity !== 'P3' && (f.checked_head_sha !== state.head_sha || f.verification === 'UNCERTAIN'))) return null;
+  return { revision_from_sha: plan.baseline_head_sha, reviewed_paths: [...plan.files],
+    impact_evidence: impact.evidence.trim().slice(0, 600), impact_checked_paths: paths.sort() };
+}

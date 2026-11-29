@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readState, renderComment, evaluateComment, BOT_LOGIN, MAX_ATTEMPTS } from '../scripts/review-contract.mjs';
 import { runReview, dispatchContinuation, RUN_LIMITS, loadContext } from '../scripts/review.mjs';
 import { makeScope } from '../scripts/review-engine.mjs';
+import { requirementsHash } from '../scripts/review-planning.mjs';
 import { REPO, PR, MERGE_BASE, fakeGithub, makeContext, contextFiles, scriptedProvider, model, sha } from './helpers/harness.mjs';
 
 const envFor = (gh, extra = {}) => ({ TARGET_REPO: REPO, PR_NUMBER: String(PR), HEAD_SHA: gh.head, ...extra });
@@ -121,7 +122,7 @@ test('an ordinary event may consume the checkpoint; a queued duplicate cannot co
 
 test('hard budget and two unproductive attempts take precedence over slice exhaustion', async () => {
   const gh = fakeGithub(), names = files(81), ctx = makeContext(names);
-  const seed = { schema_version: 2, repo: REPO, pr_number: PR, head_sha: gh.head, status: 'STOPPED', reason: 'historical', completed_rounds: 0, completed_head_sha: null, attempts_used: MAX_ATTEMPTS - 8, attempt_budget: MAX_ATTEMPTS, stalled_attempts: 0, scope: makeScope({ mergeBase: MERGE_BASE, files: names }), reviewed_files: names.slice(0,1), findings: [], updated_at: new Date(0).toISOString() };
+  const seed = { schema_version: 2, repo: REPO, pr_number: PR, head_sha: gh.head, status: 'STOPPED', reason: 'historical', completed_rounds: 0, completed_head_sha: null, attempts_used: MAX_ATTEMPTS - 8, attempt_budget: MAX_ATTEMPTS, stalled_attempts: 0, scope: { ...makeScope({ mergeBase: MERGE_BASE, files: names }), requirements_sha256: requirementsHash(await gh.getPr()) }, reviewed_files: names.slice(0,1), findings: [], updated_at: new Date(0).toISOString() };
   gh.comments.push({ id: '1', source: 'issue', login: BOT_LOGIN, type: 'Bot', body: renderComment(seed) });
   // 80 files, exactly 8 full batches needed initially; force a partial batch so lifetime cap wins.
   const p = scriptedProvider(c => c.n === 8 ? model.ok({ assigned: c.assigned, reviewed: c.assigned.slice(0,1), unreviewed: c.assigned.slice(1), complete: false }) : all(c));

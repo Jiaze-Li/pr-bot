@@ -315,17 +315,17 @@ test('whole-PR preflight: 26 and 60 files fit; capacity over the lifetime budget
     assert.equal(r.status, 'READY', `${n} files`);
     assert.equal(p.calls.length, Math.ceil(n / 10));
   }
-  for (const n of [MAX_ATTEMPTS * 10 + 1, MAX_ATTEMPTS * 10 + 16]) {
-    const gh = fakeGithub();
-    const p = scriptedProvider(ok);
-    const r = await review({ gh, provider: p, ctx: makeContext(names(n).concat(Array.from({ length: Math.max(0, n - 100) }, (_, i) => `docs/x${i}.md`)).slice(0, n)) });
-    assert.equal(r.status, 'STOPPED', `${n} files`);
-    assert.equal(p.calls.length, 0, 'no attempt is spent');
-    assert.equal(stateOf(gh).attempts_used, 0);
-    assert.equal(stateOf(gh).completed_rounds, 0);
-    assert.match(stateOf(gh).reason, new RegExp(`need at least ${Math.ceil(n / 10)} model executions.*only ${MAX_ATTEMPTS} of ${MAX_ATTEMPTS} remain`));
-    assert.equal(stateOf(gh).stalled_attempts, 0, 'a preflight with zero model calls is NOT a stalled model attempt');
-  }
+  // 91 independent 60 KB diffs require 91 model executions, above the absolute adaptive ceiling.
+  const gh = fakeGithub();
+  const p = scriptedProvider(ok);
+  const large = names(91);
+  const r = await review({ gh, provider: p, ctx: makeContext(large, { bigDiff: large }) });
+  assert.equal(r.status, 'STOPPED');
+  assert.equal(p.calls.length, 0);
+  assert.equal(stateOf(gh).attempts_used, 0);
+  assert.equal(stateOf(gh).attempt_budget, 90);
+  assert.match(stateOf(gh).reason, /need at least 91 model executions.*only 90 of 90 remain/);
+  assert.equal(stateOf(gh).stalled_attempts, 0);
 });
 
 test('preflight counts what is left: progress already credited and attempts already spent are taken into account', async () => {
