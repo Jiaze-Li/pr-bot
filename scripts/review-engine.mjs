@@ -126,7 +126,7 @@ export function claimAttempt({ prev, repo, prNumber, head, scope, now, spend = t
     scope, reviewed_files: keep ? [...prev.reviewed_files] : [],
     // Blocking findings need fresh evidence on a new HEAD/scope. Preserve historical P3s as suggestions,
     // not a verification assignment; their checked HEAD remains honest.
-    findings: (prev?.findings ?? []).map((f) => (f.severity === 'P3' || f.checked_head_sha === head && keep ? { ...f } : { ...f, verification: 'OPEN', ...(f.checked_head_sha === head ? { checked_head_sha: null } : {}) })),
+    findings: (prev?.findings ?? []).map((f) => (f.severity === 'P3' ? { ...f, ...(!keep && f.checked_head_sha === head ? { checked_head_sha: null } : {}) } : f.checked_head_sha === head && keep ? { ...f } : { ...f, verification: 'OPEN', ...(f.checked_head_sha === head ? { checked_head_sha: null } : {}) })),
     updated_at: iso(now), claimed_at: iso(now),
   };
   state.reason = `Review round ${state.completed_rounds + 1} of ${MAX_ROUNDS} in progress: attempt ${attempts}/${attemptLimit(state)}, ${state.reviewed_files.length}/${scope.total_files} file(s) reviewed.`;

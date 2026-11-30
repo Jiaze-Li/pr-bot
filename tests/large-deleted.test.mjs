@@ -324,7 +324,7 @@ test('whole-PR preflight: 26 and 60 files fit; capacity over the lifetime budget
   assert.equal(p.calls.length, 0);
   assert.equal(stateOf(gh).attempts_used, 0);
   assert.equal(stateOf(gh).attempt_budget, 90);
-  assert.match(stateOf(gh).reason, /need at least 91 model executions.*only 90 of 90 remain/);
+  assert.match(stateOf(gh).reason, /need 91 model executions under the current bounded batch plan.*only 90 of 90 remain/);
   assert.equal(stateOf(gh).stalled_attempts, 0);
 });
 
