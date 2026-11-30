@@ -97,7 +97,7 @@ export function validateState(state, expected = {}) {
     if (state.status === 'READY' && (!concluded || blocking)) errors.push('READY needs a completed round on this HEAD and no unresolved P0-P2');
     if (state.status === 'CHANGES_REQUESTED' && (!concluded || !blocking || (state.completed_rounds < 1 || state.completed_rounds >= MAX_ROUNDS))) errors.push('CHANGES_REQUESTED needs a completed non-final round on this HEAD with a blocking finding');
     if (state.status === 'IN_PROGRESS' && (state.attempts_used < 1 || typeof state.claimed_at !== 'string')) errors.push('IN_PROGRESS must have a recorded attempt');
-    if (state.continuation_pending && (concluded || state.attempts_used >= attemptLimit(state) || state.completed_rounds >= MAX_ROUNDS || state.stalled_attempts !== 0 || state.reviewed_files.length >= scope.total_files)) errors.push('continuation requires unfinished work, remaining budget and progress');
+    if (state.continuation_pending && (concluded || state.attempts_used >= attemptLimit(state) || state.completed_rounds >= MAX_ROUNDS || state.stalled_attempts >= STALL_LIMIT || state.reviewed_files.length >= scope.total_files)) errors.push('continuation requires unfinished work, remaining budget and progress');
     if (concluded && state.reviewed_files.length) errors.push('a completed round carries no partial progress');
   }
   return { ok: errors.length === 0, errors };

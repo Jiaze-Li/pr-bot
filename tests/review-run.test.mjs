@@ -458,15 +458,17 @@ test('historical #229: capacity STOPPED at 12/14 resumes on the same HEAD and co
     updated_at: '2026-11-24T03:33:27.114Z',
   };
   gh.comments.push({ id: '99', source: 'issue', type: 'Bot', login: BOT_LOGIN, body: renderComment(original) });
-  // 3 large inline diffs and 34 small files require six batches (3 + 3 + the remaining small files).
+  // Three large inline diffs can share their residual capacity with small files.
+  // The new plan covers all 37 files in four batches rather than six.
   const ctx = makeContext(changed, { bigDiff: changed.slice(0, 3) });
   const provider = scriptedProvider(all);
   const r = await review({ gh, provider, ctx });
   const done = stateOf(gh);
   assert.equal(r.status, 'READY');
-  assert.equal(provider.calls.length, 6);
+  assert.equal(provider.calls.length, 4);
+  assert.deepEqual(provider.calls.flatMap(c => c.assigned).sort(), [...changed].sort());
   assert.equal(done.completed_rounds, 3);
-  assert.equal(done.attempts_used, 18, 'the 12 historical calls remain spent');
+  assert.equal(done.attempts_used, 16, 'the 12 historical calls remain spent');
   assert.equal(done.completed_head_sha, gh.head);
   assert.equal(gh.comments.length, 1);
   const again = scriptedProvider(all);
@@ -477,7 +479,7 @@ test('historical #229: capacity STOPPED at 12/14 resumes on the same HEAD and co
   const after = await review({ gh, provider: blocked, ctx });
   assert.equal(after.action, 'budget_stop');
   assert.equal(blocked.calls.length, 0);
-  assert.equal(stateOf(gh).attempts_used, 18);
+  assert.equal(stateOf(gh).attempts_used, 16);
 });
 
 test('legacy #219 capacity STOPPED repairs false stall and completes round 2 with existing calls preserved', async () => {
@@ -498,14 +500,15 @@ test('legacy #219 capacity STOPPED repairs false stall and completes round 2 wit
   const saved = (gh2, record) => gh2.comments.push({ id: '99', source: 'issue', type: 'Bot', login: BOT_LOGIN, body: renderComment(record) });
   saved(gh, original);
 
-  // Three ~60KB diffs plus 24 normal files require five batches under the 70KB/10-files limits.
+  // Three ~60KB diffs plus 24 normal files fit into three batches under the unchanged 70KB/10-files limits.
   const provider = scriptedProvider((call) => model.ok({ assigned: call.assigned,
     prior: [{ id: 'F001', verification: 'FIXED', evidence: 'cache key now includes trashed sample count' }] }));
   const result = await review({ gh, provider, ctx: makeContext(changed, { bigDiff: changed.slice(0, 3) }) });
   assert.equal(result.status, 'READY');
-  assert.equal(provider.calls.length, 5, 'a formerly blocked review can use the additional capacity');
+  assert.equal(provider.calls.length, 3, 'a formerly blocked review can use the compact plan');
+  assert.deepEqual(provider.calls.flatMap(c => c.assigned).sort(), [...changed].sort());
   const done = stateOf(gh);
-  assert.equal(done.attempts_used, 11, 'six historic calls stay spent; five new calls are counted');
+  assert.equal(done.attempts_used, 9, 'six historic calls stay spent; three new calls are counted');
   assert.equal(done.completed_rounds, 2, 'no extra business review round');
   assert.equal(done.findings[0].verification, 'FIXED');
   assert.equal(done.stalled_attempts, 0);
@@ -594,4 +597,24 @@ test('a first-time out-of-range pull request is stopped honestly before any mode
   assert.equal(r.status, 'STOPPED');
   assert.equal(provider.calls.length, 0);
   assert.equal(stateOf(gh).attempts_used, 0);
+});
+
+
+test('historical P3 is dedup identity, not a re-verification task; an actual P2 escalation remains blocking', async () => {
+  const gh = fakeGithub(), ctx = makeContext(files(2));
+  const suggestion = { ...P2, severity: 'P3', failure_path: 'old optional detail unique for this regression' };
+  await review({ gh, ctx, provider: scriptedProvider(c => model.ok({ assigned: c.assigned, findings: [suggestion] })) });
+  const previous = stateOf(gh).findings[0];
+  gh.head = sha('b');
+  await review({ gh, ctx, provider: scriptedProvider(c => {
+    assert.match(c.prompt, /identity for deduplication only; do not verify/);
+    assert.doesNotMatch(c.prompt, /old optional detail unique for this regression/);
+    return model.ok({ assigned: c.assigned, prior: [{ id: previous.id, verification: 'FIXED', evidence: 'unsolicited P3 recheck' }] });
+  }) });
+  assert.deepEqual(stateOf(gh).findings[0], previous);
+  gh.head = sha('c');
+  await review({ gh, ctx, provider: scriptedProvider(c => model.ok({ assigned: c.assigned, findings: [P2] })) });
+  assert.equal(stateOf(gh).findings[0].id, previous.id);
+  assert.equal(stateOf(gh).findings[0].severity, 'P2');
+  assert.equal(stateOf(gh).status, 'STOPPED', 'final round still blocks on a real P2');
 });
