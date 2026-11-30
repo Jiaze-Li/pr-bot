@@ -156,3 +156,27 @@ test('first evidence-backed verification of a pending blocker counts as progress
   assert.equal(stateOf(gh).completed_rounds, 1);
   assert.equal(stateOf(gh).reviewed_files.length, 0);
 });
+
+
+test('a productive slice with one final zero-credit attempt continues without erasing its stall', async () => {
+  const gh = fakeGithub(), ctx = makeContext(files(81));
+  const provider = scriptedProvider(c => c.n === 8
+    ? model.ok({ assigned: c.assigned, reviewed: [], unreviewed: c.assigned, complete: false, findings: [p3] })
+    : all(c));
+  const first = await run({ gh, ctx, provider });
+  assert.equal(first.continuationAttempt, 8);
+  const checkpoint = stateOf(gh);
+  assert.equal(checkpoint.status, 'IN_PROGRESS');
+  assert.equal(checkpoint.stalled_attempts, 1);
+  assert.equal(checkpoint.reviewed_files.length, 70);
+  assert.equal(checkpoint.attempts_used, 8);
+  assert.equal(evaluateComment({ repo: REPO, prNumber: PR, localHead: gh.head, currentHead: gh.head, currentMergeBase: MERGE_BASE, authorLogin: BOT_LOGIN, authorType: 'Bot', body: renderComment(checkpoint) }).decision, 'WAIT');
+  let inputs;
+  assert.equal((await queue(gh, async x => { inputs = x; })).action, 'queued');
+  const resumed = scriptedProvider(all);
+  assert.equal((await run({ gh, ctx, provider: resumed, extra: { CONTINUATION_ATTEMPT: inputs.continuation_attempt } })).status, 'READY');
+  assert.equal(stateOf(gh).attempts_used, 10);
+  assert.equal(stateOf(gh).completed_rounds, 1);
+  assert.equal(stateOf(gh).stalled_attempts, 0);
+  assert.deepEqual(resumed.calls.flatMap(c => c.assigned).sort(), files(81).filter(x => !checkpoint.reviewed_files.includes(x)).sort());
+});

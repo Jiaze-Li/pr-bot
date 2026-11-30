@@ -595,3 +595,23 @@ test('a first-time out-of-range pull request is stopped honestly before any mode
   assert.equal(provider.calls.length, 0);
   assert.equal(stateOf(gh).attempts_used, 0);
 });
+
+
+test('historical P3 is dedup identity, not a re-verification task; an actual P2 escalation remains blocking', async () => {
+  const gh = fakeGithub(), ctx = makeContext(files(2));
+  const suggestion = { ...P2, severity: 'P3', failure_path: 'old optional detail unique for this regression' };
+  await review({ gh, ctx, provider: scriptedProvider(c => model.ok({ assigned: c.assigned, findings: [suggestion] })) });
+  const previous = stateOf(gh).findings[0];
+  gh.head = sha('b');
+  await review({ gh, ctx, provider: scriptedProvider(c => {
+    assert.match(c.prompt, /identity for deduplication only; do not verify/);
+    assert.doesNotMatch(c.prompt, /old optional detail unique for this regression/);
+    return model.ok({ assigned: c.assigned, prior: [{ id: previous.id, verification: 'FIXED', evidence: 'unsolicited P3 recheck' }] });
+  }) });
+  assert.deepEqual(stateOf(gh).findings[0], previous);
+  gh.head = sha('c');
+  await review({ gh, ctx, provider: scriptedProvider(c => model.ok({ assigned: c.assigned, findings: [P2] })) });
+  assert.equal(stateOf(gh).findings[0].id, previous.id);
+  assert.equal(stateOf(gh).findings[0].severity, 'P2');
+  assert.equal(stateOf(gh).status, 'STOPPED', 'final round still blocks on a real P2');
+});

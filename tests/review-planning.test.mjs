@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { allocateAttempts, requirementsHash, revisionCandidates } from '../scripts/review-planning.mjs';
 import { attemptLimit, validateState, renderComment, BOT_LOGIN } from '../scripts/review-contract.mjs';
-import { makeScope } from '../scripts/review-engine.mjs';
+import { makeScope, countBatches, planBatches, BATCH_LIMITS } from '../scripts/review-engine.mjs';
 import { createGithubClient, loadContext } from '../scripts/review.mjs';
 import { MERGE_BASE, PR, REPO, fakeGithub, makeContext, contextFiles, model, review, scriptedProvider, sha } from './helpers/harness.mjs';
 
@@ -192,4 +192,47 @@ test('the original allocation survives a substantially larger later HEAD', async
   assert.equal(provider.calls.length, 0);
   assert.equal(gh.state_().state.attempt_budget, 30);
   assert.equal(gh.state_().state.attempts_used, 1);
+});
+
+
+test('bounded packing recovers a 21/35 partial review with 37/40 calls spent, without extra budget', async () => {
+  const gh = fakeGithub({ head: sha('b') });
+  const names = Array.from({ length: 35 }, (_, i) => `src/f${String(i).padStart(2,'0')}.js`);
+  const store = contextFiles(names);
+  // Synthetic fragmentation: next-fit needs four batches; first-fit packs all fourteen in three.
+  const sizes = [...Array(21).fill(100), 39000, 39000, 30000, 30000, 39000, 30000, ...Array(8).fill(100)];
+  let i = 0;
+  store['pr.diff'] = store['pr.diff'].replace(/\+changed\n/g, () => '+' + 'x'.repeat(sizes[i++]) + '\n');
+  const ctx = () => loadContext({ contextRoot: 'unused', readFile: name => store[name] ?? '' });
+  const actual = ctx(), remaining = names.slice(21);
+  const planned = planBatches({ remaining, bytesOf: path => actual.byPath.get(path).bytes });
+  assert.equal(planned.length, 3);
+  assert.equal(countBatches({ files: remaining, bytesOf: path => actual.byPath.get(path).bytes }), 3);
+  assert.deepEqual(planned.flat().sort(), remaining);
+  assert.ok(planned.every(batch => batch.length <= BATCH_LIMITS.maxFiles && batch.reduce((n,path) => n + actual.byPath.get(path).bytes, 0) <= BATCH_LIMITS.targetBytes));
+  const seed = { schema_version: 2, repo: REPO, pr_number: PR, head_sha: gh.head, status: 'STOPPED', stop_code: 'capacity', reason: 'old plan needs four',
+    completed_rounds: 2, completed_head_sha: sha('a'), attempts_used: 37, attempt_budget: 40, stalled_attempts: 1,
+    scope: { ...actual.scope, requirements_sha256: requirementsHash(await gh.getPr()) }, reviewed_files: names.slice(0,21), findings: [], updated_at: new Date(0).toISOString() };
+  gh.comments.push({ id: '1', login: BOT_LOGIN, type: 'Bot', source: 'issue', body: renderComment(seed) });
+  const provider = scriptedProvider(c => model.ok({ assigned: c.assigned }));
+  const result = await review({ gh, ctx, provider });
+  assert.equal(result.status, 'READY');
+  assert.equal(gh.state_().state.attempts_used, 40);
+  assert.equal(gh.state_().state.attempt_budget, 40);
+  assert.equal(gh.state_().state.completed_rounds, 3);
+  assert.deepEqual(provider.calls.flatMap(c => c.assigned).sort(), remaining);
+});
+
+test('packing honors file count, Read limits and isolated oversized diffs', () => {
+  const remaining = ['src/a.js','src/b.js','src/c.js','src/d.js','tests/z.js'];
+  const sizes = { 'src/a.js': 90000, 'src/b.js': 25000, 'src/c.js': 20000, 'src/d.js': 20000, 'tests/z.js': 1000 };
+  const reads = { 'src/a.js': 4, 'src/b.js': 2, 'src/c.js': 2, 'src/d.js': 2, 'tests/z.js': 0 };
+  const batches = planBatches({ remaining, bytesOf: f => sizes[f], readsOf: f => reads[f], maxReads: 4 });
+  assert.deepEqual(batches[0], ['src/a.js']);
+  assert.deepEqual(batches.flat().sort(), [...remaining].sort());
+  for (const batch of batches) {
+    assert.ok(batch.length <= BATCH_LIMITS.maxFiles);
+    assert.ok(batch.reduce((n,f) => n + reads[f], 0) <= 4);
+    if (!batch.includes('src/a.js')) assert.ok(batch.reduce((n,f) => n + sizes[f], 0) <= BATCH_LIMITS.targetBytes);
+  }
 });

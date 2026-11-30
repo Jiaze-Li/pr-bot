@@ -124,7 +124,9 @@ jobs:
               GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
               git -C target fetch --no-tags --depth=1 origin "$merge_base"
           fi
-          git -C target diff --no-ext-diff --no-textconv --unified=80 "$merge_base" "$HEAD_SHA" > .review-context/pr.diff
+          # Review every changed line; do not charge 80 lines of unchanged context per hunk to the batch.
+          # Reviewers can Read enclosing functions and related current files from the safe snapshot.
+          git -C target diff --no-ext-diff --no-textconv --unified=3 "$merge_base" "$HEAD_SHA" > .review-context/pr.diff
           git -C target diff --no-ext-diff --no-textconv --name-only "$merge_base" "$HEAD_SHA" > .review-context/changed-files.txt
           echo "$merge_base" > .review-context/merge-base.txt
           git -C target diff --no-ext-diff --no-textconv --stat "$merge_base" "$HEAD_SHA" > .review-context/diff-stat.txt

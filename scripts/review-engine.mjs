@@ -124,8 +124,9 @@ export function claimAttempt({ prev, repo, prNumber, head, scope, now, spend = t
     schema_version: SCHEMA_VERSION, repo, pr_number: Number(prNumber), head_sha: head, status: 'IN_PROGRESS', reason: '',
     ...baseFrom(prev, budget), attempts_used: attempts, stalled_attempts: keepStall ? prev.stalled_attempts : 0,
     scope, reviewed_files: keep ? [...prev.reviewed_files] : [],
-    // A finding last checked on another HEAD must be re-verified here; its old verdict says nothing about this code.
-    findings: (prev?.findings ?? []).map((f) => (f.checked_head_sha === head && keep ? { ...f } : { ...f, verification: 'OPEN', ...(f.checked_head_sha === head ? { checked_head_sha: null } : {}) })),
+    // Blocking findings need fresh evidence on a new HEAD/scope. Preserve historical P3s as suggestions,
+    // not a verification assignment; their checked HEAD remains honest.
+    findings: (prev?.findings ?? []).map((f) => (f.severity === 'P3' || f.checked_head_sha === head && keep ? { ...f } : { ...f, verification: 'OPEN', ...(f.checked_head_sha === head ? { checked_head_sha: null } : {}) })),
     updated_at: iso(now), claimed_at: iso(now),
   };
   state.reason = `Review round ${state.completed_rounds + 1} of ${MAX_ROUNDS} in progress: attempt ${attempts}/${attemptLimit(state)}, ${state.reviewed_files.length}/${scope.total_files} file(s) reviewed.`;
@@ -235,7 +236,7 @@ export function applyBatch({ state, assigned, output, needsRead, reads, now }) {
   const findings = state.findings.map((f) => ({ ...f }));
   for (const f of findings) {
     const verdict = output.verdicts.get(f.id);
-    if (!verdict || f.severity === 'P3' && f.verification === 'FIXED') continue;
+    if (!verdict || f.severity === 'P3') continue; // P3 is never assigned for historical verification
     f.verification = f.checked_head_sha === head ? (VERDICT_RANK[verdict] > VERDICT_RANK[f.verification] ? verdict : f.verification) : verdict;
     f.checked_head_sha = head;
   }
@@ -314,40 +315,48 @@ export function concludeRound(state, now, revision = null) {
 
 // ---------------------------------------------------------------- batch planning
 
-// Source files go before docs, tests and lockfiles. The number of files, the diff size and the Read calls the batch
-// will need (`readsOf`, against `maxReads`) all bound a batch, so it always fits one attempt's turn budget.
-export function nextBatch({ remaining, bytesOf, readsOf = () => 0, maxReads = Infinity, limits = BATCH_LIMITS, shrink = 0 }) {
+// Plan the entire remaining assignment, not just the next prefix. Source files retain priority;
+// later files may fill unused space. Compare the previous ordered-prefix packing with first-fit
+// and keep the former on ties. This is a feasible bounded plan, NOT a mathematical lower bound.
+// The executor and its capacity estimate consume the same deterministic planner.
+export function planBatches({ remaining, bytesOf, readsOf = () => 0, maxReads = Infinity, limits = BATCH_LIMITS, shrink = 0 }) {
   const maxFiles = Math.max(1, Math.floor(limits.maxFiles / 2 ** shrink));
   const targetBytes = Math.max(1, Math.floor(limits.targetBytes / 2 ** shrink));
   const readBudget = Math.max(1, Math.floor(maxReads / 2 ** shrink));
-  const ordered = [...remaining].sort((a, b) => filePriority(b) - filePriority(a) || (a < b ? -1 : 1));
-  const batch = [];
-  let bytes = 0;
-  let reads = 0;
-  for (const file of ordered) {
-    // What is actually inserted into the prompt: the full diff up to the one batch budget.
-    // An oversized file is the only file in its batch and is reviewed through a diff Read.
-    const size = Math.min(bytesOf(file), limits.targetBytes);
-    const needed = readsOf(file);
-    if (batch.length && (batch.length >= maxFiles || bytes + size > targetBytes || reads + needed > readBudget)) break;
-    batch.push(file);
-    bytes += size;
-    reads += needed;
+  const ordered = [...new Set(remaining)].sort((a, b) => filePriority(b) - filePriority(a) || (a < b ? -1 : 1));
+  const entries = ordered.map(file => ({
+    file, size: Math.min(bytesOf(file), limits.targetBytes), reads: readsOf(file),
+    // An oversized file needs its full diff Read and runs alone, even after shrink.
+    solo: bytesOf(file) > limits.targetBytes,
+  }));
+  function pack(firstFit) {
+    const bins = [];
+    for (const entry of entries) {
+      const fits = bin => !bin.solo && !entry.solo && bin.files.length < maxFiles
+        && bin.bytes + entry.size <= targetBytes && bin.reads + entry.reads <= readBudget;
+      let bin = firstFit ? bins.find(fits) : bins.at(-1);
+      if (!bin || !fits(bin)) {
+        bin = { files: [], bytes: 0, reads: 0, solo: entry.solo };
+        bins.push(bin);
+      }
+      // A single file may exceed the shrink target. The executor already rejects any
+      // file that cannot fit the normal Read budget; never omit or split such a file here.
+      bin.files.push(entry.file);
+      bin.bytes += entry.size;
+      bin.reads += entry.reads;
+    }
+    return bins.map(bin => bin.files);
   }
-  return batch;
+  const orderedPlan = pack(false), compactPlan = pack(true);
+  return compactPlan.length < orderedPlan.length ? compactPlan : orderedPlan;
 }
 
-// How many model executions the given files need at the very least (full-size batches). The whole PR is checked against the
-// remaining attempts BEFORE the first one is spent: a PR that cannot finish within the cap stops without any model call.
-export function countBatches({ files, bytesOf, readsOf = () => 0, maxReads = Infinity, limits = BATCH_LIMITS }) {
-  let left = [...files];
-  let count = 0;
-  while (left.length) {
-    const batch = new Set(nextBatch({ remaining: left, bytesOf, readsOf, maxReads, limits }));
-    left = left.filter((file) => !batch.has(file));
-    count += 1;
-  }
-  return count;
+export function nextBatch(options) {
+  return planBatches(options)[0] ?? [];
+}
+
+export function countBatches({ files, ...options }) {
+  return planBatches({ remaining: files, ...options }).length;
 }
 
 // ---------------------------------------------------------------- one-time migration of the retired v1 document
