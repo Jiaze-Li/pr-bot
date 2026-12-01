@@ -1,0 +1,248 @@
+[
+  {
+    "arm": "B",
+    "batch": "B1",
+    "execution": 1,
+    "variant": "production",
+    "provider": "claude",
+    "requested_model": "sonnet",
+    "prompt_sha256": "f77c8ed565747d3f3cff839077b03e796c558ba4dfadae72bec8913bd81113e4",
+    "prompt_bytes": 72707,
+    "assigned": [
+      "transport/ppms/ui/theme.py",
+      "Other-files/test_ppms_scan_plot_snapshots.py",
+      "Other-files/test_plot_redraw_performance.py",
+      "Other-files/test_angle_plot_xlim.py"
+    ],
+    "assigned_diff_bytes": 55085,
+    "ok": true,
+    "error_kind": null,
+    "error": null,
+    "parse_ok": true,
+    "parse_error": null,
+    "credited_files": [
+      "Other-files/test_angle_plot_xlim.py",
+      "Other-files/test_plot_redraw_performance.py",
+      "Other-files/test_ppms_scan_plot_snapshots.py",
+      "transport/ppms/ui/theme.py"
+    ],
+    "meta": {
+      "provider": "claude",
+      "requested_model": "sonnet",
+      "resolved_model": "claude-sonnet-5-5",
+      "max_turns": 14,
+      "num_turns": 5,
+      "duration_ms": 13224,
+      "cost_usd_nominal": 0.18281989999999998,
+      "cost_source": "sdk",
+      "input_tokens": 6,
+      "output_tokens": 1737
+    },
+    "wall_ms": 14249,
+    "findings": 0
+  },
+  {
+    "arm": "B",
+    "batch": "B2",
+    "execution": 2,
+    "variant": "production",
+    "provider": "claude",
+    "requested_model": "sonnet",
+    "prompt_sha256": "dbd05757b6d543e9f835b94c36bfd419d1db2f89f5ef57cb1f47c7876d06cb5f",
+    "prompt_bytes": 19509,
+    "assigned": [
+      "transport/ppms/ui/panel.py"
+    ],
+    "assigned_diff_bytes": 212958,
+    "ok": true,
+    "error_kind": null,
+    "error": null,
+    "parse_ok": true,
+    "parse_error": null,
+    "credited_files": [],
+    "meta": {
+      "provider": "claude",
+      "requested_model": "sonnet",
+      "resolved_model": "claude-sonnet-5-5",
+      "max_turns": 14,
+      "num_turns": 4,
+      "duration_ms": 7289,
+      "cost_usd_nominal": 0.050814899999999996,
+      "cost_source": "sdk",
+      "input_tokens": 4,
+      "output_tokens": 861
+    },
+    "wall_ms": 8102,
+    "findings": 0
+  },
+  {
+    "arm": "B",
+    "batch": "B3",
+    "execution": 3,
+    "variant": "production",
+    "provider": "claude",
+    "requested_model": "sonnet",
+    "prompt_sha256": "ad95799ce1734b5e4d6a7f504f17fbbd8e9dcc7eb8df45c8639eb57245dd46fd",
+    "prompt_bytes": 67092,
+    "assigned": [
+      "transport/ppms/state.py",
+      "transport/ppms/engine/macro.py",
+      "transport/ppms/controllers/sr830.py",
+      "transport/ppms/controllers/environment.py",
+      "transport/ppms/engine/errors.py",
+      "transport/ppms/engine/planning.py",
+      "transport/ppms/controllers/__init__.py",
+      "transport/ppms/engine/__init__.py"
+    ],
+    "assigned_diff_bytes": 49466,
+    "ok": true,
+    "error_kind": null,
+    "error": null,
+    "parse_ok": true,
+    "parse_error": null,
+    "credited_files": [
+      "transport/ppms/controllers/__init__.py",
+      "transport/ppms/controllers/environment.py",
+      "transport/ppms/controllers/sr830.py",
+      "transport/ppms/engine/__init__.py",
+      "transport/ppms/engine/errors.py",
+      "transport/ppms/engine/macro.py",
+      "transport/ppms/engine/planning.py",
+      "transport/ppms/state.py"
+    ],
+    "meta": {
+      "provider": "claude",
+      "requested_model": "sonnet",
+      "resolved_model": "claude-sonnet-5-5",
+      "max_turns": 14,
+      "num_turns": 2,
+      "duration_ms": 11196,
+      "cost_usd_nominal": 0.1289792,
+      "cost_source": "sdk",
+      "input_tokens": 2,
+      "output_tokens": 1416
+    },
+    "wall_ms": 11925,
+    "findings": 0
+  },
+  {
+    "arm": "B",
+    "batch": "B4",
+    "execution": 4,
+    "variant": "production",
+    "provider": "claude",
+    "requested_model": "sonnet",
+    "prompt_sha256": "865cc3a845a1e0fa64b8be08684e7761e7be3479714a8ce4f2386bc469ca12a8",
+    "prompt_bytes": 19518,
+    "assigned": [
+      "transport/ppms/controllers/zurich.py"
+    ],
+    "assigned_diff_bytes": 99075,
+    "ok": true,
+    "error_kind": null,
+    "error": null,
+    "parse_ok": true,
+    "parse_error": null,
+    "credited_files": [
+      "transport/ppms/controllers/zurich.py"
+    ],
+    "meta": {
+      "provider": "claude",
+      "requested_model": "sonnet",
+      "resolved_model": "claude-sonnet-5-5",
+      "max_turns": 14,
+      "num_turns": 5,
+      "duration_ms": 14107,
+      "cost_usd_nominal": 0.2385381,
+      "cost_source": "sdk",
+      "input_tokens": 8,
+      "output_tokens": 1494
+    },
+    "wall_ms": 14802,
+    "findings": 0
+  },
+  {
+    "arm": "B",
+    "batch": "B5",
+    "execution": 5,
+    "variant": "production",
+    "provider": "claude",
+    "requested_model": "sonnet",
+    "prompt_sha256": "6724f5ded8dcbe647218181220eebcf3ca7e9768a090da81467f841618b4c5ef",
+    "prompt_bytes": 78785,
+    "assigned": [
+      "Other-files/test_ppms_run_save_zero.py",
+      "Other-files/test_sr830_display_xy.py",
+      "Other-files/test_core_modules.py",
+      "Other-files/ci/ppms_checks.py",
+      "Other-files/test_ppms_macro.py"
+    ],
+    "assigned_diff_bytes": 61162,
+    "ok": true,
+    "error_kind": null,
+    "error": null,
+    "parse_ok": true,
+    "parse_error": null,
+    "credited_files": [
+      "Other-files/ci/ppms_checks.py",
+      "Other-files/test_core_modules.py",
+      "Other-files/test_ppms_macro.py",
+      "Other-files/test_ppms_run_save_zero.py",
+      "Other-files/test_sr830_display_xy.py"
+    ],
+    "meta": {
+      "provider": "claude",
+      "requested_model": "sonnet",
+      "resolved_model": "claude-sonnet-5-5",
+      "max_turns": 14,
+      "num_turns": 6,
+      "duration_ms": 10498,
+      "cost_usd_nominal": 0.1672558,
+      "cost_source": "sdk",
+      "input_tokens": 6,
+      "output_tokens": 1387
+    },
+    "wall_ms": 11248,
+    "findings": 0
+  },
+  {
+    "arm": "B",
+    "batch": "B6",
+    "execution": 6,
+    "variant": "production",
+    "provider": "claude",
+    "requested_model": "sonnet",
+    "prompt_sha256": "db2e10bf837b515bb63e9a458c1efa6c69169b85beeef19653f4dc8c0e538fdc",
+    "prompt_bytes": 76030,
+    "assigned": [
+      "transport/ppms/controllers/visa.py",
+      "transport/ppms/controllers/qdinstrument.py",
+      "transport/ppms/engine/motor.py"
+    ],
+    "assigned_diff_bytes": 58409,
+    "ok": true,
+    "error_kind": null,
+    "error": null,
+    "parse_ok": true,
+    "parse_error": null,
+    "credited_files": [
+      "transport/ppms/controllers/qdinstrument.py",
+      "transport/ppms/controllers/visa.py",
+      "transport/ppms/engine/motor.py"
+    ],
+    "meta": {
+      "provider": "claude",
+      "requested_model": "sonnet",
+      "resolved_model": "claude-sonnet-5-5",
+      "max_turns": 14,
+      "num_turns": 4,
+      "duration_ms": 6435,
+      "cost_usd_nominal": 0.1321586,
+      "cost_source": "sdk",
+      "input_tokens": 6,
+      "output_tokens": 683
+    },
+    "wall_ms": 7157,
+    "findings": 0
+  }
+]

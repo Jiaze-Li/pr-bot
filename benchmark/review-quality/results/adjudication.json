@@ -1,0 +1,9 @@
+{
+  "note": "Light adjudication by the developer against frozen ground truth and the historical source (not blind; user waived strict blinding). Only 3 findings were reported in 24 executions.",
+  "findings": [
+    {"arm": "A", "batch": "B2", "reported": "P1 transport/ppms/ui/panel.py: scan start rejects every mode when backend is not QDInstrument", "label": "FP", "evidence": "Old app.py built `nested` with an always-present 'angle' key and applied the same `if \"angle\" in nested` check, so the check already applied to every mode; behavior unchanged."},
+    {"arm": "A", "batch": "B4", "reported": "P3 controllers/zurich.py: residual non-PPMS legacy constants/dead state left after the cleanup the PR required", "label": "TP-NOVEL", "evidence": "NONLOCAL_2182_RESOURCE, NONLOCAL_MAX_PEAK_A and mfli_in_scan occur once each (definition/assignment only); PR #6 M4 asks to audit and remove such legacy items. Minor."},
+    {"arm": "C", "batch": "B3", "reported": "P2 engine/macro.py: queued scan may be treated as not running", "label": "UNCERTAIN", "evidence": "Hedged ('needs review'), no demonstrated trigger; not confirmed."}
+  ],
+  "ground_truth_matches": {}
+}
