@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      opencode_go_live:
+        description: Run an opt-in OpenCode Go smoke test against synthetic data
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -25,6 +31,13 @@ jobs:
       - run: npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
       - run: npm test
       - run: npm run test:compat
+      - name: OpenCode Go live smoke (manual opt-in)
+        if: github.event_name == 'workflow_dispatch' && inputs.opencode_go_live
+        env:
+          RUN_LIVE_PROVIDER_TESTS: '1'
+          RUN_LIVE_OPENCODE_GO_TEST: '1'
+          OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
+        run: node --test --test-name-pattern='^live OpenCode Go:' tests/provider-live.test.mjs
       - name: Syntax-check review service scripts
         run: |
           node --check worker/src/index.js
