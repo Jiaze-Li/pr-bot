@@ -5,7 +5,7 @@
 // Defaults preserve production behaviour: Claude only, no fallback. Switching the review model is a configuration
 // change (REVIEW_PROVIDER), never something the bot does on its own.
 import { runClaude } from './claude-provider.mjs';
-import { runDeepSeek, deepseekModel } from './deepseek-provider.mjs';
+import { runDeepSeek, deepseekModel, deepseekCredentialEnv } from './deepseek-provider.mjs';
 import { runGemini, geminiModel } from './gemini-provider.mjs';
 
 export const PROVIDER_NAMES = Object.freeze(['claude', 'deepseek', 'gemini']);
@@ -25,7 +25,7 @@ export function providerModel(name, env = process.env) {
 }
 
 export function providerCredentialProblem(name, env = process.env) {
-  const key = CREDENTIAL_ENV[name];
+  const key = name === 'deepseek' ? deepseekCredentialEnv(env) : CREDENTIAL_ENV[name];
   if (!key) return `unknown review provider "${name}" (expected one of ${PROVIDER_NAMES.join(', ')})`;
   return env?.[key] ? null : `${key} is not configured`;
 }
