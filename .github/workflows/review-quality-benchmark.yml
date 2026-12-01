@@ -1,0 +1,83 @@
+name: Review quality benchmark (manual, paid)
+
+# Isolated 2 x 2 pilot: {DeepSeek V4.1 Flash via OpenCode Go, Claude Sonnet} x {production prompt, revised prompt}.
+# One manual dispatch runs all four arms in parallel jobs; each arm makes at most 6 model executions (24 total), with no
+# fallback and no retry. Nothing is posted to any pull request, no production variable or secret is changed, and ordinary
+# PR/push events never reach this workflow. See benchmark/review-quality/ and docs/review-quality-benchmark-task.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type RUN-24-EXECUTIONS to authorize up to 24 paid model executions
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  arm:
+    if: inputs.confirm == 'RUN-24-EXECUTIONS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [A, B, C, D]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund --omit=dev
+
+      - name: Create read-only token for the historical case repository
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: nbb2026
+          repositories: Transport-all
+          permission-contents: read
+
+      - name: Checkout the historical case (full history for the pinned base and head)
+        uses: actions/checkout@v6
+        with:
+          repository: nbb2026/Transport-all
+          ref: 702e2426a4400489de7b51ae0807b328e42c5bb6
+          token: ${{ steps.app-token.outputs.token }}
+          fetch-depth: 0
+          path: target
+          persist-credentials: false
+
+      - name: Build the pinned review context and safe snapshot (no model, no secrets)
+        run: node benchmark/review-quality/run-benchmark.mjs prepare --target target --work bench-work
+
+      - name: Remove everything the model must not be able to reach
+        run: |
+          rm -rf target
+          rm -f benchmark/review-quality/ground-truth.json
+
+      - name: Run arm ${{ matrix.arm }} (live, opt-in)
+        env:
+          BENCHMARK_LIVE: '1'
+          # Only this arm's provider credential is exposed. Prices are read-only nominal estimates.
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ contains(fromJSON('["B","D"]'), matrix.arm) && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          OPENCODE_GO_API_KEY: ${{ contains(fromJSON('["A","C"]'), matrix.arm) && secrets.OPENCODE_GO_API_KEY || '' }}
+          DEEPSEEK_INPUT_PRICE_PER_MTOK: ${{ vars.DEEPSEEK_INPUT_PRICE_PER_MTOK }}
+          DEEPSEEK_OUTPUT_PRICE_PER_MTOK: ${{ vars.DEEPSEEK_OUTPUT_PRICE_PER_MTOK }}
+          DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK: ${{ vars.DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK }}
+        run: node benchmark/review-quality/run-benchmark.mjs run --arm "${{ matrix.arm }}" --work bench-work --out bench-out
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-quality-arm-${{ matrix.arm }}
+          path: bench-out
+          retention-days: 90
+          if-no-files-found: warn
