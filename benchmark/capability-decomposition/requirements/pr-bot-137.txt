@@ -1,0 +1,20 @@
+feat: propose OpenCode Go Flash version upgrades automatically
+
+## Scope
+Implement the user-approved Dependabot-style maintenance flow for the default DeepSeek Flash model served by OpenCode Go. This is independent of the PR reviewer runtime.
+
+- A daily trusted-main workflow queries the authenticated Go model catalog, with no inference call. Manual dispatch defaults to dry-run.
+- Select only strictly newer versioned stable DeepSeek Flash IDs. Require compatible native chat-completions, tools, reasoning, sufficient output limit, non-training policy and usable cost/allowance metadata. Unknown catalog data fails closed rather than selecting a different model.
+- Propose a one-line default model update with old/new catalog prices, allowances and compatibility notes. No automatic merge, no repository Variable edits and no model discovery inside review execution. Explicit DEEPSEEK_MODEL overrides pause discovery.
+- Use a deterministic branch, all-state duplicate check, one open update at a time, create-only branch lease and exact-tree orphan recovery. Only the maintenance job gets contents/pull-requests write access. Reuse the existing Go key and GITHUB_TOKEN; no new PAT or app permissions.
+- Update the README to document the current default, override semantics and maintenance prerequisites.
+
+## Acceptance
+- [ ] npm test and npm run test:compat pass in CI, including updater selection, metadata validation, deduplication, patching, and request tests.
+- [ ] Independent review of the updater and workflow.
+- [ ] After merging, verify main's manual dry-run against the actual authenticated catalog. A future generated model-upgrade PR must pass the existing opencode_go_live smoke test before it is merged.
+- [ ] Confirm repository Actions setting permits GITHUB_TOKEN to create PRs. Approval of CI runs may be required for workflow-created PRs; use the normal authorized review command if the automatic review is not triggered.
+
+The initial PR does not change the active/default model version or production review configuration. Live catalog access and GitHub's actual PR-creation permissions are not yet verified. No automatic merge.
+
+References: https://opencode.ai/docs/console/api/models/ ; https://docs.github.com/en/actions/concepts/security/github_token

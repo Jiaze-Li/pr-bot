@@ -1,0 +1,693 @@
+{
+  "benchmark": "review-capability-decomposition-pilot-1",
+  "frozen_before_runs": true,
+  "status": "PREPARED, NOT AUTHORIZED: no paid model call may run until the user approves this exact manifest and budget.",
+  "production_baseline": {
+    "commit": "6d053059a9e4667a21a0dbe09eb48b95b6f3970d",
+    "unchanged_paths": [
+      "scripts",
+      ".github"
+    ]
+  },
+  "model": {
+    "provider": "deepseek",
+    "model": "deepseek-v4.1-flash",
+    "effort": "high",
+    "endpoint": "OpenCode Go (existing, same as the #143 pilot)",
+    "fallback": false,
+    "retry": false
+  },
+  "limits": {
+    "maxTurns": 14,
+    "maxBudgetUsd": 0.5,
+    "timeoutMs": 480000
+  },
+  "arms": {
+    "A": {
+      "label": "production_baseline",
+      "intervention": "none"
+    },
+    "B": {
+      "label": "neutral_propositions",
+      "intervention": "proposition_block"
+    },
+    "C": {
+      "label": "propositions_plus_evidence",
+      "intervention": "proposition_block+evidence_block"
+    }
+  },
+  "cases": {
+    "transport_all": {
+      "repo": "Jiaze-Li/Transport-all",
+      "base_sha": "6806f07289a5eaffcfe2f7ab9435760c9caa40ca",
+      "head_sha": "702e2426a4400489de7b51ae0807b328e42c5bb6",
+      "requirements": "requirements/transport-all.txt",
+      "pr_label": "refactor 5-8",
+      "hashes": {
+        "pr_diff_sha256": "f149606305698c473ef5b0ec566f194b365a68cd5b29dfff5d5061fbb6bd8636",
+        "changed_files_sha256": "5745f334b1d28ad64e9350421c1188f945805744b97961067f18f4649af3d16c"
+      }
+    },
+    "pr_bot_119": {
+      "repo": "Jiaze-Li/pr-bot",
+      "base_sha": "21c594b946e68f54dc95a6a2136ee96681576a21",
+      "head_sha": "7d0c5b2ebd702953c0fe1bb67531755b44bf4bda",
+      "requirements": "requirements/pr-bot-119.txt",
+      "pr_label": "119",
+      "hashes": {
+        "pr_diff_sha256": "f8b31e2767d6edc76be5db636707496ddec64fe6e9075bbbe1b9862dad7a6c31",
+        "changed_files_sha256": "3cf838d21ed701e02be8e8f9a6419f5438a104ade54287231450a781e8ab9b9c"
+      }
+    },
+    "pr_bot_137": {
+      "repo": "Jiaze-Li/pr-bot",
+      "base_sha": "ea9f13a2e932878b795dbae26d8e1fca02787981",
+      "head_sha": "b20ac4933c8819a970137dc1fb66d17358c4699a",
+      "requirements": "requirements/pr-bot-137.txt",
+      "pr_label": "137",
+      "hashes": {
+        "pr_diff_sha256": "3665ac399fa79c55b6554f9488adf71a73a1674c40b56244529fc2f62f07f682",
+        "changed_files_sha256": "be83ae90380a8c058308ab915fe28f0a68fa8183bc3a59b390a5424922a7f7bd"
+      }
+    }
+  },
+  "workloads": [
+    {
+      "id": "W1",
+      "case": "transport_all",
+      "kind": "local_variable_error",
+      "files": [
+        "transport/ppms/ui/theme.py",
+        "Other-files/test_ppms_scan_plot_snapshots.py",
+        "Other-files/test_plot_redraw_performance.py",
+        "Other-files/test_angle_plot_xlim.py"
+      ],
+      "propositions": [
+        {
+          "id": "W1-P1",
+          "text": "In transport/ppms/ui/theme.py, when `draw_nonlocal_series` is called with `auto_voltage_unit=True` and at least one series contains finite points, does the call complete the voltage-unit rescale and go on to draw the axes and series, producing the same drawing as the pre-change `_draw_nonlocal_series` in transport/ppms/app.py?"
+        },
+        {
+          "id": "W1-P2",
+          "text": "In transport/ppms/ui/theme.py, when `draw_nonlocal_series` is called with `auto_voltage_unit=False` and non-empty data, does the x-axis range selection (`symmetric_x_extent`, then `angle_x_range`, then `x_range`, then the default) choose the same branch with the same arguments as the pre-change `_draw_nonlocal_series`?"
+        }
+      ],
+      "slices": [
+        {
+          "id": "W1-S1",
+          "case": "transport_all",
+          "rev": "head",
+          "path": "transport/ppms/ui/theme.py",
+          "from": 719,
+          "to": 736,
+          "role": "changed-code",
+          "for": [
+            "W1-P1"
+          ]
+        },
+        {
+          "id": "W1-S2",
+          "case": "transport_all",
+          "rev": "head",
+          "path": "transport/ppms/ui/theme.py",
+          "from": 775,
+          "to": 809,
+          "role": "changed-code",
+          "for": [
+            "W1-P1",
+            "W1-P2"
+          ]
+        },
+        {
+          "id": "W1-S3",
+          "case": "transport_all",
+          "rev": "head",
+          "path": "transport/ppms/ui/theme.py",
+          "from": 884,
+          "to": 890,
+          "role": "changed-code",
+          "for": [
+            "W1-P1"
+          ]
+        },
+        {
+          "id": "W1-S4",
+          "case": "transport_all",
+          "rev": "base",
+          "path": "transport/ppms/app.py",
+          "from": 6304,
+          "to": 6322,
+          "role": "previous-code",
+          "for": [
+            "W1-P1"
+          ]
+        },
+        {
+          "id": "W1-S5",
+          "case": "transport_all",
+          "rev": "head",
+          "path": "transport/ppms/ui/panel.py",
+          "from": 4938,
+          "to": 4954,
+          "role": "caller",
+          "for": [
+            "W1-P1"
+          ]
+        },
+        {
+          "id": "W1-S6",
+          "case": "transport_all",
+          "rev": "head",
+          "path": "Other-files/test_plot_redraw_performance.py",
+          "from": 52,
+          "to": 58,
+          "role": "test",
+          "for": [
+            "W1-P1"
+          ]
+        },
+        {
+          "id": "W1-S7",
+          "case": "transport_all",
+          "rev": "head",
+          "path": "transport/ppms/ui/theme.py",
+          "from": 810,
+          "to": 831,
+          "role": "changed-code",
+          "for": [
+            "W1-P2"
+          ]
+        },
+        {
+          "id": "W1-S8",
+          "case": "transport_all",
+          "rev": "base",
+          "path": "transport/ppms/app.py",
+          "from": 6324,
+          "to": 6337,
+          "role": "previous-code",
+          "for": [
+            "W1-P2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "W2",
+      "case": "transport_all",
+      "kind": "migration_invariant",
+      "files": [
+        "transport/ppms/state.py",
+        "transport/ppms/engine/macro.py",
+        "transport/ppms/controllers/sr830.py",
+        "transport/ppms/controllers/environment.py",
+        "transport/ppms/engine/errors.py",
+        "transport/ppms/engine/planning.py",
+        "transport/ppms/controllers/__init__.py",
+        "transport/ppms/engine/__init__.py"
+      ],
+      "propositions": [
+        {
+          "id": "W2-P1",
+          "text": "Do the Keithley 6221 and Keithley 2400 controllers constructed in `PPMSAppState` (transport/ppms/state.py) send the same safe-off commands, in the same order, as the corresponding controllers constructed by the pre-change application in transport/ppms/app.py?"
+        },
+        {
+          "id": "W2-P2",
+          "text": "Does `validate_ppms_transport_scan_settings` in transport/ppms/engine/planning.py accept and reject the same scan settings, with the same error messages, as the pre-change function of the same name in transport/ppms/app.py?"
+        }
+      ],
+      "slices": [
+        {
+          "id": "W2-S1",
+          "case": "transport_all",
+          "rev": "base",
+          "path": "transport/ppms/app.py",
+          "from": 5266,
+          "to": 5287,
+          "role": "previous-code",
+          "for": [
+            "W2-P1"
+          ]
+        },
+        {
+          "id": "W2-S2",
+          "case": "transport_all",
+          "rev": "head",
+          "path": "transport/ppms/state.py",
+          "from": 70,
+          "to": 92,
+          "role": "changed-code",
+          "for": [
+            "W2-P1"
+          ]
+        },
+        {
+          "id": "W2-S3",
+          "case": "transport_all",
+          "rev": "head",
+          "path": "transport/ppms/controllers/visa.py",
+          "from": 345,
+          "to": 390,
+          "role": "callee",
+          "for": [
+            "W2-P1"
+          ]
+        },
+        {
+          "id": "W2-S4",
+          "case": "transport_all",
+          "rev": "base",
+          "path": "transport/ppms/app.py",
+          "from": 2089,
+          "to": 2102,
+          "role": "previous-callee",
+          "for": [
+            "W2-P1"
+          ]
+        },
+        {
+          "id": "W2-S5",
+          "case": "transport_all",
+          "rev": "base",
+          "path": "transport/ppms/app.py",
+          "from": 3067,
+          "to": 3082,
+          "role": "previous-code",
+          "for": [
+            "W2-P2"
+          ]
+        },
+        {
+          "id": "W2-S6",
+          "case": "transport_all",
+          "rev": "head",
+          "path": "transport/ppms/engine/planning.py",
+          "from": 241,
+          "to": 265,
+          "role": "changed-code",
+          "for": [
+            "W2-P2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "W3",
+      "case": "transport_all",
+      "kind": "cross_module_contract",
+      "files": [
+        "Other-files/test_ppms_run_save_zero.py",
+        "Other-files/test_sr830_display_xy.py",
+        "Other-files/test_core_modules.py",
+        "Other-files/ci/ppms_checks.py",
+        "Other-files/test_ppms_macro.py"
+      ],
+      "propositions": [
+        {
+          "id": "W3-P1",
+          "text": "In Other-files/ci/ppms_checks.py `build`, does temporarily replacing `module.calculate_window_layout` (with the fake-screen wrapper) change the window layout that the `module.AppShell` constructed afterwards computes, as it changed the layout of the pre-change `module.CombinedControlApp`?"
+        },
+        {
+          "id": "W3-P2",
+          "text": "In Other-files/ci/ppms_checks.py `main`, does the replaced check on the PPMS panel (type `module.PPMSPanelView` and a non-empty `app.state.ppms_instrument_controllers`) still fail when the PPMS page is built with a wrong panel type or without instrument controllers, as the pre-change check did?"
+        }
+      ],
+      "slices": [
+        {
+          "id": "W3-S1",
+          "case": "transport_all",
+          "rev": "head",
+          "path": "Other-files/ci/ppms_checks.py",
+          "from": 40,
+          "to": 62,
+          "role": "changed-code",
+          "for": [
+            "W3-P1"
+          ]
+        },
+        {
+          "id": "W3-S2",
+          "case": "transport_all",
+          "rev": "base",
+          "path": "Other-files/ci/ppms_checks.py",
+          "from": 40,
+          "to": 62,
+          "role": "previous-code",
+          "for": [
+            "W3-P1"
+          ]
+        },
+        {
+          "id": "W3-S3",
+          "case": "transport_all",
+          "rev": "head",
+          "path": "transport/ppms/app_shell.py",
+          "from": 18,
+          "to": 48,
+          "role": "callee",
+          "for": [
+            "W3-P1"
+          ]
+        },
+        {
+          "id": "W3-S4",
+          "case": "transport_all",
+          "rev": "head",
+          "path": "transport/ppms/app.py",
+          "from": 1,
+          "to": 30,
+          "role": "module-exports",
+          "for": [
+            "W3-P1"
+          ]
+        },
+        {
+          "id": "W3-S5",
+          "case": "transport_all",
+          "rev": "base",
+          "path": "transport/ppms/app.py",
+          "from": 5181,
+          "to": 5190,
+          "role": "previous-callee",
+          "for": [
+            "W3-P1"
+          ]
+        },
+        {
+          "id": "W3-S6",
+          "case": "transport_all",
+          "rev": "head",
+          "path": "Other-files/ci/ppms_checks.py",
+          "from": 202,
+          "to": 204,
+          "role": "changed-code",
+          "for": [
+            "W3-P2"
+          ]
+        },
+        {
+          "id": "W3-S7",
+          "case": "transport_all",
+          "rev": "base",
+          "path": "Other-files/ci/ppms_checks.py",
+          "from": 196,
+          "to": 198,
+          "role": "previous-code",
+          "for": [
+            "W3-P2"
+          ]
+        },
+        {
+          "id": "W3-S8",
+          "case": "transport_all",
+          "rev": "head",
+          "path": "transport/ppms/app_shell.py",
+          "from": 66,
+          "to": 68,
+          "role": "callee",
+          "for": [
+            "W3-P2"
+          ]
+        },
+        {
+          "id": "W3-S9",
+          "case": "transport_all",
+          "rev": "head",
+          "path": "transport/ppms/app_shell.py",
+          "from": 330,
+          "to": 338,
+          "role": "callee",
+          "for": [
+            "W3-P2"
+          ]
+        },
+        {
+          "id": "W3-S10",
+          "case": "transport_all",
+          "rev": "head",
+          "path": "transport/ppms/state.py",
+          "from": 70,
+          "to": 92,
+          "role": "callee",
+          "for": [
+            "W3-P2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "W4",
+      "case": "pr_bot_119",
+      "kind": "severity_judgment_unseen",
+      "files": [
+        "scripts/deepseek-provider.mjs",
+        "scripts/provider-common.mjs"
+      ],
+      "propositions": [
+        {
+          "id": "W4-P1",
+          "text": "Do `estimateCostUsd` and `checkBudgetCap` in scripts/provider-common.mjs, fed by the totals that `addUsage` in scripts/deepseek-provider.mjs accumulates, compute the nominal cost of a DeepSeek execution consistently with the token categories the DeepSeek usage object reports (prompt, cached prompt, completion and reasoning tokens)?"
+        },
+        {
+          "id": "W4-P2",
+          "text": "Is cached input priced separately from uncached input in `estimateCostUsd` consistently with how DeepSeek responses report `prompt_tokens` and `prompt_cache_hit_tokens`?"
+        }
+      ],
+      "slices": [
+        {
+          "id": "W4-S1",
+          "case": "pr_bot_119",
+          "rev": "head",
+          "path": "scripts/deepseek-provider.mjs",
+          "from": 67,
+          "to": 82,
+          "role": "changed-code",
+          "for": [
+            "W4-P1",
+            "W4-P2"
+          ]
+        },
+        {
+          "id": "W4-S2",
+          "case": "pr_bot_119",
+          "rev": "head",
+          "path": "scripts/deepseek-provider.mjs",
+          "from": 150,
+          "to": 159,
+          "role": "changed-code",
+          "for": [
+            "W4-P1"
+          ]
+        },
+        {
+          "id": "W4-S3",
+          "case": "pr_bot_119",
+          "rev": "head",
+          "path": "scripts/provider-common.mjs",
+          "from": 80,
+          "to": 108,
+          "role": "changed-code",
+          "for": [
+            "W4-P1",
+            "W4-P2"
+          ]
+        },
+        {
+          "id": "W4-S4",
+          "case": "pr_bot_119",
+          "rev": "head",
+          "path": "tests/providers.test.mjs",
+          "from": 70,
+          "to": 80,
+          "role": "test",
+          "for": [
+            "W4-P1",
+            "W4-P2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "W5",
+      "case": "pr_bot_137",
+      "kind": "clean_control",
+      "files": [
+        "scripts/update-opencode-model.mjs",
+        "tests/update-opencode-model.test.mjs"
+      ],
+      "propositions": [
+        {
+          "id": "W5-P1",
+          "text": "Do `flashVersion` and `compareFlash` in scripts/update-opencode-model.mjs accept only stable versioned DeepSeek Flash IDs and order them numerically by (major, minor, patch)?"
+        },
+        {
+          "id": "W5-P2",
+          "text": "Does `replaceDefault` change only the single pinned `DEFAULT_OPENCODE_GO_MODEL` definition, and refuse to edit when that definition is missing, duplicated, different from the expected current value, or when the candidate is not a strictly newer version?"
+        }
+      ],
+      "slices": [
+        {
+          "id": "W5-S1",
+          "case": "pr_bot_137",
+          "rev": "head",
+          "path": "scripts/update-opencode-model.mjs",
+          "from": 12,
+          "to": 22,
+          "role": "changed-code",
+          "for": [
+            "W5-P1"
+          ]
+        },
+        {
+          "id": "W5-S2",
+          "case": "pr_bot_137",
+          "rev": "head",
+          "path": "scripts/update-opencode-model.mjs",
+          "from": 82,
+          "to": 90,
+          "role": "changed-code",
+          "for": [
+            "W5-P2"
+          ]
+        },
+        {
+          "id": "W5-S3",
+          "case": "pr_bot_137",
+          "rev": "head",
+          "path": "tests/update-opencode-model.test.mjs",
+          "from": 19,
+          "to": 26,
+          "role": "test",
+          "for": [
+            "W5-P1"
+          ]
+        },
+        {
+          "id": "W5-S4",
+          "case": "pr_bot_137",
+          "rev": "head",
+          "path": "tests/update-opencode-model.test.mjs",
+          "from": 59,
+          "to": 75,
+          "role": "test",
+          "for": [
+            "W5-P2"
+          ]
+        }
+      ]
+    }
+  ],
+  "order": [
+    [
+      "W1",
+      "A"
+    ],
+    [
+      "W1",
+      "B"
+    ],
+    [
+      "W1",
+      "C"
+    ],
+    [
+      "W2",
+      "B"
+    ],
+    [
+      "W2",
+      "C"
+    ],
+    [
+      "W2",
+      "A"
+    ],
+    [
+      "W3",
+      "C"
+    ],
+    [
+      "W3",
+      "A"
+    ],
+    [
+      "W3",
+      "B"
+    ],
+    [
+      "W4",
+      "A"
+    ],
+    [
+      "W4",
+      "C"
+    ],
+    [
+      "W4",
+      "B"
+    ],
+    [
+      "W5",
+      "B"
+    ],
+    [
+      "W5",
+      "A"
+    ],
+    [
+      "W5",
+      "C"
+    ]
+  ],
+  "evidence": {
+    "max_pack_bytes": 20000
+  },
+  "ceiling": {
+    "executions": 15,
+    "per_execution_nominal_usd": 0.5,
+    "max_nominal_cost_usd": 7.5
+  },
+  "stop": {
+    "consecutive_infrastructure_failures": 2,
+    "cumulative_nominal_cost_usd": 3
+  },
+  "approval": {
+    "phrase": "RUN-CAPABILITY-DIAGNOSIS-15-EXECUTIONS"
+  },
+  "hashes": {
+    "slices": {
+      "W1-S1": "9e680a729135b8ac92245b65bcba4911f8e53c6f7ec4c944d0c68d4d291ac407",
+      "W1-S2": "fb824b68df7b48113e72f34c4f1e83bc724b6fede4256fd65c0dc10e41917e1f",
+      "W1-S3": "a76d3b03337f3ec99b6d00cb1a4071b978f7247e0f44879da569b6003fec723a",
+      "W1-S4": "2cfed754d904742dfafb57b9ba92286f469f90ab12792283ff426a240c2f9c72",
+      "W1-S5": "3fb3cd21da42344c9ac9d627a9e685797ab8aded3bcf1f85ae4113a609bae68d",
+      "W1-S6": "11ed35e3da1e6f9d3a1853d5fb0de4606f87f40e91151c01d78237fb4a3499b0",
+      "W1-S7": "30aca8269e5cd16bc551e00cb30a75362636edba372b5fe351adc10e3a03979a",
+      "W1-S8": "17ef48b9049e174cd860047b184b9ceedfa409c22774a25497f849b79c1fd229",
+      "W2-S1": "4d20972d261b897dcc5d05114e7303ffd6edbbddfdcc4c71430bf54e828caf3d",
+      "W2-S2": "ed0c1b8f528185dbd65e9b92d8c06f71fef78df842a7cc4657dd9664ab2872e5",
+      "W2-S3": "de7541e015560b1041e8c6cf3a785014ff88ca66a964f95ea5b9d47ba05e1808",
+      "W2-S4": "49e533bdbf3905bcfe749b121471eddac4c185423c088e11d465539aed02c395",
+      "W2-S5": "7bbdecb953c7ad6d29887883ea7fd6e900751adc29e9c038257ab296d8f90505",
+      "W2-S6": "c26918abab338f73be4bb007bd8d544aea8cace14937d930e757b60281db0e05",
+      "W3-S1": "38fd7f8b5c9038c75299b615394dcd8f240ecf35d0c05d44ed438d86c99b642a",
+      "W3-S2": "4c27326c36c162383d6aab1cbb3eb91c68ca2f7a5fd3b6b252eca3e425497a7f",
+      "W3-S3": "ea235ae90dab8be751836f4882017211c16b8ce92e30f674968d2fd8a3bf41f9",
+      "W3-S4": "2ba301e7e3b646f2a80ec54c624fe67e094adb20a96ef1ab257130b196d25e13",
+      "W3-S5": "04fc6fabe2b88b5ff1f7887db27cf33438eeccbea6e67a5920e27172bf1d6fb8",
+      "W3-S6": "2cc5cede70051321ad6f4026dd6006bb719050c7a5196321a8b0aa3990e96260",
+      "W3-S7": "17e992498060259b5680641f0dba49f0f0860e929c5d76cd45070444e92865eb",
+      "W3-S8": "d5be71854b3c2cb120d8769b589f57e7757ec9e0874e19df6517dc27540280f4",
+      "W3-S9": "ba4305f0cbed35bd28f6d7081616dae8b7dff7c1fa4fbc36704cb9f88c9b6784",
+      "W3-S10": "ed0c1b8f528185dbd65e9b92d8c06f71fef78df842a7cc4657dd9664ab2872e5",
+      "W4-S1": "cdab559cdce72c1f238e9078c15c0c95620ce3d9d58a12afeb180ec9def9aded",
+      "W4-S2": "aee0860ae14fd4d7c60c45f045315673fc2e9909122dcdbaaf508f845ab82b4a",
+      "W4-S3": "3a793dc19bba9fa5030327d4730fde321ed6578bba04dc17d364ab322f1dc5e8",
+      "W4-S4": "84035bbeecfa596449bbdd79a927b4555872e8a666ad094d82bae8773c91a95f",
+      "W5-S1": "d1f0ecaefb1f1513ead4424914b8cd52df63538fd83cc974772d5d7fe756ab02",
+      "W5-S2": "291d17e92113bf9ebf54a1254549eeec3a3113d12a95e6e9d6b5585a313fdd5e",
+      "W5-S3": "48c4c29ba93fd640eb96a6dd99bb66ade78edc333622a08cb6e87377fe7acd91",
+      "W5-S4": "5fd06f69b0a8f368c25a919f19ead25240c5bf58d8c82d15524fd669b0fe7401"
+    }
+  }
+}
