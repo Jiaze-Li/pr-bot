@@ -345,7 +345,7 @@ test('bounded packing recovers a 21/35 partial review with 37/40 calls spent, wi
   const result = await review({ gh, ctx, provider });
   assert.equal(result.status, 'READY');
   assert.equal(gh.state_().state.attempts_used, 40);
-  assert.equal(gh.state_().state.attempt_budget, 40);
+  assert.equal(gh.state_().state.attempt_budget, undefined, 'retired field is no longer emitted');
   assert.equal(gh.state_().state.completed_rounds, 3);
   assert.deepEqual(provider.calls.flatMap(c => c.assigned).sort(), remaining);
 });

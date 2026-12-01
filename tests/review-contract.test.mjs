@@ -128,3 +128,12 @@ test('measured capacity: 40 maximal findings plus a 50,000-file bitset fit in on
   assert.ok(renderComment(state).length < 60000);
   assert.ok(MAX_TRACKED_FILES <= 100000);
 });
+
+test('a retired attempt_budget is never emitted, so attempts above it stay consumer-valid', async () => {
+  const { renderComment, parseComment } = await import('../scripts/review-contract.mjs');
+  const h = 'a'.repeat(40);
+  const state = { schema_version: 2, repo: 'a/b', pr_number: 1, head_sha: h, status: 'READY', reason: 'r', completed_rounds: 4, completed_head_sha: h, attempts_used: 34, attempt_budget: 32, stalled_attempts: 0,
+    scope: { merge_base_sha: h, files_sha256: 'b'.repeat(64), total_files: 1, skipped_files: 0 }, reviewed_files: [], findings: [], updated_at: 'x' };
+  assert.equal(parseComment(renderComment(state)).value.attempt_budget, undefined);
+  assert.equal(parseComment(renderComment(state)).value.attempts_used, 34);
+});

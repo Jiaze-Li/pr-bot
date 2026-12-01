@@ -156,7 +156,9 @@ export function validateState(state, expected = {}) {
 
 const safeText = (value, max) => String(value ?? '').replace(/<!--/g, '<​!--').replace(/[\r\n]+/g, ' ').replace(/\|/g, '\\|').slice(0, max);
 
-export function renderComment(state) {
+export function renderComment(input) {
+  // attempt_budget is a retired field: never emit it, so a consumer that still enforces attempts_used <= attempt_budget cannot reject a legitimate result.
+  const { attempt_budget, ...state } = input; // eslint-disable-line no-unused-vars
   const head = (extra, compact = false) => [
     MARKER, '```json', compact ? JSON.stringify(state) : JSON.stringify(state, null, 2), '```', '',
     `**Review: ${state.status}** (rounds ${state.completed_rounds}, attempts ${state.attempts_used}, HEAD \`${state.head_sha.slice(0, 12)}\`)`,
