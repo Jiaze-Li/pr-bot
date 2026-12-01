@@ -1,0 +1,9 @@
+{
+  "note": "Light adjudication by the developer against the frozen answer key and the historical source (static reading only; not blind). Workflow run 46642267118 at pr-bot d77fffe, pinned case unchanged. Strict credit = production creditedFiles on the model's own coverage report.",
+  "findings": [
+    { "arm": "G", "workload": "W3", "reported": "P2 ppms_checks.py: fake-screen patch applied to the facade module, AppShell uses its own import", "label": "TP-GT", "gt": "GT-08", "evidence": "Same root cause and severity as GT-08 (patch lands on transport.ppms.app, AppShell resolves calculate_window_layout from its own import)." },
+    { "arm": "E", "workload": "W4", "reported": "P1 panel.py: Read angle / Interface info motor buttons dropped, so a pending motor state cannot be cleared", "label": "TP-NOVEL", "evidence": "Old app.py:5573-5578 creates both buttons wired to _ppms_motor_action('read'/'info'); the new panel creates only Move and nothing in HEAD calls the read or info action. Removal verified statically; the P1 impact (nothing else clears motor_service.pending) was not fully traced, evaluator would rate P2 until traced. Not in the frozen key; not scored in recall." }
+  ],
+  "ground_truth_matches": { "GT-08": ["G"] },
+  "w4_credit_note": "F and G reported coverage.complete=false for the 756-line panel segment (the segment header says it is part of a larger file), so strict production credit is 0/1 for both. G listed panel.py as reviewed with 13 tool calls (4 into base-version); F explicitly reported it unreviewed with no tool calls. E reported complete and is credited."
+}
