@@ -555,7 +555,9 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
   let modelCalls = 0;
   let current = plan.state;
   let consecutiveUnproductive = 0;
-  let productiveAttempts = 0;
+  let productiveAttempts = 0; // review progress: new coverage or definitive blocker evidence
+  let schedulingAttempts = 0; // scheduling progress: a file moved toward being parked; lets a run continue, never counts as review evidence
+  const unitFailureTotal = (st) => Object.values(st?.unit_failures ?? {}).reduce((n, v) => n + v, 0);
   let lastFailureKind = null;
   let shrink = 0;
   let batchNo = 0;
@@ -591,7 +593,7 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
     if (hardStop || sliceReason) {
       const base = current && current.status === 'IN_PROGRESS' ? current : claimAttempt({ prev: current, repo: target, prNumber, head, scope, now: now(), spend: false });
       const coverage = `${remaining.length} of ${scope.total_files} file(s) not yet reviewed (${reviewed.size} done).`;
-      if (!hardStop && sliceReason && productiveAttempts > 0 && keepScope && !pendingFallback) {
+      if (!hardStop && sliceReason && (productiveAttempts > 0 || schedulingAttempts > 0) && keepScope && !pendingFallback) {
         const checkpoint = pauseRun(base, `${sliceReason}; ${coverage} Automatically continuing with the saved progress.`, now());
         return finish(checkpoint, { continuationAttempt: attemptsUsed });
       }
@@ -735,7 +737,10 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
       verdict_changes: applied.state.findings.filter((f) => before.has(f.id) && (before.get(f.id).verification !== f.verification || before.get(f.id).checked_head_sha !== f.checked_head_sha || before.get(f.id).severity !== f.severity)).map((f) => ({ id: f.id, from: before.get(f.id).verification, to: f.verification, severity_from: before.get(f.id).severity, severity_to: f.severity })),
     });
     if (applied.overflow) return finish(overflowState(applied.state, now()));
-    if (!applied.progress) { consecutiveUnproductive += 1; lastFailureKind = 'no_progress'; }
+    if (!applied.progress) {
+      consecutiveUnproductive += 1; lastFailureKind = 'no_progress';
+      if (unitFailureTotal(applied.state) > unitFailureTotal(claimed)) schedulingAttempts += 1; // bounded: UNIT_LIMIT per file
+    }
     else { consecutiveUnproductive = 0; lastFailureKind = null; productiveAttempts += 1; }
     shrink = batch.revision && !proof ? 0 : applied.credited.length < batch.assigned.length ? Math.min(shrink + 1, 4) : 0;
 

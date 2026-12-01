@@ -714,3 +714,39 @@ test('a historical state that really contains attempt_budget migrates and keeps 
   assert.equal(stateOf(gh).attempt_budget, undefined);
   assert.ok(stateOf(gh).attempts_used > 32);
 });
+
+test('a run spent entirely on hard files still continues automatically to the normal files', async () => {
+  const gh = fakeGithub(), ctx = makeContext(files(40));
+  const hard = new Set(files(40).slice(0, 36).map((f) => (typeof f === 'string' ? f : f.path ?? f.filename)));
+  const provider = scriptedProvider(c => c.assigned.some((f) => hard.has(f))
+    ? model.ok({ assigned: c.assigned, reviewed: [], unreviewed: c.assigned, complete: false })
+    : all(c));
+  const first = await review({ gh, provider, ctx });
+  assert.equal(first.status, 'IN_PROGRESS', 'scheduling progress (files nearing parking) allows the continuation');
+  assert.ok(first.continuationAttempt > 0);
+  let r = first;
+  while (r.continuationAttempt) r = await review({ gh, provider, ctx });
+  assert.equal(r.status, 'STOPPED');
+  assert.equal(stateOf(gh).stop_code, 'no_progress');
+  assert.equal(stateOf(gh).reviewed_files.length, 4, 'the normal files were still reviewed');
+});
+
+test('unit failure counts survive across workflow slices and park a file in a later run, not in the first', async () => {
+  const gh = fakeGithub(), ctx = makeContext(files(81)); // 81 files need more than one 8-attempt workflow slice
+  const stuck = 'src/f00.js';
+  const provider = scriptedProvider(c => c.assigned.includes(stuck)
+    ? model.ok({ assigned: c.assigned, reviewed: c.assigned.filter((f) => f !== stuck), unreviewed: [stuck], complete: false })
+    : all(c));
+  const first = await review({ gh, provider, ctx });
+  assert.equal(first.status, 'IN_PROGRESS');
+  assert.ok(first.continuationAttempt > 0, 'the first workflow slice yields instead of stopping');
+  const idx = Object.keys(stateOf(gh).unit_failures)[0];
+  assert.ok(stateOf(gh).unit_failures[idx] >= 1, 'the failure is recorded in the checkpoint');
+  let r = first, runs = 1;
+  while (r.continuationAttempt && runs < 40) { r = await review({ gh, provider, ctx }); runs += 1; }
+  const st = stateOf(gh);
+  assert.ok(runs >= 2, 'finished across separate workflow runs');
+  assert.equal(st.status, 'STOPPED');
+  assert.equal(st.unit_failures[idx], 3);
+  assert.equal(st.reviewed_files.length, 80, 'every other file kept its credit');
+});
