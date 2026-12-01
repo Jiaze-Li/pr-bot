@@ -49,6 +49,21 @@ async function readSpan(gw, from, to, step = 600) {
   }
 }
 
+// Read the diff range the prompt assigns (a segment), following the [next offset] cursor the way a real model must,
+// because every Gateway Read is capped at the assumed model-visible size.
+async function readAssigned(gw, prompt, fallback) {
+  const m = /Read \.review-context\/pr\.diff lines (\d+)-(\d+)/.exec(prompt);
+  const from = m ? Number(m[1]) : fallback.from;
+  const to = m ? Number(m[2]) : fallback.to;
+  let offset = from;
+  while (offset <= to) {
+    const r = await gw.executeRead({ file_path: '.review-context/pr.diff', offset, limit: to - offset + 1 });
+    assert.equal(r.ok, true, r.error);
+    if (r.nextOffset === null) break;
+    offset = r.nextOffset;
+  }
+}
+
 test('diff status distinguishes added, modified, deleted and renamed files, with the block span in the full diff', () => {
   const diff = [
     'diff --git a/n.js b/n.js\nnew file mode 100644\n--- /dev/null\n+++ b/n.js\n@@ -0,0 +1 @@\n+a\n',
@@ -125,26 +140,27 @@ test('a large MODIFIED file gains credit by reading the changed diff, never by r
 
   const good = await run(fx, async ({ prompt, toolGateway }) => {
     assert.match(prompt, /diff too large to inline: Read \.review-context\/pr\.diff lines/);
-    await readSpan(toolGateway, fx.span.from, fx.span.to);
+    await readAssigned(toolGateway, prompt, fx.span);
     return { ok: true, structured: coverage([GONE]) };
   });
   assert.equal(good.result.status, 'READY');
   assert.equal(stateOf(good.gh).completed_rounds, 1);
+  assert.ok(stateOf(good.gh).attempts_used >= 2, 'a diff over the segment budget is delivered in more than one bounded segment');
 });
 
 test('a large deleted file completes review from segmented reads of its diff block; HEAD is never asked for it', async () => {
   const fx = fixture();
   const { gh, result, prompts } = await run(fx, async ({ prompt, toolGateway }) => {
     const assigned = [GONE];
-    assert.match(prompt, new RegExp(`diff too large to inline: Read \\.review-context/pr\\.diff lines ${fx.span.from}-${fx.span.to}`));
+    assert.match(prompt, /diff too large to inline: Read \.review-context\/pr\.diff lines \d+-\d+/);
     assert.doesNotMatch(prompt, /you must Read this whole file from safe-target/);
-    await readSpan(toolGateway, fx.span.from, fx.span.to);
+    await readAssigned(toolGateway, prompt, fx.span);
     return { ok: true, structured: coverage(assigned) };
   });
   assert.equal(result.status, 'READY');
   assert.equal(stateOf(gh).completed_rounds, 1);
-  assert.equal(stateOf(gh).attempts_used, 1);
-  assert.equal(prompts.length, 1);
+  assert.equal(stateOf(gh).attempts_used, prompts.length);
+  assert.equal(prompts.length, 2, 'the ~163 KB block needs two segments of at most 5 Reads each');
 });
 
 test('no credit without logged reads of the whole span: a claim, a partial read, or reading the wrong thing', async () => {
@@ -187,14 +203,14 @@ test('a reference left behind by a deletion is put in front of the reviewer, who
   const { gh, result, prompts } = await run(fx, async ({ prompt, toolGateway }) => {
     assert.match(prompt, /Files DELETED by this PR[\s\S]*Grep safe-target\//);
     assert.ok(prompt.includes(`- ${GONE}`), 'the deleted path is listed');
-    await readSpan(toolGateway, fx.span.from, fx.span.to);
+    await readAssigned(toolGateway, prompt, fx.span);
     const grep = await toolGateway.executeGrep({ pattern: 'old-engine', path: 'safe-target', fixed_string: true });
     assert.equal(grep.ok, true, grep.error);
     const hit = grep.matches.find((m) => m.path.endsWith('src/user.js'));
     assert.ok(hit, 'the dangling import is discoverable');
     return { ok: true, structured: { ...coverage([GONE]), findings: [{ severity: 'P2', title: 'Import of a deleted module', path: hit.path.replace(/^safe-target\//, ''), failure_path: `${hit.path}:${hit.line} still imports ${GONE}, which this PR deletes; loading it throws.` }] } };
   });
-  assert.equal(prompts.length, 1);
+  assert.equal(prompts.length, 2);
   assert.equal(result.status, 'CHANGES_REQUESTED');
   assert.ok(stateOf(gh).findings.some((f) => f.severity === 'P2' && f.path.endsWith('src/user.js')));
 });
@@ -202,7 +218,7 @@ test('a reference left behind by a deletion is put in front of the reviewer, who
 test('capacity follows the call budget: reads per batch are bounded, and a file nobody can read through stops without spending attempts', () => {
   const bytes = { a: 450_000, b: 450_000, c: 450_000, small: 1000 };
   const readsOf = (f) => (f === 'small' ? 0 : readCallsFor(bytes[f]));
-  assert.equal(readCallsFor(450_000), 3);
+  assert.equal(readCallsFor(450_000), Math.ceil(450_000 / BATCH_LIMITS.readChunkBytes));
   const batch = nextBatch({ remaining: ['a', 'b', 'c', 'small'], bytesOf: (f) => bytes[f], readsOf, maxReads: 4 });
   assert.ok(batch.reduce((n, f) => n + readsOf(f), 0) <= 4 || batch.length === 1, `got ${batch}`);
   assert.equal(nextBatch({ remaining: ['a', 'b', 'c'], bytesOf: (f) => bytes[f], readsOf, maxReads: 4 }).length, 1);
@@ -212,8 +228,8 @@ test('capacity follows the call budget: reads per batch are bounded, and a file 
 test('an oversized single file completes via segmented reads across multiple attempts without stopping', async () => {
   const gh = fakeGithub();
   const store = contextFiles([GONE], { bigDeleted: [GONE] });
-  const hugeLines = Array.from({ length: 50 }, (_, i) => `-${'z'.repeat(50_000)}_${i}`).join('\n');
-  const huge = `diff --git a/${GONE} b/${GONE}\ndeleted file mode 100644\n--- a/${GONE}\n+++ /dev/null\n@@ -1,50 +0,0 @@\n${hugeLines}\n`;
+  const hugeLines = Array.from({ length: 30 }, (_, i) => `-${'z'.repeat(20_000)}_${i}`).join('\n');
+  const huge = `diff --git a/${GONE} b/${GONE}\ndeleted file mode 100644\n--- a/${GONE}\n+++ /dev/null\n@@ -1,30 +0,0 @@\n${hugeLines}\n`;
   const provider = scriptedProvider((c) => {
     const m = /segment lines (\d+)-(\d+)/.exec(c.prompt);
     const reads = m ? [{ key: 'ctx:pr.diff', total: 60, spans: [[Number(m[1]), Number(m[2])]] }] : [];

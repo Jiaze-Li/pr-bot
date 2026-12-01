@@ -51,7 +51,7 @@ export function geminiEffort(env = process.env) {
 // -> { ok, structured, errorKind, error, meta }
 export async function runGemini({
   prompt, schema, toolGateway, env = process.env, maxTurns = 14, maxBudgetUsd = null, timeoutMs = 8 * 60 * 1000,
-  model = geminiModel(env), effort = geminiEffort(env), fetchImpl = fetch, maxOutputTokens = 32_768, signal = null,
+  model = geminiModel(env), effort = geminiEffort(env), fetchImpl = fetch, maxOutputTokens = 32_768, signal = null, transcript = null,
 }) {
   if (!toolGateway) throw new Error('a tool gateway is required: the model never gets native tools');
   const startedAt = Date.now();
@@ -199,6 +199,13 @@ export async function runGemini({
         const historyBytes = Buffer.byteLength(JSON.stringify(contents), 'utf8');
         const room = Math.max(2048, MAX_CONTEXT_BYTES - historyBytes - RESERVE_BYTES);
         if (Buffer.byteLength(output, 'utf8') > room) output = `${output.slice(0, Math.max(1024, Math.floor(room / 2)))}…[truncated to stay within the Gemini context limit]`;
+        // Record what the model is actually given (after any clipping above): a clipped Read loses its Gateway footer and so
+        // earns no coverage credit (read-visibility.mjs). The sink is the one the Claude path uses.
+        if (transcript) {
+          const callId = id ?? `gemini-${toolCalls}`;
+          transcript.calls.set(callId, { name, input: args ?? {} });
+          transcript.results.push({ id: callId, bytes: Buffer.byteLength(output, 'utf8'), is_error: !result?.ok, text: output });
+        }
         responses.push({ functionResponse: { name, response: { output }, ...(id ? { id } : {}) } });
       }
       contents.push({ role: 'user', parts: responses });
