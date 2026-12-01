@@ -7,11 +7,12 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildPrompt, createProvider, inlineDiffs, loadContext, RESULT_SCHEMA } from '../../scripts/review.mjs';
 import { creditedFiles, parseBatchOutput } from '../../scripts/review-engine.mjs';
+import { deepseekBaseUrl, deepseekEffort, deepseekModel, OPENCODE_GO_BASE_URL } from '../../scripts/deepseek-provider.mjs';
 import { applyOption2Focus, buildVerificationQuestions } from './option2-focus.mjs';
 import { segmentChunk } from './round2.mjs';
 
@@ -326,6 +327,60 @@ function countDuplicateReads(readsMap) {
   return duplicates;
 }
 
+function finiteNonNeg(raw) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+/**
+ * Validates that DeepSeek pricing env vars are explicitly configured before live runs,
+ * so nominal cost tracking cannot silently degrade to unknown/null.
+ */
+export function validateLivePricingConfig(env = process.env) {
+  if (finiteNonNeg(env?.DEEPSEEK_INPUT_PRICE_PER_MTOK) === null || finiteNonNeg(env?.DEEPSEEK_OUTPUT_PRICE_PER_MTOK) === null) {
+    throw new Error('live DeepSeek pilot requires finite DEEPSEEK_INPUT_PRICE_PER_MTOK and DEEPSEEK_OUTPUT_PRICE_PER_MTOK');
+  }
+}
+
+/**
+ * Builds an isolated provider environment locked to the frozen manifest's provider,
+ * OpenCode Go endpoint, model, and reasoning effort (never inheriting external overrides).
+ */
+export function buildPilotProviderEnv({ manifest, item, env = process.env }) {
+  if (manifest.model.provider !== 'deepseek') {
+    throw new Error(`unsupported pilot provider "${manifest.model.provider}"`);
+  }
+  const providerEnv = {
+    PATH: env.PATH,
+    HOME: env.HOME,
+    TMPDIR: env.TMPDIR,
+    OPENCODE_GO_API_KEY: env.OPENCODE_GO_API_KEY,
+    DEEPSEEK_INPUT_PRICE_PER_MTOK: env.DEEPSEEK_INPUT_PRICE_PER_MTOK,
+    DEEPSEEK_OUTPUT_PRICE_PER_MTOK: env.DEEPSEEK_OUTPUT_PRICE_PER_MTOK,
+    DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK: env.DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK,
+    REVIEW_PROVIDER: manifest.model.provider,
+    DEEPSEEK_BASE_URL: OPENCODE_GO_BASE_URL,
+    DEEPSEEK_MODEL: manifest.model.model,
+    DEEPSEEK_REASONING_EFFORT: manifest.model.effort,
+    REVIEW_MAX_TURNS: String(manifest.limits.maxTurns),
+    REVIEW_MAX_BUDGET_USD: String(manifest.limits.maxBudgetUsd),
+    REVIEW_TIMEOUT_MS: String(manifest.limits.timeoutMs),
+    REVIEW_FALLBACK_PROVIDER: '',
+    REVIEW_CONTEXT_DIR: path.join(item.caseDir, '.review-context'),
+    SAFE_REPO_DIR: path.join(item.caseDir, 'safe-target'),
+    BASE_REPO_DIR: path.join(item.caseDir, 'base-target'),
+  };
+  if (
+    deepseekBaseUrl(providerEnv) !== OPENCODE_GO_BASE_URL ||
+    deepseekModel(providerEnv) !== manifest.model.model ||
+    deepseekEffort(providerEnv) !== manifest.model.effort
+  ) {
+    throw new Error('locked DeepSeek provider configuration mismatch');
+  }
+  return providerEnv;
+}
+
 function extractExecutionMetrics(outcome, { assigned, wallMs }) {
   const meta = outcome?.meta ?? {};
   const timing = meta.timing ?? {};
@@ -334,6 +389,9 @@ function extractExecutionMetrics(outcome, { assigned, wallMs }) {
   const parsed = outcome?.ok ? parseBatchOutput(outcome.structured) : { ok: false, value: null, error: outcome?.error ?? 'execution_failed' };
   const reads = outcome?.reads instanceof Map ? outcome.reads : new Map();
   const credited = parsed.ok ? creditedFiles({ assigned, coverage: parsed.value.coverage, needsRead: new Map(), reads }) : [];
+  const nominalCost = typeof meta.cost_usd_nominal === 'number' && Number.isFinite(meta.cost_usd_nominal)
+    ? meta.cost_usd_nominal
+    : null;
 
   return {
     ok: Boolean(outcome?.ok),
@@ -352,7 +410,8 @@ function extractExecutionMetrics(outcome, { assigned, wallMs }) {
     cache_read_input_tokens: meta.cache_read_input_tokens ?? null,
     output_tokens: meta.output_tokens ?? null,
     reasoning_tokens: meta.thoughts_tokens ?? null,
-    cost_usd_nominal: typeof meta.cost_usd_nominal === 'number' ? meta.cost_usd_nominal : 0,
+    cost_usd_nominal: nominalCost,
+    resolved_model: meta.resolved_model ?? null,
     duplicate_reads: countDuplicateReads(reads),
     parallel_utilization: 'NOT MEASURED',
     findings: parsed.ok ? parsed.value.findings : [],
@@ -366,7 +425,8 @@ function extractExecutionMetrics(outcome, { assigned, wallMs }) {
 
 /**
  * Executes the controlled pilot (or fake-runner simulation when runModel is injected).
- * Enforces execution ceiling, consecutive infrastructure failure stop rule, and per-arm nominal cost threshold.
+ * Enforces execution ceiling, consecutive infrastructure failure stop rule,
+ * per-arm nominal cost threshold, and unknown-cost stop policy.
  */
 export async function runPilot({
   manifest = loadPilotManifest(),
@@ -381,6 +441,7 @@ export async function runPilot({
     if (env.BENCHMARK_LIVE !== '1' || env.BENCHMARK_APPROVAL !== manifest.approval.phrase) {
       throw new Error(`refusing live execution without BENCHMARK_LIVE=1 and exact approval phrase ${manifest.approval.phrase}`);
     }
+    validateLivePricingConfig(env);
   }
 
   const workloads = buildPilotWorkloads({ manifest, groundTruth, workDir });
@@ -393,6 +454,7 @@ export async function runPilot({
     if (!armSpec) throw new Error(`unknown arm ${armKey}`);
     let consecutiveInfraFailures = 0;
     let armNominalCost = 0;
+    let hasUnknownCost = false;
     let stoppedReason = null;
 
     for (const item of workloads) {
@@ -413,19 +475,7 @@ export async function runPilot({
 
       totalExecutions += 1;
       const prompt = armSpec.prompt === 'option2' ? item.promptB : item.promptA;
-      const providerEnv = {
-        ...env,
-        REVIEW_PROVIDER: manifest.model.provider,
-        REVIEW_MODEL: manifest.model.model,
-        REVIEW_EFFORT: manifest.model.effort,
-        REVIEW_MAX_TURNS: String(manifest.limits.maxTurns),
-        REVIEW_MAX_BUDGET_USD: String(manifest.limits.maxBudgetUsd),
-        REVIEW_TIMEOUT_MS: String(manifest.limits.timeoutMs),
-        REVIEW_FALLBACK_PROVIDER: '',
-        REVIEW_CONTEXT_DIR: path.join(item.caseDir, '.review-context'),
-        SAFE_REPO_DIR: path.join(item.caseDir, 'safe-target'),
-        BASE_REPO_DIR: path.join(item.caseDir, 'base-target'),
-      };
+      const providerEnv = buildPilotProviderEnv({ manifest, item, env });
 
       const provider = await createProvider({ env: providerEnv, cwd: item.caseDir, runModel });
       provider.preflight();
@@ -434,7 +484,13 @@ export async function runPilot({
       const wallMs = Date.now() - t0;
       const metrics = extractExecutionMetrics(outcome, { assigned: item.assigned, wallMs });
 
-      armNominalCost += metrics.cost_usd_nominal;
+      if (metrics.cost_usd_nominal === null) {
+        hasUnknownCost = true;
+        if (metrics.ok) stoppedReason = 'unknown_nominal_cost';
+      } else {
+        armNominalCost += metrics.cost_usd_nominal;
+      }
+
       if (!metrics.ok) {
         consecutiveInfraFailures += 1;
         if (consecutiveInfraFailures >= manifest.stop.consecutive_infrastructure_failures) {
@@ -450,6 +506,14 @@ export async function runPilot({
         workload: item.workload.id,
         case: item.workload.case,
         status: metrics.ok ? 'completed' : 'technical_failure',
+        model_config: {
+          provider: manifest.model.provider,
+          endpoint: OPENCODE_GO_BASE_URL,
+          model: manifest.model.model,
+          effort: manifest.model.effort,
+          resolved_model: metrics.resolved_model,
+        },
+        arm_nominal_cost_so_far: hasUnknownCost ? null : armNominalCost,
         ...metrics,
       });
     }
@@ -463,25 +527,31 @@ export async function runPilot({
 }
 
 /**
- * Strips arm identities from completed/failed execution records for blind scoring.
+ * Strips arm identities and randomly shuffles execution records for blind scoring.
  */
-export function exportBlindResults(records) {
+export function exportBlindResults(records, { randInt = randomInt } = {}) {
+  const indexed = records.map((rec, originalIndex) => ({ rec, originalIndex }));
+  for (let i = indexed.length - 1; i > 0; i -= 1) {
+    const j = randInt(i + 1);
+    [indexed[i], indexed[j]] = [indexed[j], indexed[i]];
+  }
   const blind = [];
   const key = [];
-  records.forEach((rec, idx) => {
+  indexed.forEach(({ rec, originalIndex }, idx) => {
     const blindId = `BLIND-${String(idx + 1).padStart(2, '0')}`;
-    const { arm, arm_label, ...rest } = rec;
+    const { arm, arm_label, arm_nominal_cost_so_far, ...rest } = rec;
     blind.push({ blind_id: blindId, ...rest });
-    key.push({ blind_id: blindId, arm, arm_label: arm_label ?? null, workload: rec.workload });
+    key.push({ blind_id: blindId, original_index: originalIndex, arm, arm_label: arm_label ?? null, workload: rec.workload });
   });
   return { blind, key };
 }
 
 /**
- * Scores blind execution records against frozen ground truth, separating technical failures,
- * uncovered targets, P0-P2 detections, P3 findings, and clean-control false positives.
+ * Scores blind execution records against frozen ground truth.
+ * Path matches are surfaced ONLY as auxiliary_path_hits; final detection and false-positive
+ * verdicts require independent root-cause judgements keyed by blind_id.
  */
-export function scoreBlindResults(blindRecords, groundTruth = loadPilotGroundTruth()) {
+export function scoreBlindResults(blindRecords, groundTruth = loadPilotGroundTruth(), { judgements = null } = {}) {
   const cleanSet = new Set((groundTruth.clean_controls ?? []).map((c) => c.workload));
   return blindRecords.map((rec) => {
     const targets = (groundTruth.defects ?? []).filter((d) => d.workload === rec.workload);
@@ -495,27 +565,67 @@ export function scoreBlindResults(blindRecords, groundTruth = loadPilotGroundTru
         workload: rec.workload,
         outcome: rec.status,
         targets: targets.map((t) => t.id),
+        detected_targets: [],
+        novel_verified_count: 0,
+        false_positive_count: 0,
         p0_p2_reported: 0,
         p3_reported: 0,
-        clean_control_fp: 0,
       };
     }
 
-    const matchedTargets = targets.filter((t) => findings.some((f) => f.path === t.path)).map((t) => t.id);
-    const outcome = !rec.coverage_complete
-      ? 'not_covered'
-      : (cleanSet.has(rec.workload) ? (p0p2.length > 0 ? 'false_positive' : 'clean_pass') : 'completed');
+    const auxiliaryPathHits = targets.filter((t) => findings.some((f) => f.path === t.path)).map((t) => t.id);
+    if (!rec.coverage_complete) {
+      return {
+        blind_id: rec.blind_id,
+        workload: rec.workload,
+        outcome: 'not_covered',
+        coverage_complete: false,
+        targets: targets.map((t) => t.id),
+        auxiliary_path_hits: auxiliaryPathHits,
+        detected_targets: [],
+        novel_verified_count: 0,
+        false_positive_count: 0,
+        p0_p2_reported: p0p2.length,
+        p3_reported: p3.length,
+      };
+    }
 
+    const judge = judgements?.[rec.blind_id] ?? null;
+    if (!judge) {
+      // Without independent root-cause judgement, only clean runs with 0 P0-P2 findings on a clean control
+      // are deterministically clean_pass; any reported P0-P2 or target defect requires root-cause review.
+      const outcome = cleanSet.has(rec.workload) && p0p2.length === 0 ? 'clean_pass' : 'pending_independent_review';
+      return {
+        blind_id: rec.blind_id,
+        workload: rec.workload,
+        outcome,
+        coverage_complete: true,
+        targets: targets.map((t) => t.id),
+        auxiliary_path_hits: auxiliaryPathHits,
+        detected_targets: null,
+        novel_verified_count: null,
+        false_positive_count: cleanSet.has(rec.workload) && p0p2.length === 0 ? 0 : null,
+        p0_p2_reported: p0p2.length,
+        p3_reported: p3.length,
+      };
+    }
+
+    const targetIds = new Set(targets.map((t) => t.id));
+    const detectedTargets = (judge.matched_target_ids ?? []).filter((id) => targetIds.has(id));
+    const novelVerified = Number(judge.novel_verified_count ?? 0);
+    const falsePositives = Number(judge.false_positive_count ?? 0);
     return {
       blind_id: rec.blind_id,
       workload: rec.workload,
-      outcome,
-      coverage_complete: rec.coverage_complete,
+      outcome: 'adjudicated',
+      coverage_complete: true,
       targets: targets.map((t) => t.id),
-      path_matched_targets: matchedTargets,
+      auxiliary_path_hits: auxiliaryPathHits,
+      detected_targets: detectedTargets,
+      novel_verified_count: novelVerified,
+      false_positive_count: falsePositives,
       p0_p2_reported: p0p2.length,
       p3_reported: p3.length,
-      clean_control_fp: cleanSet.has(rec.workload) ? p0p2.length : 0,
     };
   });
 }

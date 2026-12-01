@@ -7,7 +7,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { buildPrompt } from '../scripts/review.mjs';
 import { applyOption2Focus, buildVerificationQuestions } from '../benchmark/review-quality/option2-focus.mjs';
-import { exportBlindResults, preflightPilot, prepareCase, runPilot, scoreBlindResults } from '../benchmark/review-quality/pilot-runner.mjs';
+import { buildPilotProviderEnv, exportBlindResults, preflightPilot, prepareCase, runPilot, scoreBlindResults, validateLivePricingConfig } from '../benchmark/review-quality/pilot-runner.mjs';
+import { OPENCODE_GO_BASE_URL } from '../scripts/deepseek-provider.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -289,11 +290,35 @@ test('pilot-runner enforces live approval gate, stop rules, blind export, and of
     assert.equal(preflight.workloads.every((w) => w.only_option2_differs), true);
     assert.ok(fs.existsSync(path.join(outDir, 'prompt-diff-W1.txt')));
 
-    // Live gate refuses without BENCHMARK_LIVE=1 and exact approval phrase.
+    // Live gate refuses without BENCHMARK_LIVE=1 and exact approval phrase, and refuses without pricing config.
     await assert.rejects(() => runPilot({ manifest, groundTruth: gt, workDir, outDir, env: {} }), /refusing live execution/);
+    assert.throws(() => validateLivePricingConfig({}), /DEEPSEEK_INPUT_PRICE_PER_MTOK/);
+    await assert.rejects(() => runPilot({
+      manifest, groundTruth: gt, workDir, outDir,
+      env: { BENCHMARK_LIVE: '1', BENCHMARK_APPROVAL: 'TEST-APPROVAL-PHRASE' },
+    }), /DEEPSEEK_INPUT_PRICE_PER_MTOK/);
+
+    // Provider env locks OpenCode Go, DeepSeek model, and High effort regardless of caller env overrides.
+    const lockedEnv = buildPilotProviderEnv({
+      manifest,
+      item: { caseDir: path.join(workDir, 'synth') },
+      env: {
+        DEEPSEEK_BASE_URL: 'https://api.deepseek.com',
+        DEEPSEEK_MODEL: 'wrong-model',
+        DEEPSEEK_REASONING_EFFORT: 'low',
+        REVIEW_FALLBACK_PROVIDER: 'gemini',
+        OPENCODE_GO_API_KEY: 'test-key',
+        DEEPSEEK_INPUT_PRICE_PER_MTOK: '0.1',
+        DEEPSEEK_OUTPUT_PRICE_PER_MTOK: '0.2',
+      },
+    });
+    assert.equal(lockedEnv.DEEPSEEK_BASE_URL, OPENCODE_GO_BASE_URL);
+    assert.equal(lockedEnv.DEEPSEEK_MODEL, 'deepseek-v4.1-flash');
+    assert.equal(lockedEnv.DEEPSEEK_REASONING_EFFORT, 'high');
+    assert.equal(lockedEnv.REVIEW_FALLBACK_PROVIDER, '');
 
     // Fake runner: Arm A succeeds on W1 and triggers arm_nominal_cost_threshold -> W2 skipped;
-    // Arm B hits technical_failure on W1.
+    // Arm B succeeds on W1 with UNKNOWN nominal cost (null) -> W2 skipped due to unknown_nominal_cost.
     let callIdx = 0;
     const fakeRunModel = async () => {
       callIdx += 1;
@@ -317,24 +342,55 @@ test('pilot-runner enforces live approval gate, stop rules, blind export, and of
           },
         };
       }
-      return { ok: false, errorKind: 'timeout', error: 'simulated 504', meta: { cost_usd_nominal: 0 } };
+      return {
+        ok: true,
+        structured: {
+          summary: 'ok',
+          findings: [],
+          prior_findings: [],
+          coverage: { complete: true, reviewedPaths: ['new_mod.py'], unreviewedPaths: [], note: 'done' },
+        },
+        meta: { num_turns: 1, cost_usd_nominal: null },
+      };
     };
 
     const res = await runPilot({ manifest, groundTruth: gt, workDir, outDir, runModel: fakeRunModel });
     assert.equal(res.records.length, 4);
     assert.equal(res.records[0].status, 'completed');
+    assert.equal(res.records[0].model_config.endpoint, OPENCODE_GO_BASE_URL);
+    assert.equal(res.records[0].model_config.model, 'deepseek-v4.1-flash');
+    assert.equal(res.records[0].model_config.effort, 'high');
     assert.equal(res.records[0].last_turn_reasoning_tokens, 15);
     assert.equal(res.records[0].parallel_utilization, 'NOT MEASURED');
     assert.equal(res.records[1].status, 'skipped');
     assert.equal(res.records[1].reason, 'arm_nominal_cost_threshold');
-    assert.equal(res.records[2].status, 'technical_failure');
+    assert.equal(res.records[2].status, 'completed');
+    assert.equal(res.records[2].cost_usd_nominal, null);
+    assert.equal(res.records[2].arm_nominal_cost_so_far, null);
+    assert.equal(res.records[3].status, 'skipped');
+    assert.equal(res.records[3].reason, 'unknown_nominal_cost');
 
-    const { blind, key } = exportBlindResults(res.records);
-    assert.equal(blind.some((b) => 'arm' in b), false);
+    // Blind export shuffles order (test with deterministic reverse RNG) and strips arm fields.
+    const { blind, key } = exportBlindResults(res.records, { randInt: () => 0 });
+    assert.equal(blind.some((b) => 'arm' in b || 'arm_nominal_cost_so_far' in b), false);
     assert.equal(key.length, 4);
-    const scored = scoreBlindResults(blind, gt);
-    assert.deepEqual(scored[0].path_matched_targets, ['D-1']);
-    assert.equal(scored[1].outcome, 'skipped');
+    assert.notEqual(key[0].original_index, 0);
+
+    // Without independent root-cause judgements, path matches are auxiliary only (never a detection verdict).
+    const unjudged = scoreBlindResults(blind, gt);
+    const armAW1Blind = key.find((k) => k.original_index === 0).blind_id;
+    const armAW1Score = unjudged.find((s) => s.blind_id === armAW1Blind);
+    assert.equal(armAW1Score.outcome, 'pending_independent_review');
+    assert.deepEqual(armAW1Score.auxiliary_path_hits, ['D-1']);
+    assert.equal(armAW1Score.detected_targets, null);
+
+    // With independent root-cause judgement, explicit matched_target_ids are recorded.
+    const judged = scoreBlindResults(blind, gt, {
+      judgements: { [armAW1Blind]: { matched_target_ids: ['D-1'], novel_verified_count: 0, false_positive_count: 0 } },
+    });
+    const judgedArmAW1 = judged.find((s) => s.blind_id === armAW1Blind);
+    assert.equal(judgedArmAW1.outcome, 'adjudicated');
+    assert.deepEqual(judgedArmAW1.detected_targets, ['D-1']);
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
