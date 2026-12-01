@@ -72,8 +72,8 @@ test('live execution requires explicit opt-in', async () => {
 });
 
 test('workflow is manual, confirmation-gated and has no PR or push trigger', () => {
-  const text = fs.readFileSync('.github/workflows/review-quality-benchmark.yml', 'utf8');
-  assert.match(text, /^on:\n  workflow_dispatch:/m);
+  const text = fs.readFileSync('.github/workflows/provider-live.yml', 'utf8');
+  assert.match(text, /^on:\n  workflow_dispatch:/m); assert.match(text, /verify:\n    if: inputs.confirm == ''/);
   assert.doesNotMatch(text, /pull_request|push:|schedule:/);
   assert.match(text, /inputs\.confirm == 'RUN-24-EXECUTIONS'/);
   assert.match(text, /rm -f benchmark\/review-quality\/ground-truth\.json/);
