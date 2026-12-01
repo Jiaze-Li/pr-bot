@@ -1,0 +1,16 @@
+{
+  "_note": "EVALUATOR-ONLY companion of ground-truth.json (same rules: never materialized into the model-visible snapshot, never in a prompt). Each entry locates the decisive new and old code inside the frozen pr.diff by a literal needle searched within one per-file diff block, so the audit can state where the evidence sits relative to every assigned batch. Added after round 1; it only describes where already-frozen evidence is and changes no label.",
+  "frozen_diff_sha256": "f149606305698c473ef5b0ec566f194b365a68cd5b29dfff5d5061fbb6bd8636",
+  "locators": {
+    "GT-01": { "new": { "block": "transport/ppms/ui/theme.py", "needle": "for row in finite_series.values() for row in rows" }, "old": { "block": "transport/ppms/app.py", "needle": "for rows in finite_series.values() for row in rows" } },
+    "GT-02": { "new": { "block": "transport/ppms/ui/panel.py", "needle": "actions = self.ppms_field_scan_start_button.master" }, "old": { "block": "transport/ppms/app.py", "needle": "scan_actions = ttk.Frame(scan)" } },
+    "GT-03": { "new": { "block": "transport/ppms/ui/panel.py", "needle": "self.ppms_temperature_var.set(f\"{float(result['temperature_k']):.6g} K\")" }, "old": { "block": "transport/ppms/app.py", "needle": "def _ppms_publish_motor_readback" }, "other": [{ "role": "trigger", "block": "transport/ppms/engine/runner.py", "needle": "\"motor_display\": f\"{data['angle_deg']:.4f}° / {data['status']}\"" }] },
+    "GT-04": { "new": { "block": "transport/ppms/ui/panel.py", "needle": "macro_running = self.macro_runner.running" }, "old": { "block": "transport/ppms/app.py", "needle": "def _update_ppms_control_ui" }, "other": [{ "role": "ordering", "block": "transport/ppms/engine/macro.py", "needle": "def _finish" }] },
+    "GT-05": { "new": { "block": "transport/ppms/ui/panel.py", "needle": "messagebox.showerror(label, text, parent=self.root)" }, "old": { "block": "transport/ppms/app.py", "needle": "def _ppms_show_later" } },
+    "GT-06": { "new": { "block": "transport/ppms/state.py", "needle": "(\"SOUR:WAVE:ABOR\", \"OUTP OFF\")" }, "old": { "block": "transport/ppms/app.py", "needle": "(\"SOUR:WAVE:ABOR\", \"CURR 0\", \"OUTP OFF\")" } },
+    "GT-07": { "new": { "block": "Other-files/test_ppms_run_save_zero.py", "needle": "self.assertGreaterEqual(len(page.later), 1" }, "old": { "block": "Other-files/test_ppms_run_save_zero.py", "needle": "self.assertEqual(len(page.later), 1" } },
+    "GT-08": { "new": { "block": "Other-files/ci/ppms_checks.py", "needle": "module.calculate_window_layout" }, "old": null },
+    "GT-09": { "new": { "block": "Other-files/test_sr830_display_xy.py", "needle": "self.assertGreaterEqual(sum(\"SR830_DISPLAY_XY_COMMANDS\" in line for line in code), 3)" }, "old": { "block": "Other-files/test_sr830_display_xy.py", "needle": "self.assertEqual(sum(\"SR830_DISPLAY_XY_COMMANDS\" in line for line in code), 5)" } },
+    "GT-10": { "new": { "block": "Other-files/test_core_modules.py", "needle": "if hasattr(planning, name)" }, "old": { "block": "Other-files/test_core_modules.py", "needle": "self.assertIs(app.ppms_scan_axis, scan_sequences.ppms_scan_axis)" } }
+  }
+}

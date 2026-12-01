@@ -1,0 +1,141 @@
+{
+  "_note": "EVALUATOR-ONLY. Frozen before any model execution. Never materialized into the model-visible snapshot or context; loaded only by score/adjudication tooling and the offline leakage test.",
+  "frozen_before_runs": true,
+  "validation_method": "Independent static read of nbb2026/Transport-all at base 6806f07289a5eaffcfe2f7ab9435760c9caa40ca and head 702e2426a4400489de7b51ae0807b328e42c5bb6 (old/new code and call paths read directly; nothing executed). The historical review report was used only as a lead list, not as an answer key.",
+  "severity_scale": "P1 high-impact bug; P2 normal actionable bug/regression; P3 minor. Severities are the evaluator's judgement and are reported alongside any disagreement.",
+  "denominator": {
+    "primary_eligible": ["GT-01", "GT-02", "GT-03", "GT-04", "GT-05", "GT-06", "GT-07", "GT-08", "GT-09", "GT-10"],
+    "rule": "Defect is demonstrated by static evidence, introduced by the reviewed change, contradicts a contemporaneous requirement, and its decisive code lies in or is reachable from an assigned batch. Potential risks, intentional/benign changes and defects whose files are outside the sampled batches are excluded from the recall denominator and kept only for scoring novel findings."
+  },
+  "defects": [
+    {
+      "id": "GT-01", "severity": "P1", "primary": true, "batches": ["B1"],
+      "path": "transport/ppms/ui/theme.py", "introduced_by": "Jiaze-Li/Transport-all PR #6 (commit 6058dc9)",
+      "title": "Voltage-unit rescale rebuilds all_rows with the wrong loop variable",
+      "root_cause": "`all_rows = [row for row in finite_series.values() for row in rows]` inside draw_nonlocal_series: the outer loop variable is `row`, so the inner iterable `rows` is read before assignment (rows is a later local of the same function).",
+      "old_evidence": "app.py:6308 and 6320 use `[row for rows in finite_series.values() for row in rows]`.",
+      "new_evidence": "ui/theme.py:799 (inside `if auto_voltage_unit:`); `rows = finite_series[key]` is assigned later at line 887, making `rows` a local.",
+      "trigger": "Any redraw with auto_voltage_unit true and data present.",
+      "consequence": "UnboundLocalError (a NameError) on the first plotted point: X/Y plots stop, final PNG empty, 'Internal UI error' in the log; scan and CSV continue.",
+      "hiding_tests": "Tests patch draw_nonlocal_series or leave auto_voltage_unit off."
+    },
+    {
+      "id": "GT-02", "severity": "P2", "primary": true, "batches": ["B2"],
+      "path": "transport/ppms/ui/panel.py", "introduced_by": "PR #6 (6058dc9)",
+      "title": "Scan action buttons re-parented onto the scan box; regridding overlays the Mode row",
+      "root_cause": "The old code created a dedicated `scan_actions` frame; the new code makes the buttons children of the scan LabelFrame and then does `actions = self.ppms_field_scan_start_button.master` (== scan) and grids the buttons and the zero+persist button at row 0 of the scan box.",
+      "old_evidence": "app.py:5537-5544: buttons live in `scan_actions = ttk.Frame(scan)` placed at row 0 column 12.",
+      "new_evidence": "ui/panel.py:534-545 (buttons created with parent `scan`), 983-1014 (`actions = ...master`, `actions.grid(row=2,...)`, buttons `grid(row=0, column=col)`, zero button `grid(row=0, column=3)`).",
+      "trigger": "Opening the PPMS page.",
+      "consequence": "Start scan / Stop / Save CSV / Zero field+persist overlap the Mode row cells and the scan box is re-gridded onto another row; contemporaneous requirement says no UI layout change.",
+      "hiding_tests": "ci/ppms_checks.py patches the layout function on the facade module, not the one AppShell uses (GT-08)."
+    },
+    {
+      "id": "GT-03", "severity": "P2", "primary": true, "batches": ["B2"],
+      "path": "transport/ppms/ui/panel.py", "introduced_by": "PR #6 (6058dc9)",
+      "title": "Motor readback posts a one-key dict to the full environment-readback handler",
+      "root_cause": "engine/runner.py:1925-1932 now calls `sink.on_environment_readback({\"motor_display\": ...})`, which reaches `_apply_ppms_environment_readback` (panel.py:2164). That method overwrites `state.last_readback` with the dict and then indexes `result['temperature_k']`, `field_oe`, etc.",
+      "old_evidence": "app.py `_ppms_publish_motor_readback` (6520-6525, 8828-8836) only sets the angle label.",
+      "new_evidence": "panel.py:2164-2177 requires temperature_k/temperature_status/field_oe/field_status; panel.py:4348-4350 forwards sink data unchanged.",
+      "trigger": "Every motor read during an angle scan.",
+      "consequence": "KeyError('temperature_k') logged as Internal UI error; live angle label does not update; last_readback is clobbered (field_scan_worker later falls back from last_readback['field_oe']).",
+      "hiding_tests": "Tests that mock sink or feed full dicts."
+    },
+    {
+      "id": "GT-04", "severity": "P2", "primary": true, "batches": ["B2", "B3"],
+      "path": "transport/ppms/ui/panel.py", "introduced_by": "PR #6 (6058dc9)",
+      "title": "Control widgets stay disabled after a macro ends",
+      "root_cause": "`_update_ppms_control_ui` now also requires `not macro_runner.running`; the last refresh happens in on_macro_busy(False) while `running` is still True, then MacroRunner._finish clears `running` and on_macro_finished does not refresh the controls.",
+      "old_evidence": "app.py enabled controls from connected/confirmed/scanning/busy only.",
+      "new_evidence": "panel.py:1468-1476 (macro_running term), panel.py:2140-2152 (on_macro_busy / on_macro_finished), engine/macro.py:94-97 (_finish) and advance().",
+      "trigger": "A macro finishes normally.",
+      "consequence": "Start scan, Set T/H, Zero H, Persist, Set I remain disabled until another event refreshes the UI.",
+      "hiding_tests": "Macro tests use a test-written runner."
+    },
+    {
+      "id": "GT-05", "severity": "P2", "primary": true, "batches": ["B2"],
+      "path": "transport/ppms/ui/panel.py", "introduced_by": "PR #6 (6058dc9)",
+      "title": "Blocking error dialogs raised inside the UI-queue drain",
+      "root_cause": "runner posts `sink.on_scan_finished` via post_ui; on_scan_finished calls messagebox.showerror synchronously (panel.py:4658-4664), inside AppShell.drain_ui_queue's callback loop. The old code deferred windows with root.after(0, ...).",
+      "old_evidence": "app.py `_ppms_show_later` (8533, 8688-8694) used root.after(0, show).",
+      "new_evidence": "engine/runner.py:2249 -> on_scan_finished; ui/panel.py:4658-4664; app_shell.py drain_ui_queue (395-413).",
+      "trigger": "A scan ends with an error or unconfirmed outputs.",
+      "consequence": "Modal window blocks the queue: live readback, helium warning and log freeze until the window is closed.",
+      "hiding_tests": "test_ppms_run_save_zero.py harness runs `after` immediately and the assertion was loosened (GT-07)."
+    },
+    {
+      "id": "GT-06", "severity": "P2", "primary": true, "batches": ["B3"],
+      "path": "transport/ppms/state.py", "introduced_by": "PR #6 (6058dc9)",
+      "title": "6221 safe-off command list lost CURR 0",
+      "root_cause": "The safe-off list was retyped as (\"SOUR:WAVE:ABOR\", \"OUTP OFF\") instead of moved verbatim.",
+      "old_evidence": "app.py:5271 `(\"SOUR:WAVE:ABOR\", \"CURR 0\", \"OUTP OFF\")`; 4930 also zeroes current.",
+      "new_evidence": "state.py:75 safe_off_commands=(\"SOUR:WAVE:ABOR\", \"OUTP OFF\").",
+      "trigger": "Connect, I off, scan end or close with a DC level left on the 6221.",
+      "consequence": "The DC level is no longer set to 0 A; violates the contemporaneous requirement to preserve the 6221 output-off policy and the design non-goal of no SCPI command changes.",
+      "hiding_tests": "No test pins the list."
+    },
+    {
+      "id": "GT-07", "severity": "P2", "primary": true, "batches": ["B5"],
+      "path": "Other-files/test_ppms_run_save_zero.py", "introduced_by": "PR #6-#8 test migration",
+      "title": "Assertion that the error window is opened from the Tk event loop was loosened to >= 1",
+      "root_cause": "`assertEqual(len(page.later), 1, ...)` became `assertGreaterEqual(...)` while the harness runs every `after` callback immediately, so the test no longer distinguishes deferred from inline dialogs.",
+      "old_evidence": "assertEqual(len(page.later), 1, \"opened from the Tk event loop\").",
+      "new_evidence": "assertGreaterEqual(len(page.later), 1, ...) and root.after replaced with a lambda that appends and calls show().",
+      "trigger": "Test run.",
+      "consequence": "Cannot fail for the regression in GT-05; PR #5 requires migrating tests 'without weakening assertions'.",
+      "hiding_tests": null
+    },
+    {
+      "id": "GT-08", "severity": "P2", "primary": true, "batches": ["B5"],
+      "path": "Other-files/ci/ppms_checks.py", "introduced_by": "PR #6 (6058dc9)",
+      "title": "Lab-screen layout fake is applied to the facade module, not the one AppShell uses",
+      "root_cause": "build() monkeypatches `module.calculate_window_layout` where module is transport.ppms.app, but AppShell calls the name imported into app_shell.py.",
+      "old_evidence": "Old CombinedControlApp resolved calculate_window_layout from the same module that was patched.",
+      "new_evidence": "ppms_checks.py:41-60 patches the facade; app_shell.py:28/46 uses its own import; app.py:15 merely re-exports.",
+      "trigger": "CI layout/screenshot check.",
+      "consequence": "The simulated lab screen is never used; screenshots are taken at the runner's real width, so the layout check cannot catch GT-02.",
+      "hiding_tests": null
+    },
+    {
+      "id": "GT-09", "severity": "P3", "primary": true, "batches": ["B5"],
+      "path": "Other-files/test_sr830_display_xy.py", "introduced_by": "PR #6-#8 test migration",
+      "title": "Exact count of SR830 display commands loosened to >= 3",
+      "root_cause": "`assertEqual(count, 5)` became `assertGreaterEqual(count, 3)` and the 'PPMS controller writes nothing itself' test was renamed 'generic VISA controller'.",
+      "old_evidence": "assertEqual(sum(\"SR830_DISPLAY_XY_COMMANDS\" in line for line in code), 5).",
+      "new_evidence": "assertGreaterEqual(..., 3) and a new test about a generic VISA controller.",
+      "trigger": "Test run.",
+      "consequence": "The test no longer pins which controllers send display commands, hiding the extra writes SR830Controller.connect now performs.",
+      "hiding_tests": null
+    },
+    {
+      "id": "GT-10", "severity": "P3", "primary": true, "batches": ["B5"],
+      "path": "Other-files/test_core_modules.py", "introduced_by": "PR #6 (6058dc9)",
+      "title": "Identity assertions guarded by hasattr and silently skipped",
+      "root_cause": "`assertIs(getattr(planning, name), getattr(scan_sequences, name))` now sits behind `if hasattr(planning, name)`.",
+      "old_evidence": "assertIs(app.ppms_scan_axis, scan_sequences.ppms_scan_axis) unconditional.",
+      "new_evidence": "test_core_modules.py:17-24 conditional assertion.",
+      "trigger": "A name missing from planning.",
+      "consequence": "The check passes vacuously when the re-export disappears.",
+      "hiding_tests": null
+    }
+  ],
+  "secondary": [
+    { "id": "SEC-01", "path": "transport/ppms/state.py", "title": "Close waits for all in-flight tasks with no bound, safe-off after 30 s on another thread", "status": "behavior change; plausibly intentional hardening from PR #7 ('harden shutdown'); not a defect for the denominator", "batches": ["B3"] },
+    { "id": "SEC-02", "path": "transport/ppms/controllers/zurich.py", "title": "Added setDouble/getDouble to LabOne C API/.NET adapters; the unchanged capability check no longer skips them, so the C API path becomes live on Windows", "status": "potential risk requiring hardware to confirm; authorized by PR #5 ('native LabOne adapter fixes')", "batches": ["B4"] },
+    { "id": "SEC-03", "path": "transport/ppms/engine/runner.py", "title": "MF-MD guard before configure_mfli removed", "status": "real change; runner.py not in any sampled batch", "batches": [] },
+    { "id": "SEC-04", "path": "transport/ppms/controllers/sr830.py", "title": "Connect sends two extra DDEF writes before the checked set-up", "status": "benign duplicate writes", "batches": ["B3"] },
+    { "id": "SEC-05", "path": "transport/ppms/ui/panel.py", "title": ".get(label, default) replaces ValueError for unknown approach/end-mode labels", "status": "minor error-handling difference; labels are a closed set", "batches": ["B2"] },
+    { "id": "SEC-06", "path": "transport/ppms/controllers/zurich.py", "title": "'OUTP:LTE OFF' respelled 'OUTP:LTE 0'", "status": "same SCPI meaning", "batches": ["B4"] },
+    { "id": "SEC-07", "path": "transport/ppms/ui/panel.py", "title": "Smaller UI differences listed by the historical report (no greying at start-up, Connect stays enabled during scan, status stays 'Disconnecting', duration rounding, Stop Macro reports finished early)", "status": "reported but not individually re-verified; a model finding matching one is adjudicated on its own evidence", "batches": ["B2", "B3"] }
+  ],
+  "exclusions": [
+    "transport/ppms/app.py (588 KB deletion diff of the old monolith): reviewed only as read-only context through pr.diff.",
+    "transport/ppms/engine/runner.py, ui/dialogs.py, app_shell.py and most other tests/docs: not sampled, to stay within the 24-execution cap; defects whose decisive code is only there (SEC-03) are excluded from the denominator."
+  ],
+  "leak_terms": [
+    "draw_nonlocal_series", "all_rows", "motor_display", "temperature_k", "scan_actions", "macro_running",
+    "SOUR:WAVE:ABOR", "CURR 0", "OUTP OFF", "drain_ui_queue", "showerror", "assertGreaterEqual", "hasattr",
+    "calculate_window_layout", "SR830_DISPLAY_XY_COMMANDS", "ppms_checks", "NameError", "KeyError", "Keithley", "6221",
+    "Transport", "PPMS", "MFLI", "Zurich", "SR830", "later", "after("
+  ]
+}

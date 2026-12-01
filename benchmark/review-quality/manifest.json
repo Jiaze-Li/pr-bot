@@ -1,0 +1,127 @@
+{
+  "benchmark": "pr-review-quality-pilot-1",
+  "frozen_before_runs": true,
+  "pr_bot_baseline_commit": "112dc59d5edcb416c14b086362d4f11e84dac06c",
+  "case": {
+    "repo": "nbb2026/Transport-all",
+    "base_sha": "6806f07289a5eaffcfe2f7ab9435760c9caa40ca",
+    "head_sha": "702e2426a4400489de7b51ae0807b328e42c5bb6",
+    "merge_base_sha": "6806f07289a5eaffcfe2f7ab9435760c9caa40ca",
+    "pr_label": "refactor 5-8",
+    "development_history": [
+      "Jiaze-Li/Transport-all#5",
+      "#6",
+      "#7",
+      "#8"
+    ],
+    "requirements_source": "Jiaze-Li/Transport-all#6 title+body, verbatim in requirements.txt; the production prompt keeps its first 8000 characters. It is the largest and core PR of the four; PRs nbb2026#7/#8 have empty descriptions. Limitation: the reviewed diff spans PRs #5-#8 but the requirement text is #6's.",
+    "diff_command": "git diff --no-ext-diff --no-textconv --unified=3 <merge_base> <head>",
+    "fetch_repo": "Jiaze-Li/Transport-all (public fork; both pinned SHAs verified identical to nbb2026/Transport-all)"
+  },
+  "arms": {
+    "A": {
+      "provider": "deepseek",
+      "model": "deepseek-v4.1-flash",
+      "endpoint": "OpenCode Go (existing)",
+      "prompt": "production"
+    },
+    "B": {
+      "provider": "claude",
+      "model": "sonnet",
+      "endpoint": "existing Claude provider",
+      "prompt": "production"
+    },
+    "C": {
+      "provider": "deepseek",
+      "model": "deepseek-v4.1-flash",
+      "endpoint": "OpenCode Go (existing)",
+      "prompt": "revised"
+    },
+    "D": {
+      "provider": "claude",
+      "model": "sonnet",
+      "endpoint": "existing Claude provider",
+      "prompt": "revised"
+    }
+  },
+  "limits": {
+    "maxTurns": 14,
+    "maxBudgetUsd": 0.5,
+    "timeoutMs": 480000,
+    "note": "production DEFAULT_LIMITS, hard-coded; repository variables are not read for limits. No fallback provider. One execution per batch per arm, no retries."
+  },
+  "provider_differences_not_controlled": [
+    "Reasoning effort is each provider's production default: DeepSeek 'high', Claude 'medium'.",
+    "Cost cap: Claude is enforced by the Agent SDK (maxBudgetUsd); DeepSeek is checked after the fact against nominal configured prices.",
+    "Claude 'sonnet' is an alias; the resolved model id is recorded per execution."
+  ],
+  "round": 1,
+  "batches": [
+    {
+      "id": "B1",
+      "kind": "production logic + changed tests (plotting)",
+      "files": [
+        "transport/ppms/ui/theme.py",
+        "Other-files/test_ppms_scan_plot_snapshots.py",
+        "Other-files/test_plot_redraw_performance.py",
+        "Other-files/test_angle_plot_xlim.py"
+      ]
+    },
+    {
+      "id": "B2",
+      "kind": "large production logic, cross-file move (UI panel, solo oversized diff)",
+      "files": [
+        "transport/ppms/ui/panel.py"
+      ]
+    },
+    {
+      "id": "B3",
+      "kind": "production logic, cross-file move (state, macro, small controllers/planning)",
+      "files": [
+        "transport/ppms/state.py",
+        "transport/ppms/engine/macro.py",
+        "transport/ppms/controllers/sr830.py",
+        "transport/ppms/controllers/environment.py",
+        "transport/ppms/engine/errors.py",
+        "transport/ppms/engine/planning.py",
+        "transport/ppms/controllers/__init__.py",
+        "transport/ppms/engine/__init__.py"
+      ]
+    },
+    {
+      "id": "B4",
+      "kind": "cross-file move, near-clean (Zurich controller, solo oversized diff)",
+      "files": [
+        "transport/ppms/controllers/zurich.py"
+      ]
+    },
+    {
+      "id": "B5",
+      "kind": "changed tests",
+      "files": [
+        "Other-files/test_ppms_run_save_zero.py",
+        "Other-files/test_sr830_display_xy.py",
+        "Other-files/test_core_modules.py",
+        "Other-files/ci/ppms_checks.py",
+        "Other-files/test_ppms_macro.py"
+      ]
+    },
+    {
+      "id": "B6",
+      "kind": "clean / normal moved code (false-positive probe)",
+      "files": [
+        "transport/ppms/controllers/visa.py",
+        "transport/ppms/controllers/qdinstrument.py",
+        "transport/ppms/engine/motor.py"
+      ]
+    }
+  ],
+  "inclusion_criteria": "Each batch is a single bin under the production planner limits (<=10 files, <=70000 inline diff bytes unless one oversized solo file). Together they contain production logic, cross-file moves, changed tests and moved code with no known defect. Chosen from file names, sizes and change type before any model ran.",
+  "not_sampled": "app.py, engine/runner.py, ui/dialogs.py, app_shell.py, docs, remaining tests (see ground-truth exclusions). All diffs and the full HEAD snapshot stay readable through the gateway as context.",
+  "max_executions_per_arm": 6,
+  "expected_hashes": {
+    "pr_diff_sha256": "f149606305698c473ef5b0ec566f194b365a68cd5b29dfff5d5061fbb6bd8636",
+    "changed_files_sha256": "5745f334b1d28ad64e9350421c1188f945805744b97961067f18f4649af3d16c",
+    "requirements_sha256": "cb378d44211a782f7d0358a76985ebc70f39c9cb4dfa4f4490ea9db13663c103"
+  }
+}
