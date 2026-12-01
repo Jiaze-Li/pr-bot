@@ -486,7 +486,7 @@ export async function runPilot({
 
       if (metrics.cost_usd_nominal === null) {
         hasUnknownCost = true;
-        if (metrics.ok) stoppedReason = 'unknown_nominal_cost';
+        stoppedReason = 'unknown_nominal_cost';
       } else {
         armNominalCost += metrics.cost_usd_nominal;
       }
@@ -559,11 +559,11 @@ export function scoreBlindResults(blindRecords, groundTruth = loadPilotGroundTru
     const p0p2 = findings.filter((f) => ['P0', 'P1', 'P2'].includes(f.severity));
     const p3 = findings.filter((f) => f.severity === 'P3');
 
-    if (rec.status === 'skipped' || rec.status === 'technical_failure') {
+    if (rec.status === 'skipped') {
       return {
         blind_id: rec.blind_id,
         workload: rec.workload,
-        outcome: rec.status,
+        outcome: 'skipped',
         targets: targets.map((t) => t.id),
         detected_targets: [],
         novel_verified_count: 0,
@@ -574,56 +574,61 @@ export function scoreBlindResults(blindRecords, groundTruth = loadPilotGroundTru
     }
 
     const auxiliaryPathHits = targets.filter((t) => findings.some((f) => f.path === t.path)).map((t) => t.id);
-    if (!rec.coverage_complete) {
+    const judge = judgements?.[rec.blind_id] ?? null;
+
+    // Incomplete coverage or technical failure does NOT invalidate already-reported findings;
+    // independent root-cause adjudication still preserves any verified detections or false positives.
+    if (judge) {
+      const targetIds = new Set(targets.map((t) => t.id));
+      const detectedTargets = (judge.matched_target_ids ?? []).filter((id) => targetIds.has(id));
+      const novelVerified = Number(judge.novel_verified_count ?? 0);
+      const falsePositives = Number(judge.false_positive_count ?? 0);
       return {
         blind_id: rec.blind_id,
         workload: rec.workload,
-        outcome: 'not_covered',
-        coverage_complete: false,
+        outcome: 'adjudicated',
+        status: rec.status,
+        coverage_complete: Boolean(rec.coverage_complete),
         targets: targets.map((t) => t.id),
         auxiliary_path_hits: auxiliaryPathHits,
+        detected_targets: detectedTargets,
+        novel_verified_count: novelVerified,
+        false_positive_count: falsePositives,
+        p0_p2_reported: p0p2.length,
+        p3_reported: p3.length,
+      };
+    }
+
+    if (rec.status === 'technical_failure' && p0p2.length === 0 && p3.length === 0) {
+      return {
+        blind_id: rec.blind_id,
+        workload: rec.workload,
+        outcome: 'technical_failure',
+        coverage_complete: false,
+        targets: targets.map((t) => t.id),
+        auxiliary_path_hits: [],
         detected_targets: [],
         novel_verified_count: 0,
         false_positive_count: 0,
-        p0_p2_reported: p0p2.length,
-        p3_reported: p3.length,
+        p0_p2_reported: 0,
+        p3_reported: 0,
       };
     }
 
-    const judge = judgements?.[rec.blind_id] ?? null;
-    if (!judge) {
-      // Without independent root-cause judgement, only clean runs with 0 P0-P2 findings on a clean control
-      // are deterministically clean_pass; any reported P0-P2 or target defect requires root-cause review.
-      const outcome = cleanSet.has(rec.workload) && p0p2.length === 0 ? 'clean_pass' : 'pending_independent_review';
-      return {
-        blind_id: rec.blind_id,
-        workload: rec.workload,
-        outcome,
-        coverage_complete: true,
-        targets: targets.map((t) => t.id),
-        auxiliary_path_hits: auxiliaryPathHits,
-        detected_targets: null,
-        novel_verified_count: null,
-        false_positive_count: cleanSet.has(rec.workload) && p0p2.length === 0 ? 0 : null,
-        p0_p2_reported: p0p2.length,
-        p3_reported: p3.length,
-      };
-    }
-
-    const targetIds = new Set(targets.map((t) => t.id));
-    const detectedTargets = (judge.matched_target_ids ?? []).filter((id) => targetIds.has(id));
-    const novelVerified = Number(judge.novel_verified_count ?? 0);
-    const falsePositives = Number(judge.false_positive_count ?? 0);
+    const outcome = !rec.coverage_complete
+      ? 'not_covered_pending_review'
+      : (cleanSet.has(rec.workload) && p0p2.length === 0 ? 'clean_pass' : 'pending_independent_review');
     return {
       blind_id: rec.blind_id,
       workload: rec.workload,
-      outcome: 'adjudicated',
-      coverage_complete: true,
+      outcome,
+      status: rec.status,
+      coverage_complete: Boolean(rec.coverage_complete),
       targets: targets.map((t) => t.id),
       auxiliary_path_hits: auxiliaryPathHits,
-      detected_targets: detectedTargets,
-      novel_verified_count: novelVerified,
-      false_positive_count: falsePositives,
+      detected_targets: null,
+      novel_verified_count: null,
+      false_positive_count: cleanSet.has(rec.workload) && rec.coverage_complete && p0p2.length === 0 ? 0 : null,
       p0_p2_reported: p0p2.length,
       p3_reported: p3.length,
     };

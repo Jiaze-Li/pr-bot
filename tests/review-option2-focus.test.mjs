@@ -318,7 +318,7 @@ test('pilot-runner enforces live approval gate, stop rules, blind export, and of
     assert.equal(lockedEnv.REVIEW_FALLBACK_PROVIDER, '');
 
     // Fake runner: Arm A succeeds on W1 and triggers arm_nominal_cost_threshold -> W2 skipped;
-    // Arm B succeeds on W1 with UNKNOWN nominal cost (null) -> W2 skipped due to unknown_nominal_cost.
+    // Arm B FAILS on W1 with UNKNOWN nominal cost (null) -> W2 skipped due to unknown_nominal_cost.
     let callIdx = 0;
     const fakeRunModel = async () => {
       callIdx += 1;
@@ -343,13 +343,9 @@ test('pilot-runner enforces live approval gate, stop rules, blind export, and of
         };
       }
       return {
-        ok: true,
-        structured: {
-          summary: 'ok',
-          findings: [],
-          prior_findings: [],
-          coverage: { complete: true, reviewedPaths: ['new_mod.py'], unreviewedPaths: [], note: 'done' },
-        },
+        ok: false,
+        errorKind: 'timeout',
+        error: 'simulated 504 after partial usage',
         meta: { num_turns: 1, cost_usd_nominal: null },
       };
     };
@@ -364,7 +360,7 @@ test('pilot-runner enforces live approval gate, stop rules, blind export, and of
     assert.equal(res.records[0].parallel_utilization, 'NOT MEASURED');
     assert.equal(res.records[1].status, 'skipped');
     assert.equal(res.records[1].reason, 'arm_nominal_cost_threshold');
-    assert.equal(res.records[2].status, 'completed');
+    assert.equal(res.records[2].status, 'technical_failure');
     assert.equal(res.records[2].cost_usd_nominal, null);
     assert.equal(res.records[2].arm_nominal_cost_so_far, null);
     assert.equal(res.records[3].status, 'skipped');
@@ -384,13 +380,26 @@ test('pilot-runner enforces live approval gate, stop rules, blind export, and of
     assert.deepEqual(armAW1Score.auxiliary_path_hits, ['D-1']);
     assert.equal(armAW1Score.detected_targets, null);
 
-    // With independent root-cause judgement, explicit matched_target_ids are recorded.
-    const judged = scoreBlindResults(blind, gt, {
-      judgements: { [armAW1Blind]: { matched_target_ids: ['D-1'], novel_verified_count: 0, false_positive_count: 0 } },
+    // Incomplete coverage (not_covered) preserves reported findings for independent adjudication.
+    const notCoveredSample = [{
+      blind_id: 'BLIND-NC',
+      workload: 'W1',
+      status: 'completed',
+      coverage_complete: false,
+      findings: [{ severity: 'P2', title: 'Changed timeout', path: 'new_mod.py', failure_path: 'DEFAULT_TIMEOUT' }],
+    }];
+    const ncPending = scoreBlindResults(notCoveredSample, gt);
+    assert.equal(ncPending[0].outcome, 'not_covered_pending_review');
+    assert.equal(ncPending[0].coverage_complete, false);
+    assert.equal(ncPending[0].p0_p2_reported, 1);
+
+    const ncJudged = scoreBlindResults(notCoveredSample, gt, {
+      judgements: { 'BLIND-NC': { matched_target_ids: ['D-1'], novel_verified_count: 1, false_positive_count: 0 } },
     });
-    const judgedArmAW1 = judged.find((s) => s.blind_id === armAW1Blind);
-    assert.equal(judgedArmAW1.outcome, 'adjudicated');
-    assert.deepEqual(judgedArmAW1.detected_targets, ['D-1']);
+    assert.equal(ncJudged[0].outcome, 'adjudicated');
+    assert.equal(ncJudged[0].coverage_complete, false);
+    assert.deepEqual(ncJudged[0].detected_targets, ['D-1']);
+    assert.equal(ncJudged[0].novel_verified_count, 1);
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
