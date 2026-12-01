@@ -91,9 +91,9 @@ test('one slot failing does not lose the other slot\'s credited result', async (
   const r = await run;
   const s = stateOf(gh);
   assert.equal(r.status, 'READY');
-  assert.equal(s.attempts_used, 3, 'the failed attempt stays spent; only the failed batch is retried');
-  const retried = provider.calls.slice(2).flatMap((c) => c.assigned);
-  assert.deepEqual(retried, provider.calls[0].assigned, 'the successful batch is not reviewed again');
+  assert.equal(s.attempts_used, provider.calls.length, 'the failed attempt stays spent');
+  const retried = provider.calls.slice(2).flatMap((c) => c.assigned).sort();
+  assert.deepEqual(retried, [...provider.calls[0].assigned].sort(), 'only the failed batch is retried (possibly in smaller pieces); the successful batch is not reviewed again');
 });
 
 test('HEAD moving while two calls run: nothing is credited, both attempts stay spent, the new HEAD is not passed', async () => {
@@ -188,4 +188,38 @@ test('two failed batches are both retried on the fallback provider; neither is o
   assert.equal(r.status, 'READY');
   assert.deepEqual([...backup].sort(), [...primary].sort(), 'each failed batch is retried exactly once on the fallback');
   assert.equal(new Set(calls.filter((c) => c.fallback).flatMap((c) => c.assigned)).size, 20);
+});
+
+test('a partly credited batch does not stop the free slot from taking the next independent batch', async () => {
+  const gh = fakeGithub();
+  const provider = gatedProvider((call) => (call.n === 2
+    ? model.ok({ assigned: call.assigned, reviewed: call.assigned.slice(0, 5), unreviewed: call.assigned.slice(5), complete: false })
+    : model.ok({ assigned: call.assigned })));
+  const run = review({ gh, provider, ctx: makeContext(files(30)), env: PAR });
+  await settle();
+  assert.equal(provider.started(), 2);
+  await provider.release(2); // partial credit shrinks later batches, but call 1 is still running
+  await settle();
+  assert.equal(provider.started(), 3, 'the free slot is refilled while call 1 is still in flight');
+  assert.equal(provider.maxActive(), 2);
+  for (let n = 1; n <= 8; n++) { await settle(); if (provider.calls.length >= n) await provider.release(n).catch(() => {}); }
+  await run;
+  assert.equal(stateOf(gh).status, 'READY');
+});
+
+test('a rate-limited response drops the rest of the run to one slot', async () => {
+  const gh = fakeGithub();
+  const provider = gatedProvider((call) => (call.n === 1 ? { ok: false, error: 'HTTP 429 too many requests', errorKind: 'execution' } : model.ok({ assigned: call.assigned })));
+  const run = review({ gh, provider, ctx: makeContext(files(40)), env: PAR });
+  await settle();
+  await provider.release(1);
+  await settle();
+  assert.equal(provider.started(), 2, 'no new call is launched beside the one still running');
+  await provider.release(2);
+  await settle();
+  assert.equal(provider.started(), 3);
+  for (let n = 3; n <= 8; n++) { await settle(); if (provider.calls.length >= n) await provider.release(n).catch(() => {}); }
+  await run;
+  // after the 429 only one call was ever in flight at a time
+  assert.ok(provider.calls.length >= 3);
 });

@@ -573,7 +573,7 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
 
   // Bounded parallel execution. ONE scheduler owns planning, claiming, counting and every state write; the slots only call
   // the model. Results are settled one at a time against the LATEST state, so completion order cannot change the merge.
-  const slots = Math.min(2, Math.max(1, Math.floor(Number(env.REVIEW_PARALLELISM) || 1)));
+  let slots = Math.min(2, Math.max(1, Math.floor(Number(env.REVIEW_PARALLELISM) || 1))); // drops to 1 for the rest of the run on rate limiting or unavailability
   const inflight = new Set();
   const busyFiles = () => new Set([...inflight].flatMap((entry) => entry.batch.assigned));
   const needsVerification = (f) => isBlocking(f) && (f.checked_head_sha !== head || f.verification === 'UNCERTAIN');
@@ -620,7 +620,7 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
       const retry = pendingFallbacks[0] ?? null;
       const inflightSafe = [...inflight].every((e) => e.parallelSafe);
       if (overlapping && (retry ? !(retry.parallelSafe && inflightSafe)
-        : (revision || shrink > 0 || launchable.length === 0 || !inflightSafe || current.findings.some(needsVerification)))) break; // no proof of independence: stay serial
+        : (revision || launchable.length === 0 || !inflightSafe || current.findings.some(needsVerification)))) break; // no proof of independence: stay serial
       if (!overlapping && !retry && launchable.length === 0) break;
       let planned = null;
       if (overlapping && !retry) { // an oversized (segmented) file is never run beside another batch
@@ -727,6 +727,7 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
     // Fallback is for EXECUTION failure only: the provider could not produce a usable result. A result the model did
     // produce (even a weak review, or one whose coverage claim cannot be credited) is never re-rolled on another model.
     if (!parsed.ok) emitDiagnostics(log, { ...diagnostic, result_accepted: false, new_finding_ids: [], verdict_changes: [], credited_files: 0 });
+    if (!parsed.ok && !outcome?.ok && (isProviderUnavailable(outcome) || /\b429\b|rate.?limit|too many requests/i.test(String(outcome?.error ?? '')))) slots = 1; // never amplify pressure on a provider that is limiting us
     if (!parsed.ok && !outcome?.ok && isProviderUnavailable(outcome)) {
       unavailableProviders.add(batch.isFallback ? 'fallback' : 'primary');
     }

@@ -194,6 +194,7 @@ jobs:
           REVIEW_MAX_TURNS: ${{ vars.REVIEW_MAX_TURNS }}
           REVIEW_MAX_BUDGET_USD: ${{ vars.REVIEW_MAX_BUDGET_USD }}
           REVIEW_TIMEOUT_MS: ${{ vars.REVIEW_TIMEOUT_MS }}
+          REVIEW_PARALLELISM: ${{ vars.REVIEW_PARALLELISM }}
           SAFE_REPO_DIR: safe-target
           REVIEW_CONTEXT_DIR: .review-context
         run: node scripts/review.mjs run
