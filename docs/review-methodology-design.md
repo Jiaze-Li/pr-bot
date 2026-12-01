@@ -1,7 +1,9 @@
 # Review Methodology & Task Decomposition: Design & Verification Plan
 
 > **Status:** **CLOSED — NO-GO (Option 2 not deployed to production; no further prompt-only runs).**
-> **Scope:** Design, isolated benchmark implementation (`benchmark/review-quality/`), offline tests, frozen pilot manifest, and closure conclusions for PR #143 (`main@0204544` + #142). **Production code (`scripts/`), production config, and `pilot-ground-truth.json` are unmodified.**
+> **Scope:** Research conclusions and frozen evaluation inputs for PR #143 (baseline `main@0204544`, including #142). The rejected candidate, its dedicated runner and tests, and all collected records are retained in the [pinned research archive](https://github.com/Jiaze-Li/pr-bot/tree/0893c986b3067e456e560502b72900d5a209520a); they are deliberately not carried on main. Production code, production configuration and frozen targets are unchanged.
+
+Original task: investigate review organization after #140, distinguish file delivery, behavior and verifiable propositions, and test the simplest candidate before changing production. Preserve independent static review, full initial coverage, evidence-backed revision verification, P0–P2 blocking/P3 advisory semantics, #141 parallelism, #142 read visibility, and the single executor/state contract. Refactor, feature, bug-fix, test-protection and interface-consumer checks are review lenses, not runtime modes. Compare equal budgets and context with frozen evidence and clean controls; distinguish failures, evidence delivery, judgment and severity. No extra framework, scheduler or paid experiment is authorized by this closure. The [original task](https://github.com/Jiaze-Li/pr-bot/tree/0893c986b3067e456e560502b72900d5a209520a/docs/review-methodology-task.md) remains archived.
 
 ---
 
@@ -16,7 +18,7 @@
 | **Verified Fact** | `CLOSURE.md` §2 showed `maxTurns=14` did not bind Claude (`num_turns` 15–26 in G) while `explorationTurnLimit=14` bound DeepSeek (E) every run; E vs F/G is not an equal-budget comparison. | `benchmark/review-quality/CLOSURE.md` §2 |
 | **Verified Fact** | Even with adjacent `-`/`+` lines in inline diffs (GT-07, GT-09, GT-10), all credited arms missed them in R1 and R2; C/B5 and E/W3 explicitly named loosened assertions and judged them acceptable/"cosmetic". | `FOLLOWUP.md` §C; `RESULTS-ROUND2.md` |
 | **Inference** | Providing `base-version/` and bounded segments (#142) is **necessary** for answerability, but **insufficient** alone: G had `base-version/` and still scored 1/8. | `RESULTS-ROUND2.md` §4–5; `CLOSURE.md` §3 |
-| **Hypothesis** | Generating **symbol- and hunk-grounded verification questions** directly from each batch's concrete diff changes (Option 2) will raise P0–P2 recall on DeepSeek High over the #142 baseline without increasing false positives or introducing a semantic task scheduler. | Untested; to be evaluated by §6–§7 |
+| **Hypothesis** | Generating **symbol- and hunk-grounded verification questions** directly from each batch's concrete diff changes (Option 2) will raise P0–P2 recall on DeepSeek High over the #142 baseline without increasing false positives or introducing a semantic task scheduler. | Tested in §7; failed the predeclared deployment gate. |
 
 ---
 
@@ -53,8 +55,8 @@
 ### 3.1 Route Selection
 - **Option 0 (Control)**: `#142` merged baseline (`scripts/review.mjs` `buildPrompt` with `baseVersion: true`).
 - **Option 1 (Not pursued separately)**: Static generic prompt guidance alone.
-- **Option 2 (Priority Candidate — Isolated)**: Deterministic, **symbol- and hunk-grounded** verification questions derived directly from each batch's actual diff, injected only in the benchmark harness (`benchmark/review-quality/option2-focus.mjs`).
-- **Option 3 (Deferred)**: Call-graph / LLM pre-planner / multi-agent / semantic task scheduler. Only reconsidered if Option 2 fails to show a clear signal.
+- **Option 2 (Priority Candidate — Isolated)**: Deterministic, **symbol- and hunk-grounded** verification questions derived directly from each batch's actual diff, injected only in the archived benchmark harness ([option2-focus.mjs](https://github.com/Jiaze-Li/pr-bot/blob/bd29d99b8db33d7a5941c3d9d7a1611ad9737879/benchmark/review-quality/option2-focus.mjs)).
+- **Option 3 (Deferred)**: Call-graph / LLM pre-planner / multi-agent / semantic task scheduler. Reconsider only after a separate capability-diagnosis study demonstrates a need; Option 2's No-Go does not justify a complex scheduler by itself.
 
 ### 3.2 How Option 2 Derives Concrete Questions (Avoiding Generic Checklists)
 Existing `buildPrompt` already tells the model to trace callers and verify behavior; repeating generic advice adds little value. Instead, `option2-focus.mjs` parses each assigned file's unified diff (`hunks`, `@@` headers, `-`/`+` lines) deterministically (0 LLM calls, 0 AST/graph infra) and emits **symbol-bound questions** (capped at 6 per batch; 0 emitted if no concrete change signal matches):
@@ -86,13 +88,13 @@ Existing `buildPrompt` already tells the model to trace callers and verify behav
 ## 4. Research Questions 4 & 5: CI Boundary, `AGENTS.md`, `#141` & `#142`
 
 - **CI vs LLM boundary**: `pr-bot` never runs target-repo tests or installs toolchains. Deterministic tools/CI own syntax, lint, typecheck, test execution, and #142 delivery/read attribution; LLM static review owns semantic equivalence, cross-module contracts, and test-integrity regressions.
-- **`AGENTS.md`, `#141`, `#142` compatibility**: Zero new modes, labels, voting, queues, or multi-agent. `option2-focus.mjs` is a pure function of `(assigned, byPath, otherFiles, baseVersion)` with disjoint `assigned` sets, preserving `#141` `parallelSafe` and `#142` segment/read-visibility semantics. Production `scripts/` remains untouched until pilot validation succeeds and the user approves integration.
+- **`AGENTS.md`, `#141`, `#142` compatibility**: Zero new modes, labels, voting, queues, or multi-agent. `option2-focus.mjs` is a pure function of `(assigned, byPath, otherFiles, baseVersion)` with disjoint `assigned` sets, preserving `#141` `parallelSafe` and `#142` segment/read-visibility semantics. Production `scripts/` remained untouched; the pilot did not justify integration.
 
 ---
 
-## 5. Adjusted Small-Scale Controlled Pilot Plan (Requires User Approval to Run)
+## 5. Historical Controlled Pilot Design
 
-> **Not executed here.** Frozen offline and gated on `BENCHMARK_LIVE=1` + explicit approval phrase (`RUN-PILOT-OPTION2-14-EXECUTIONS`).
+> Executed once with separate user authorization; the historical gate is not authorization to rerun. The frozen plan and results are preserved for audit.
 
 ### 5.1 Experimental Design
 - **Arm A (Baseline)**: `#142` merged `buildPrompt` (`baseVersion: true`, `scripts/review.mjs@0204544`).
@@ -115,7 +117,7 @@ Existing `buildPrompt` already tells the model to trace callers and verify behav
 | `U3` | `Jiaze-Li/pr-bot` `#137` (`ea9f13a..b20ac49`) | **Candidate Clean Control** (`update-opencode-model.mjs` + test) | 0 known P0–P2; measures false positives / novel findings |
 
 ### 5.3 Scoring, Metrics, Cost Budget & Go/No-Go Stop Conditions
-- **Isolated Executor (`benchmark/review-quality/pilot-runner.mjs`)**: Reuses production `loadContext`, `inlineDiffs`, `buildPrompt`, `createProvider`, `ReadOnlyToolGateway`, `base-target/`, `parseBatchOutput`, and `creditedFiles` without modifying `scripts/`. No fallback, no retry, and no writes to target PRs.
+- **Archived isolated executor ([pilot-runner.mjs](https://github.com/Jiaze-Li/pr-bot/blob/bd29d99b8db33d7a5941c3d9d7a1611ad9737879/benchmark/review-quality/pilot-runner.mjs))**: Reuses production `loadContext`, `inlineDiffs`, `buildPrompt`, `createProvider`, `ReadOnlyToolGateway`, `base-target/`, `parseBatchOutput`, and `creditedFiles` without modifying `scripts/`. No fallback, no retry, and no writes to target PRs.
 - **Separated Quality & Performance Metrics**:
   - Quality: `detected`, `credited_missed`, `not_covered`, `technical_failure`, `novel_verified`, `false_positive`, plus P3 count/validity.
   - Performance (`#141` compatible): `wall_ms`, `api_ms`, `tool_ms`, `turns`, `last_turn_ms`, `last_turn_reasoning_tokens`, `duplicate_reads`, `input_tokens`, `cache_read_input_tokens`, `output_tokens`, `reasoning_tokens`, `cost_usd_nominal`, and `parallel_utilization` (explicitly marked `NOT MEASURED` in this sequential pilot).
@@ -134,7 +136,7 @@ Incorporating `#142` production observations (`0204544`, 2-lane run: 348.243 s v
 
 | Priority | Bottleneck & `#142` Observed Data | Hypothesis / Design Tradeoff | Proposed Minimal Follow-Up (Separate From Option 2 Pilot) |
 | --- | --- | --- | --- |
-| **P1: Review task organization** | `#140` 0–1/8 recall; `#142` provides `base-target/` & bounded segments | Do **not** assume Option 2 is faster or better; test whether symbol-grounded questions reduce wasted exploration and final-turn re-reasoning | **Current Pilot (`Arm A` vs `Arm B`)** — varies Option 2 prompt only |
+| **P1: Review task organization** | `#140` 0–1/8 recall; `#142` provides `base-target/` & bounded segments | Do **not** assume Option 2 is faster or better; test whether symbol-grounded questions reduce wasted exploration and final-turn re-reasoning | **Completed pilot (`Arm A` vs `Arm B`)** — varied Option 2 prompt only; No-Go |
 | **P1: Final API turn long tail** | `#142` two lanes: 348.243 s vs 213.906 s total; **final turn 143.862 s vs 33.147 s**, reasoning tokens **10,227 vs 716** (both `effort: low`; final turn explains ~82% of total latency gap) | End-of-batch synthesis forces re-reading and whole-batch reasoning in the last turn; do **not** lower `effort` or truncate output | **Separate A/B** (after Option 2 pilot): incremental per-file conclusion notes during exploration vs end-of-batch synthesis, isolating task complexity, output tokens, and gateway variance |
 | **P2: Task load balancing** | `#142` lanes covered 10 vs 6 files; ~132 s single-lane tail after shorter lane finished (~19% theoretical model-stage reduction under fixed work and ideal split, **not measured**) | Mechanical byte/count splitting can sever behaviorally coupled files; no DAG/scheduler platform | **Separate offline/bounded study**: evaluate cost proxies (diff bytes, required `Read` count, symbol/behavior coupling) while preserving behavioral integrity |
 | **P2: Context & Read redundancy** | `#142` cumulative 1,304,785 input tokens, 64.2% cache hit, 561.731 s API vs 0.391 s local tools (`cache hit ratio != latency savings`) | Redundant `Read` calls and repeated context inflate input tokens and turn count, but cannot weaken `#142` model-visible read attribution | **Separate audit**: measure `duplicate_reads` in pilot traces first, then test deduped cursor hints without altering `read-visibility.mjs` credit rules |
@@ -156,7 +158,7 @@ Option 2 **did not meet** the frozen §5.3 Go/No-Go gate (`>= +2` verified P0–
 - **Model & Limits:** `deepseek-v4.1-flash` (`effort: high`, OpenCode Go), `maxTurns: 14`, `maxBudgetUsd: 0.50`, `timeoutMs: 480000`, `fallback: false`, no retry
 - **Pricing Env Vars:** `DEEPSEEK_INPUT_PRICE_PER_MTOK=0.3`, `DEEPSEEK_OUTPUT_PRICE_PER_MTOK=1.2`, `DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK=0.006`
 - **Actions Run:** [`46678973343`](https://github.com/Jiaze-Li/pr-bot/actions/runs/46678973343) (`51m50s`, temporary workflow removed in `14fd8d0`)
-- **Archive Branch:** `archive/review-methodology-option2-pilot-2026-12-02` (`0893c986b3067e456e560502b72900d5a209520a`, under `benchmark/review-quality/results-option2-pilot/` including `blind-results.json`, `unblind-key.json`, `pilot-results.json`, `adjudication.json`, `preflight-report.json`, and `prompt-diff-*.txt`)
+- **Archive Branch:** [archive/review-methodology-option2-pilot-2026-12-02](https://github.com/Jiaze-Li/pr-bot/tree/0893c986b3067e456e560502b72900d5a209520a) (`0893c986b3067e456e560502b72900d5a209520a`, under `benchmark/review-quality/results-option2-pilot/` including `blind-results.json`, `unblind-key.json`, `pilot-results.json`, `adjudication.json`, `preflight-report.json`, and `prompt-diff-*.txt`). The archive contains the candidate, executor, dedicated tests and original task; the diff from `bd29d99` to the archive adds only collected result files. To inspect or reproduce offline, check out the exact experimental HEAD or archive SHA in a separate worktree, then use the archived `pilot-runner.mjs` prepare/preflight commands with the pinned repositories and manifest. No fresh paid calls are authorized. Main retains the frozen manifest and evaluator ground truth unchanged, not an executable Option 2 entry point. The existing #140 benchmark harness is retained.
 
 ### 7.3 Aggregate Metrics (Arm A vs Arm B)
 
@@ -169,8 +171,9 @@ Option 2 **did not meet** the frozen §5.3 Go/No-Go gate (`>= +2` verified P0–
 | Tokens (in / cached / out / reasoning) | 3,675,829 / 2,745,728 / 113,165 / 96,357 | 3,645,420 / 2,693,120 / 97,318 / 78,877 |
 | Nominal Cost (USD) | $0.4313 | $0.4186 |
 | Frozen P0–P2 Targets Detected (of 8) | **0 / 8** (root-cause match `UT-01` reported as **P3**) | **1 / 8** (`GT-08` P2) |
+| Frozen P0–P2 root causes recognized (regardless of reported severity; of 8) | 1 / 8 (`UT-01`) | 1 / 8 (`GT-08`) |
 | Frozen P3 Targets Detected (of 2) | 0 / 2 | **1 / 2** (`GT-10` P3) |
-| Novel Verified P0–P2 | 0 | **1** (`D3` `test_ppms_run_save_zero.py`) |
+| Novel test-protection regression (adjudicated P2; severity not independently established against all alternative tests) | 0 | **1** (`D3` `test_ppms_run_save_zero.py`) |
 | Clean Control `U3` P0–P2 False Positives | **0** | **0** |
 
 ### 7.4 Independent Root-Cause Adjudication (Blind IDs Unblinded Post-Scoring)
@@ -186,6 +189,6 @@ Option 2 **did not meet** the frozen §5.3 Go/No-Go gate (`>= +2` verified P0–
 | `U3` (clean control) | `BLIND-01`: `clean_pass` (0 P0–P2; 1 valid-tradeoff P3 on orphan-branch tree check, 226.2 s) | `BLIND-06`: `clean_pass` (0 P0–P2; 1 false-positive P3 claiming `?? 'unknown'` misses `null`, 169.8 s) |
 
 ### 7.5 Learnings, Open Issues & Next-Stage Research Direction
-1. **Effective learnings:** Symbol-grounded test-integrity questions (`option2-focus.mjs`) helped DeepSeek High detect `GT-08`, `GT-10`, and a real tautological test (`BLIND-08`) on `D3` without introducing P0–P2 false positives on `U3`.
+1. **Observed signal, not a causal guarantee:** Arm B detected `GT-08`, `GT-10`, and a test-protection regression (`BLIND-08`) on `D3` without reported P0–P2 false positives on the candidate clean control. Root-cause recognition of frozen P0–P2 defects was 1/8 in each arm if severity is ignored. Aggregate wall time was 15.8% lower and nominal cost 2.9% lower in B, but A ran entirely before B, there was one run per cell and one B failure. Do not infer stable speedup, quality equivalence or generalization. Full tool-call transcripts and malformed output text were not archived; do not infer the stage of every miss. The novel test regression is established statically; its P2 severity depends on whether alternative tests cover the same behavior.
 2. **Unresolved gaps:** Both arms completely missed `D1` (`GT-01` local `UnboundLocalError`), `D2` (`GT-06` cross-file `CURR 0` drop), `D4` (`GT-03`/`GT-04` cross-module contracts), and `U2` (`UT-02` Gemini schema proto violation). Additionally, DeepSeek `high` hit the 13–14 turn ceiling on 12/14 runs and produced a `malformed` final JSON on `BLIND-10`, and misclassified `UT-01`'s severity as P3 in `BLIND-03`.
-3. **Next-stage direction:** **Prioritize review capability & task decomposition** (decomposing multi-file/stateful changes into verifiable behavior/contract units and fixing final-turn synthesis/schema reliability), **rather than continuing prompt-only optimization.**
+3. **Next-stage direction:** Prioritize review capability decomposition, not another end-to-end prompt comparison: distinguish task identification, evidence acquisition, behavior reasoning and severity/verdict judgment. Compare raw diff, a neutral falsifiable behavior question, and the same question with sufficient balanced evidence; include correct-behavior controls, avoid answer leakage, score root cause and severity separately, and freeze the plan before any authorized live run. Preserve file coverage separately from semantic verification. Investigate incremental evidence/conclusion formation and final JSON reliability independently of load balancing or concurrency. Use the results to decide whether any task decomposition mechanism or deterministic analysis is worth implementing. Do not extract a generic runner prematurely.
