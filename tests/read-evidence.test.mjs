@@ -72,7 +72,7 @@ test('delivered is not visible: an offloaded result is delivered by the Gateway 
   // the SDK replaced the result by a short preview and a path the model cannot open (invented wording: only the shape matters)
   sink.results[0].text = `[tool result too large (${sink.results[0].bytes} bytes); saved to /tmp/x]\n1: ${'+00001'}\n2: ${'+00002'}\n3: +00003`;
   const visible = visibleReadsFromTranscript(sink, { safeRoot: t.safe, contextRoot: t.ctx, cwd: t.root });
-  assert.deepEqual(visible.reads.get('ctx:pr.diff').spans, [[1, 2]], 'the last numbered line of an altered result may be cut and is dropped');
+  assert.equal(visible.reads.has('ctx:pr.diff'), false, 'a result that cannot be proven complete earns no credit, not even for the lines that survive');
   assert.equal(visible.anomalies.length, 1);
   const need = new Map([['x.py', { key: 'ctx:pr.diff', from: 1, to: 400 }]]);
   const coverage = { complete: true, reviewed: new Set(['x.py']), unreviewed: new Set() };

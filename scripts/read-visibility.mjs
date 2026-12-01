@@ -89,10 +89,9 @@ export function visibleReadsFromTranscript(sink, { safeRoot, contextRoot, cwd, b
         entry.anomaly = 'read result lacks the gateway footer (offloaded, truncated or rewritten)';
         anomalies.push({ tool_use_id: result.id, input: call.input, bytes: result.bytes });
       }
-      const numbers = result.is_error ? [] : result.text.split('\n').map((l) => NUMBERED.exec(l)?.[1]).filter(Boolean).map(Number);
-      // A result without the footer reached the model altered (offloaded preview, truncated). Numbered lines literally in
-      // it were seen, but its last line may have been cut, so that one is never counted.
-      if (!footer && !result.is_error) numbers.pop();
+      // A result without the footer reached the model altered (offloaded preview, truncated, rewritten): its completeness
+      // cannot be proven, so no line of it earns credit. No partial reconstruction.
+      const numbers = result.is_error || !footer ? [] : result.text.split('\n').map((l) => NUMBERED.exec(l)?.[1]).filter(Boolean).map(Number);
       const startColumn = Number.isInteger(call.input?.start_column) && call.input.start_column > 1 ? call.input.start_column : 1;
       const cutLine = footer?.[4] !== undefined ? Number(footer[4]) : null; // [more offset=N col=C]: line N was cut inside the line
       const first = numbers[0];

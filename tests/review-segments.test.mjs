@@ -168,3 +168,56 @@ test('constants: the Claude Read cap and the planner agree, and the assumption i
   assert.equal(segmentReadCalls(10), 5);
   assert.equal(segmentReadCalls(1), 1);
 });
+
+test('the prompt of a segment says that complete means THIS segment, a whole-file prompt does not', async () => {
+  const seg = scriptedProvider(readsAssigned);
+  await review({ gh: fakeGithub(), provider: seg, ctx: ctxFor(fileDiff(FILE, 212_958)) });
+  assert.match(seg.calls[0].prompt, /ONE SEGMENT[^]*coverage\.complete and reviewedPaths refer to THIS SEGMENT ONLY/);
+  const whole = scriptedProvider(readsAssigned);
+  await review({ gh: fakeGithub(), provider: whole, ctx: ctxFor(fileDiff(FILE, 90_000)) });
+  assert.doesNotMatch(whole.calls[0].prompt, /ONE SEGMENT/);
+});
+
+test('a single line larger than the whole segment budget cannot be credited by guessing: it shrinks, then parks, never READY', async () => {
+  const head = `diff --git a/${FILE} b/${FILE}\nindex 1111111..2222222 100644\n--- a/${FILE}\n+++ b/${FILE}\n@@ -1 +1,3 @@\n`;
+  const diff = `${head}+small\n+${'z'.repeat(400_000)}\n+small\n`;
+  const gh = fakeGithub();
+  const provider = scriptedProvider(noCredit);
+  const r = await review({ gh, provider, ctx: ctxFor(diff) });
+  assert.notEqual(r.status, 'READY');
+  assert.ok(provider.calls.length <= UNIT_LIMIT, 'bounded attempts');
+  assert.equal(stateOf(gh).completed_rounds, 0);
+});
+
+// Real historical case, offline: the frozen Transport-all diff of #140 rebuilt from its pinned commits (the diff itself is
+// never committed). Enabled by REAL_PANEL_WORK=<dir prepared by benchmark/review-quality/run-benchmark.mjs prepare>.
+const REAL_WORK = process.env.REAL_PANEL_WORK;
+test('real frozen panel diff (212,958 B): planned segments fit their Read budget through the real Gateway and the review completes', { skip: !REAL_WORK && 'set REAL_PANEL_WORK to a prepared benchmark work dir' }, async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { ReadOnlyToolGateway } = await import('../scripts/tool-gateway.mjs');
+  const full = fs.readFileSync(path.join(REAL_WORK, '.review-context', 'pr.diff'), 'utf8');
+  const block = splitDiffByFile(full).find((b) => b.path === 'transport/ppms/ui/panel.py');
+  assert.equal(block.bytes, 212_958, 'the frozen case is the one #140 observed');
+  const diff = full.slice(full.indexOf(`diff --git a/${block.path}`)).split(/\ndiff --git /)[0] + '\n';
+  const tmp = fs.mkdtempSync(path.join(fs.realpathSync(process.env.TMPDIR || '/tmp'), 'panel-'));
+  fs.mkdirSync(path.join(tmp, 'ctx')); fs.mkdirSync(path.join(tmp, 'safe'));
+  fs.writeFileSync(path.join(tmp, 'ctx', 'pr.diff'), diff);
+  const gw = new ReadOnlyToolGateway({ safeRoot: path.join(tmp, 'safe'), contextRoot: path.join(tmp, 'ctx'), cwd: tmp, ignorePatterns: [], maxCalls: 1000,
+    allowedContextFiles: ['pr.diff'], maxCallReadBytes: MODEL_READ_BYTES });
+  const provider = scriptedProvider(readsAssigned);
+  const r = await review({ gh: fakeGithub(), provider, ctx: ctxFor(diff) });
+  assert.equal(r.status, 'READY');
+  for (const c of provider.calls) {
+    const s = segmentOf(c.prompt);
+    let offset = s.from; let column = 1; let reads = 0;
+    for (;;) {
+      const res = await gw.executeRead({ file_path: path.join(tmp, 'ctx', 'pr.diff'), offset, limit: 2000, ...(column > 1 ? { start_column: column } : {}) });
+      assert.equal(res.ok, true, res.error);
+      reads += 1;
+      if (res.nextOffset === null || res.nextOffset > s.to) break;
+      offset = res.nextOffset; column = res.nextColumn ?? 1;
+    }
+    assert.ok(reads <= segmentReadCalls(TURN_READS), `segment ${s.from}-${s.to} took ${reads} Reads`);
+  }
+});

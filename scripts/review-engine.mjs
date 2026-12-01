@@ -214,19 +214,50 @@ function chunkLines(chunk) {
   return lines.map((line, i) => Buffer.byteLength(`${chunk.startLine + i}: ${line}\n`, 'utf8'));
 }
 
-export function planFileSegments(chunk, maxSegmentBytes) {
+// Reads a sequence of lines really takes through the Gateway: a Read holds whole lines up to readChunkBytes, a line that does
+// not fit starts the next Read (wasted room), and a line larger than one Read is continued by column over several. Greedy,
+// like the Gateway; the total byte count alone underestimates this (7 lines of 20 KB need 7 Reads, not 5).
+export class ReadPacker {
+  constructor(cap = BATCH_LIMITS.readChunkBytes) { this.cap = cap; this.reads = 0; this.used = 0; }
+  // Reads needed if `size` more bytes (one line) were appended, without changing state.
+  with(size) { const p = new ReadPacker(this.cap); p.reads = this.reads; p.used = this.used; p.add(size); return p.reads; }
+  add(size) {
+    if (this.reads === 0) this.reads = 1;
+    if (size <= this.cap) {
+      if (this.used + size > this.cap) { this.reads += 1; this.used = size; } else this.used += size;
+    } else {
+      if (this.used > 0) this.reads += 1;
+      const extra = Math.ceil(size / this.cap) - 1;
+      this.reads += extra;
+      this.used = size - extra * this.cap;
+    }
+  }
+}
+
+// Reads a whole diff block takes, measured line by line. Falls back to the byte estimate when the block has no text.
+export function readCallsForChunk(chunk) {
+  if (typeof chunk?.text !== 'string') return readCallsFor(deliveryBytes(chunk));
+  const packer = new ReadPacker();
+  for (const size of chunkLines(chunk)) packer.add(size);
+  return Math.max(packer.reads, readCallsFor(deliveryBytes(chunk)));
+}
+
+export function planFileSegments(chunk, maxSegmentBytes, maxReads = Infinity) {
   const sizes = chunkLines(chunk);
+  let packer = new ReadPacker();
   const segments = [];
   let segStart = chunk.startLine;
   let segBytes = 0;
   for (let i = 0; i < sizes.length; i += 1) {
     const lineNo = chunk.startLine + i;
-    if (segBytes > 0 && segBytes + sizes[i] > maxSegmentBytes) {
+    if (segBytes > 0 && (segBytes + sizes[i] > maxSegmentBytes || packer.with(sizes[i]) > maxReads)) {
       segments.push({ from: segStart, to: lineNo - 1, bytes: segBytes });
       segStart = lineNo;
       segBytes = 0;
+      packer = new ReadPacker();
     }
     segBytes += sizes[i];
+    packer.add(sizes[i]);
   }
   if (segBytes > 0 || segments.length === 0) segments.push({ from: segStart, to: chunk.endLine, bytes: segBytes });
   return segments;
@@ -235,7 +266,7 @@ export function planFileSegments(chunk, maxSegmentBytes) {
 // The next segment starts at the first line not yet credited and extends up to maxSegmentBytes, never into a span that is
 // already credited. Boundaries are derived from the saved spans, not from a fixed grid, so state written with a different
 // (older, larger or smaller) segment size still resumes without losing or repeating credited lines.
-export function nextUncoveredSegment(chunk, coveredSpans, maxSegmentBytes) {
+export function nextUncoveredSegment(chunk, coveredSpans, maxSegmentBytes, maxReads = Infinity) {
   const covered = mergeSpans(coveredSpans ?? []);
   const sizes = chunkLines(chunk);
   let from = null;
@@ -246,10 +277,12 @@ export function nextUncoveredSegment(chunk, coveredSpans, maxSegmentBytes) {
   const stop = covered.find(([a]) => a > from)?.[0] ?? chunk.endLine + 1;
   let to = from;
   let bytes = 0;
+  const packer = new ReadPacker();
   for (let line = from; line < stop; line += 1) {
     const size = sizes[line - chunk.startLine] ?? 0;
-    if (bytes > 0 && bytes + size > maxSegmentBytes) break;
+    if (bytes > 0 && (bytes + size > maxSegmentBytes || packer.with(size) > maxReads)) break;
     bytes += size;
+    packer.add(size);
     to = line;
   }
   return { from, to, bytes };
