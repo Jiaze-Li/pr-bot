@@ -54,22 +54,12 @@ jobs:
           package-manager-cache: false
       - run: npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund --omit=dev
 
-      - name: Create read-only token for the historical case repository
-        id: app-token
-        uses: actions/create-github-app-token@v3
-        with:
-          app-id: ${{ vars.APP_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-          owner: nbb2026
-          repositories: Transport-all
-          permission-contents: read
-
       - name: Checkout the historical case (full history for the pinned base and head)
         uses: actions/checkout@v6
         with:
-          repository: nbb2026/Transport-all
+          # Public fork holding the identical pinned commits (same SHAs as nbb2026/Transport-all); no credential needed.
+          repository: Jiaze-Li/Transport-all
           ref: 702e2426a4400489de7b51ae0807b328e42c5bb6
-          token: ${{ steps.app-token.outputs.token }}
           fetch-depth: 0
           path: target
           persist-credentials: false
