@@ -667,6 +667,7 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
       revision_batch: Boolean(batch.revision), revision_delta_files: batch.revision?.deltaPaths?.length ?? 0,
       final_effort: meta.final_effort ?? null, finish_reason: meta.finish_reason ?? null,
       format_repair: meta.format_repair ?? null, truncation_recovery: meta.truncation_recovery ?? null,
+      timing: meta.timing ?? null, // per-API-turn wall times (numbers/enums only); null when the provider cannot report them
     };
 
     // A result for a HEAD that is no longer current is never credited, whatever it says.

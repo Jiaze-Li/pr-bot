@@ -7,7 +7,7 @@
 // One reserved turn can recover an incomplete final output or repair overlong descriptive fields.
 import { randomUUID } from 'node:crypto';
 import {
-  baseMeta, checkBudgetCap, estimateCostUsd, explorationTurnLimit, failure, finishReviewText, normalizeBaseUrl, num, priceFromEnv, readToolDeclarations, reviewLengthInstruction, statusClass,
+  baseMeta, checkBudgetCap, createTurnTrace, estimateCostUsd, explorationTurnLimit, failure, finishReviewText, normalizeBaseUrl, num, priceFromEnv, readToolDeclarations, reviewLengthInstruction, statusClass,
 } from './provider-common.mjs';
 
 export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
@@ -78,6 +78,7 @@ export async function runDeepSeek({
   const inputPrice = priceFromEnv(env, 'DEEPSEEK_INPUT_PRICE_PER_MTOK');
   const outputPrice = priceFromEnv(env, 'DEEPSEEK_OUTPUT_PRICE_PER_MTOK');
   const cachedPrice = priceFromEnv(env, 'DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK');
+  const trace = createTurnTrace();
   const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, thoughts_tokens: 0, total_tokens: 0 };
   let sawUsage = false;
   const addUsage = (raw) => {
@@ -96,6 +97,7 @@ export async function runDeepSeek({
   };
   const finalizeMeta = (extra = {}) => {
     Object.assign(meta, extra, {
+      timing: trace.summary(),
       resolved_model: extra.resolved_model ?? meta.resolved_model,
       duration_ms: Date.now() - startedAt,
       input_tokens: sawUsage ? usage.input_tokens : null,
@@ -116,10 +118,12 @@ export async function runDeepSeek({
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1000, timeoutMs));
 
-  const call = async (body) => {
+  const call = async (body, phase) => {
     const remaining = deadline - Date.now();
     if (remaining <= 0) throw Object.assign(new Error(`DeepSeek timed out after ${timeoutMs}ms`), { kind: 'timeout' });
     let response;
+    const bodyText = JSON.stringify(body);
+    trace.begin(phase, Buffer.byteLength(bodyText, 'utf8'), remaining);
     try {
       response = await fetchImpl(`${baseUrl}/chat/completions`, {
         method: 'POST',
@@ -129,22 +133,30 @@ export async function runDeepSeek({
           ...(go ? { 'User-Agent': 'pr-bot/1.0', 'x-opencode-session': sessionId } : {}),
         },
         ...(go ? { redirect: 'error' } : {}),
-        body: JSON.stringify(body),
+        body: bodyText,
         signal: AbortSignal.timeout(remaining),
       });
     } catch (error) {
       const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError' || controller.signal.aborted;
+      trace.end(timedOut ? 'timeout_before_headers' : 'network_error');
       throw Object.assign(new Error(timedOut ? `DeepSeek timed out after ${timeoutMs}ms` : `DeepSeek request failed: ${error?.message ?? error}`),
         { kind: timedOut ? 'timeout' : 'execution' });
     }
+    trace.headers(response.status);
     if (!response.ok) {
       let detail = '';
       try { detail = (await response.text()).slice(0, 300); } catch { /* body optional */ }
+      trace.end(`http_${response.status}`);
       throw Object.assign(new Error(`DeepSeek HTTP ${response.status}: ${detail}`), { kind: statusClass(response.status), status: response.status });
     }
     try {
-      return await response.json();
+      const payload = await response.json();
+      trace.end('ok');
+      return payload;
     } catch (error) {
+      const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError' || controller.signal.aborted;
+      trace.end(timedOut ? 'timeout_reading_body' : 'unreadable_body');
+      if (timedOut) throw Object.assign(new Error(`DeepSeek timed out after ${timeoutMs}ms`), { kind: 'timeout' });
       throw Object.assign(new Error(`DeepSeek returned an unreadable response: ${error?.message ?? error}`), { kind: 'execution' });
     }
   };
@@ -163,6 +175,10 @@ export async function runDeepSeek({
   let explorationTruncated = false;
   const recoveryInstruction = 'The previous final JSON response was truncated and not accepted. Complete the same review now as one concise valid JSON object. Preserve supported findings, prior verdicts and honest coverage from the existing analysis; do not start a new review or use tools. Use only schema fields. JSON only.';
   const finalEffort = effort === 'none' ? undefined : 'low';
+  const noteTurn = (payload) => trace.note({
+    finishReason: payload?.choices?.[0]?.finish_reason, inputTokens: payload?.usage?.prompt_tokens,
+    outputTokens: payload?.usage?.completion_tokens, reasoningTokens: payload?.usage?.completion_tokens_details?.reasoning_tokens,
+  });
   const rememberFinish = (choice) => { meta.finish_reason = typeof choice?.finish_reason === 'string' ? choice.finish_reason.slice(0, 40) : null; };
   meta.format_repair = false;
   meta.truncation_recovery = false;
@@ -176,9 +192,10 @@ export async function runDeepSeek({
       const payload = await call({
         model, messages, tools, thinking, reasoning_effort: effort === 'none' ? undefined : effort,
         max_tokens: maxOutputTokens,
-      });
+      }, 'explore');
       if (typeof payload?.model === 'string' && payload.model) resolvedModel = payload.model;
       addUsage(payload?.usage);
+      noteTurn(payload);
       const budgetError = checkBudgetCap({ meta, usage, inputPrice, outputPrice, cachedInputPrice: cachedPrice, outputIncludesThoughts: true });
       if (budgetError) {
         return failure('budget', budgetError, finalizeMeta({ num_turns: turns, tool_calls: toolCalls, resolved_model: resolvedModel }));
@@ -225,7 +242,7 @@ export async function runDeepSeek({
           } catch (error) {
             result = { ok: false, error: `Tool arguments were not valid JSON: ${error.message}` };
           }
-          if (!result) result = await toolGateway.runExclusive(() => toolGateway.executeTool(name, args ?? {}));
+          if (!result) result = await trace.tool(() => toolGateway.runExclusive(() => toolGateway.executeTool(name, args ?? {})));
         }
         messages.push({
           role: 'tool',
@@ -254,9 +271,10 @@ export async function runDeepSeek({
           ...(tools.length ? { tools, tool_choice: 'none' } : {}),
           thinking, reasoning_effort: finalEffort,
           response_format: { type: 'json_object' }, max_tokens: maxOutputTokens,
-        });
+        }, repairing ? 'repair' : (explorationTruncated || meta.truncation_recovery ? 'recovery' : 'final'));
         if (typeof payload?.model === 'string' && payload.model) resolvedModel = payload.model;
         addUsage(payload?.usage);
+        noteTurn(payload);
         const budgetError = checkBudgetCap({ meta, usage, inputPrice, outputPrice, cachedInputPrice: cachedPrice, outputIncludesThoughts: true });
         if (budgetError) throw Object.assign(new Error(budgetError), { kind: 'budget' });
         const choice = payload?.choices?.[0];

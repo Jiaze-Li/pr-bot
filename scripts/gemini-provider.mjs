@@ -4,7 +4,7 @@
 // Used only when the primary provider fails to execute. Nothing here decides whether a review is good enough; that
 // is the executor's job. One call here is one attempt in the PR's budget, charged by the caller.
 import {
-  baseMeta, checkBudgetCap, estimateCostUsd, explorationTurnLimit, failure, finishReviewText, normalizeBaseUrl, num, priceFromEnv, readToolDeclarations, reviewLengthInstruction, statusClass,
+  baseMeta, checkBudgetCap, createTurnTrace, estimateCostUsd, explorationTurnLimit, failure, finishReviewText, normalizeBaseUrl, num, priceFromEnv, readToolDeclarations, reviewLengthInstruction, statusClass,
 } from './provider-common.mjs';
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-flash-latest';
@@ -64,6 +64,7 @@ export async function runGemini({
   const inputPrice = priceFromEnv(env, 'GEMINI_INPUT_PRICE_PER_MTOK');
   const outputPrice = priceFromEnv(env, 'GEMINI_OUTPUT_PRICE_PER_MTOK');
   const cachedPrice = priceFromEnv(env, 'GEMINI_CACHED_INPUT_PRICE_PER_MTOK');
+  const trace = createTurnTrace();
   const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, thoughts_tokens: 0, total_tokens: 0 };
   let sawUsage = false;
   const addUsage = (raw) => {
@@ -82,6 +83,7 @@ export async function runGemini({
   };
   const finalizeMeta = (extra = {}) => {
     Object.assign(meta, extra, {
+      timing: trace.summary(),
       duration_ms: Date.now() - startedAt,
       input_tokens: sawUsage ? usage.input_tokens : null,
       output_tokens: sawUsage ? usage.output_tokens : null,
@@ -99,7 +101,7 @@ export async function runGemini({
 
   const deadline = startedAt + Math.max(1000, timeoutMs);
   const url = `${baseUrl}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-  const send = async (body) => {
+  const send = async (body, phase) => {
     const bodyText = JSON.stringify(body);
     if (Buffer.byteLength(bodyText, 'utf8') > MAX_CONTEXT_BYTES) {
       throw Object.assign(new Error(`Gemini request exceeds ${MAX_CONTEXT_BYTES} bytes`), { kind: 'execution' });
@@ -107,6 +109,7 @@ export async function runGemini({
     const remaining = deadline - Date.now();
     if (remaining <= 0) throw Object.assign(new Error(`Gemini timed out after ${timeoutMs}ms`), { kind: 'timeout' });
     let response;
+    trace.begin(phase, Buffer.byteLength(bodyText, 'utf8'), remaining);
     try {
       response = await fetchImpl(url, {
         method: 'POST',
@@ -116,21 +119,33 @@ export async function runGemini({
       });
     } catch (error) {
       const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+      trace.end(timedOut ? 'timeout_before_headers' : 'network_error');
       throw Object.assign(new Error(timedOut ? `Gemini timed out after ${timeoutMs}ms` : `Gemini request failed: ${error?.message ?? error}`),
         { kind: timedOut ? 'timeout' : 'execution' });
     }
+    trace.headers(response.status);
     if (!response.ok) {
       let detail = '';
       try { detail = (await response.text()).slice(0, 300); } catch { /* body optional */ }
+      trace.end(`http_${response.status}`);
       throw Object.assign(new Error(`Gemini HTTP ${response.status}: ${detail}`), { kind: statusClass(response.status), status: response.status });
     }
     try {
-      return await response.json();
+      const payload = await response.json();
+      trace.end('ok');
+      return payload;
     } catch (error) {
+      const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+      trace.end(timedOut ? 'timeout_reading_body' : 'unreadable_body');
+      if (timedOut) throw Object.assign(new Error(`Gemini timed out after ${timeoutMs}ms`), { kind: 'timeout' });
       throw Object.assign(new Error(`Gemini returned an unreadable response: ${error?.message ?? error}`), { kind: 'execution' });
     }
   };
 
+  const noteTurn = (payload) => trace.note({
+    finishReason: payload?.candidates?.[0]?.finishReason, inputTokens: payload?.usageMetadata?.promptTokenCount,
+    outputTokens: payload?.usageMetadata?.candidatesTokenCount, reasoningTokens: payload?.usageMetadata?.thoughtsTokenCount,
+  });
   const declarations = readToolDeclarations(toolGateway).map((decl) => ({
     name: decl.name, description: decl.description, parametersJsonSchema: toGeminiJsonSchema(decl.parameters),
   }));
@@ -147,9 +162,10 @@ export async function runGemini({
     // Reserve a final answer and (when the turn budget permits) one length-only format repair.
     while (turns < explorationTurnLimit(maxTurns)) {
       turns += 1;
-      const payload = await send({ contents, tools, generationConfig: { thinkingConfig, maxOutputTokens } });
+      const payload = await send({ contents, tools, generationConfig: { thinkingConfig, maxOutputTokens } }, 'explore');
       if (typeof payload?.modelVersion === 'string' && payload.modelVersion) resolvedModel = payload.modelVersion;
       addUsage(payload?.usageMetadata);
+      noteTurn(payload);
       const budgetError = checkBudgetCap({ meta, usage, inputPrice, outputPrice, cachedInputPrice: cachedPrice });
       if (budgetError) {
         return failure('budget', budgetError, finalizeMeta({ num_turns: turns, tool_calls: toolCalls, resolved_model: resolvedModel }));
@@ -177,7 +193,7 @@ export async function runGemini({
         if (!allowed.has(name)) {
           result = { ok: false, error: `Tool ${name} is not available. Only ${[...allowed].join(', ')} are supported.` };
         } else {
-          result = await toolGateway.runExclusive(() => toolGateway.executeTool(name, args ?? {}));
+          result = await trace.tool(() => toolGateway.runExclusive(() => toolGateway.executeTool(name, args ?? {})));
         }
         let output = result?.ok ? String(result.content ?? '') : String(result?.error ?? 'Tool execution failed');
         const historyBytes = Buffer.byteLength(JSON.stringify(contents), 'utf8');
@@ -201,10 +217,11 @@ export async function runGemini({
       const payload = await send({
         contents,
         generationConfig: { thinkingConfig, maxOutputTokens, responseMimeType: 'application/json', responseJsonSchema: toGeminiJsonSchema(schema) },
-      });
+      }, instruction.startsWith('FORMAT REPAIR ONLY.') ? 'repair' : 'final');
       usedResponseJsonSchema = true;
       if (typeof payload?.modelVersion === 'string' && payload.modelVersion) resolvedModel = payload.modelVersion;
       addUsage(payload?.usageMetadata);
+      noteTurn(payload);
       const budgetError = checkBudgetCap({ meta, usage, inputPrice, outputPrice, cachedInputPrice: cachedPrice });
       if (budgetError) throw Object.assign(new Error(budgetError), { kind: 'budget' });
       const candidate = payload?.candidates?.[0];
