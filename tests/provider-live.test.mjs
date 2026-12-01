@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { RESULT_SCHEMA, buildPrompt } from '../scripts/review.mjs';
 import { ReadOnlyToolGateway } from '../scripts/tool-gateway.mjs';
-import { runDeepSeek } from '../scripts/deepseek-provider.mjs';
+import { runDeepSeek, OPENCODE_GO_BASE_URL, DEFAULT_OPENCODE_GO_MODEL } from '../scripts/deepseek-provider.mjs';
 import { runGemini } from '../scripts/gemini-provider.mjs';
 import { validateResult } from '../scripts/provider-common.mjs';
 
@@ -56,6 +56,35 @@ test('live DeepSeek: tool calling + thinking + structured output against the rea
   assert.ok(gw.history.some((entry) => entry.toolName === 'Read' && entry.status === 'success'),
     `the model must have used the Read tool; summary was ${JSON.stringify(outcome.structured.summary).slice(0, 120)}`);
   assert.match(outcome.structured.summary, new RegExp(NONCE), 'the summary proves the file content was really read');
+});
+
+// A deliberately separate opt-in: never consume Go quota on ordinary CI runs.
+test('live OpenCode Go: entitlement, multi-turn tool calling, thinking and JSON output', async (t) => {
+  if (!enabled || process.env.RUN_LIVE_OPENCODE_GO_TEST !== '1') return t.skip('explicit Go live verification not requested');
+  const key = process.env.OPENCODE_GO_API_KEY;
+  assert.ok(key, 'OPENCODE_GO_API_KEY must be configured for an explicitly requested smoke test');
+  const usageResponse = await fetch('https://opencode.ai/inference/go/v1/usage', {
+    headers: { Authorization: `Bearer ${key}`, 'User-Agent': 'pr-bot/1.0' },
+    redirect: 'error',
+    signal: AbortSignal.timeout(30_000),
+  });
+  assert.equal(usageResponse.status, 200, 'key must have active Go entitlement');
+  const { usage } = await usageResponse.json();
+  for (const window of ['rolling', 'weekly', 'monthly']) {
+    assert.equal(usage?.[window]?.status, 'ok', `Go ${window} allowance must be available`);
+    assert.ok(Number.isFinite(usage[window].percent));
+  }
+  console.log('Go allowance before smoke: ' + JSON.stringify(usage));
+  const { gw, prompt } = sandbox();
+  const outcome = await runDeepSeek({ prompt, schema: RESULT_SCHEMA, toolGateway: gw,
+    env: { OPENCODE_GO_API_KEY: key, DEEPSEEK_BASE_URL: OPENCODE_GO_BASE_URL, DEEPSEEK_MODEL: DEFAULT_OPENCODE_GO_MODEL },
+    maxTurns: 2, timeoutMs: 120_000 });
+  assert.equal(outcome.ok, true, outcome.error);
+  assert.equal(outcome.meta.num_turns, 2, 'one tool turn and a reserved JSON final turn');
+  assert.ok(outcome.meta.input_tokens > 0 && outcome.meta.output_tokens > 0, 'token usage must be reported');
+  assert.equal(validateResult(outcome.structured, RESULT_SCHEMA).ok, true);
+  assert.ok(gw.history.some((entry) => entry.toolName === 'Read' && entry.status === 'success'));
+  assert.match(outcome.structured.summary, new RegExp(NONCE));
 });
 
 test('live Gemini: tool calling + structured output against the real API', async (t) => {
