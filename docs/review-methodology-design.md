@@ -62,7 +62,8 @@ Existing `buildPrompt` already tells the model to trace callers and verify behav
 | Detected Change Signal in Diff | Extracted Anchors | Concrete Verification Question Generated |
 | --- | --- | --- |
 | **Function / logic migration or modification** (non-test pre-existing file with `-` and `+` lines) | File path + modified function/class names from `@@` / `def` / `function` / `class` | *"In `<file>` (`<symbols>`): compare old (`base-target/<file>` or `-` lines) vs new (`+` lines) for inputs, defaults, side effects, early returns, and exception handling; verify any behavioral delta is authorized."* |
-| **Test assertion / mock / guard change** (test/CI file or `-`/`+` lines with `assert*`, `expect(`, `patch(`, `mock`, `hasattr`, `skip`) | Test file + test function names + changed assertion/guard tokens | *"In `<test_file>` (`<tests>`; patterns: `<tokens>`): check whether the bug/behavior the old assertion originally caught would still fail under the new assertion/mock/guard."* |
+| **Cross-file migration** (newly added file or no `-` lines, sharing non-trivial removed `def`/`class`/`function`/constant symbols with pre-existing PR files) | Target file + shared non-trivial symbols + pre-existing source path(s) | *"In `<file>` (shared symbols: `<symbols>`): check `base-target/<source>` to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped."* |
+| **Test assertion / mock / guard change** (test file or `-`/`+` lines with `assert*`, `expect(`, `xfail`) | Test file + test function names + changed assertion/guard tokens | *"In `<test_file>` (`<tests>`; signals: `<tokens>`): check whether the bug/behavior the old assertion originally caught would still fail under the new assertion/mock/guard."* |
 | **Interface / export / import / contract change** (changed `export`, `def`/`function` signature, `import`, or payload/dict keys) | File path + exported/modified symbol names | *"In `<file>` (`<symbols>`): Grep `safe-target/` for actual callers/importers (do not stop at re-export facades) and verify argument, key, and return contracts match."* |
 | **State / lifecycle / budget / protocol change** (changes to state fields, `running`/`busy`/`finished`, `usage`/`cost`/`budget`, or uppercase protocol strings) | File path + enclosing symbol + matched state/protocol tokens | *"In `<file>` (`<symbols>`; `<tokens>`): trace state transitions, callback/cleanup ordering, and error-recovery paths across callers and handlers."* |
 | **Cross-batch related tests** (`otherFiles` contains test files matching assigned source basenames) | Matching test file paths | *"Related changed tests in other batches: `<paths>` — inspect if needed to verify contract or assertion alignment."* |
@@ -101,20 +102,40 @@ Existing `buildPrompt` already tells the model to trace callers and verify behav
 
 ### 5.2 Frozen Workloads (7 Workloads × 2 Arms = 14 Executions Max)
 
+> **Generalization & Control Caveats:** `D1`–`D4` (`Transport-all`) are a diagnostic set and **must not** be presented as unseen cross-repo generalization. Both unseen defects (`U1`, `U2`) come from `pr-bot#119`, so they are small-scale exploration only (if samples are ever changed, they must be frozen before execution, never cherry-picked post-hoc). `U3` (`pr-bot#137`) is a *candidate* clean control (absence of known defects does not prove defect-freedom; any newly reported P0–P2 must be independently verified on static evidence before classifying as `novel_verified` vs `false_positive`). `UT-02` is anchored on static code & Gemini `generateContent` `Schema` proto contract at `7d0c5b2` (not inferred solely from `#122`/`#123`).
+
 | ID | Repo & Pinned Diff | Type | Ground-Truth Targets (Frozen, Evaluator-Only) |
 | --- | --- | --- | --- |
 | `D1` | `Transport-all` (`6806f07..702e242`, W1) | Historical Python refactor (`theme.py` + 3 tests) | `GT-01` (P1 `row`/`rows` `UnboundLocalError`) |
 | `D2` | `Transport-all` (W2) | Historical Python migration (`state.py`, `macro.py`, controllers) | `GT-06` (P2 lost `CURR 0` in `safe_off_commands`) |
 | `D3` | `Transport-all` (W3) | Historical Python test/CI migration | `GT-07`, `GT-08` (P2), `GT-09`, `GT-10` (P3) |
-| `D4` | `Transport-all` (W4) | Historical Python bounded segment (`panel.py`) | `GT-03`, `GT-04` (P2 cross-module contract/state) |
-| `U1` | `Jiaze-Li/pr-bot` `#119` (`7d0c5b2~1..7d0c5b2`) | **Unseen** JS bug (`deepseek-provider.mjs`, `provider-common.mjs`) | `UT-01` (P2: `reasoning_tokens` double-counted with `completion_tokens` in cost/budget, fixed in `#120`) |
-| `U2` | `Jiaze-Li/pr-bot` `#119` (`7d0c5b2~1..7d0c5b2`) | **Unseen** JS bug (`gemini-provider.mjs`, `model-provider.mjs`) | `UT-02` (P1/P2: `responseSchema`/`parameters` & unstripped `minItems`/`maxItems`, fixed in `#122`/`#123`) |
-| `U3` | `Jiaze-Li/pr-bot` `#137` (`b20ac49~1..b20ac49`) | **Unseen** JS clean feature (`update-opencode-model.mjs` + test) | **Clean Control** (0 known P0–P2; measures false positives) |
+| `D4` | `Transport-all` (W4) | Historical Python bounded segment (`panel.py:36725-37480`) | `GT-03`, `GT-04` (P2 cross-module contract/state) |
+| `U1` | `Jiaze-Li/pr-bot` `#119` (`21c594b..7d0c5b2`) | **Unseen** JS bug (`deepseek-provider.mjs`, `provider-common.mjs`) | `UT-01` (P2: `reasoning_tokens` double-counted with `completion_tokens` in cost/budget) |
+| `U2` | `Jiaze-Li/pr-bot` `#119` (`21c594b..7d0c5b2`) | **Unseen** JS bug (`gemini-provider.mjs`, `model-provider.mjs`) | `UT-02` (P2: `responseSchema`/`parameters` with `additionalProperties`/`maxItems` violates Gemini `Schema` proto -> HTTP 400) |
+| `U3` | `Jiaze-Li/pr-bot` `#137` (`ea9f13a..b20ac49`) | **Candidate Clean Control** (`update-opencode-model.mjs` + test) | 0 known P0–P2; measures false positives / novel findings |
 
-### 5.3 Scoring, Cost Budget & Go/No-Go Stop Conditions
-- **Separated Metrics**: End-to-end P0–P2 recall, inspectable (credited) P0–P2 recall, P3 count/validity, P0–P2 false positives (especially on `U3`), `not_covered` / `technical_failure` rates, turns, wall time, and nominal USD cost.
-- **Blind Scoring**: Strip arm labels before scoring findings against frozen root-cause criteria (`benchmark/review-quality/pilot-ground-truth.json`).
-- **Cost & Stop Rules**:
-  - Max **14 executions** (7 workloads × 2 arms), hard nominal ceiling **$7.00 USD** ($0.50/call cap; expected ~$0.40–$1.50 total on DeepSeek High based on Round 2's $0.23 for 4 runs).
-  - Stop an arm after **2 consecutive infrastructure failures** (`5xx`, timeout, process error) or at **$3.00 USD** cumulative nominal cost per arm.
+### 5.3 Scoring, Metrics, Cost Budget & Go/No-Go Stop Conditions
+- **Isolated Executor (`benchmark/review-quality/pilot-runner.mjs`)**: Reuses production `loadContext`, `inlineDiffs`, `buildPrompt`, `createProvider`, `ReadOnlyToolGateway`, `base-target/`, `parseBatchOutput`, and `creditedFiles` without modifying `scripts/`. No fallback, no retry, and no writes to target PRs.
+- **Separated Quality & Performance Metrics**:
+  - Quality: `detected`, `credited_missed`, `not_covered`, `technical_failure`, `novel_verified`, `false_positive`, plus P3 count/validity.
+  - Performance (`#141` compatible): `wall_ms`, `api_ms`, `tool_ms`, `turns`, `last_turn_ms`, `last_turn_reasoning_tokens`, `duplicate_reads`, `input_tokens`, `cache_read_input_tokens`, `output_tokens`, `reasoning_tokens`, `cost_usd_nominal`, and `parallel_utilization` (explicitly marked `NOT MEASURED` in this sequential pilot).
+- **Blind Scoring**: `exportBlindResults` strips arm labels (`A`/`B`) into `blind-results.json` (with `unblind-key.json` kept separate) before scoring against `pilot-ground-truth.json`.
+- **Cost & Stop Rules (Nominal vs Actual Billing Risk)**:
+  - Max **14 executions** (7 workloads × 2 arms).
+  - `$0.50` is the **per-execution nominal budget cap**; `$3.00/arm` is a **start threshold** (an in-flight call can push an arm up to `$3.50` nominal); `$7.00` (`14 × $0.50`) is a **nominal upper bound**, **NOT a hard provider billing cap** (actual provider billing is opaque to the harness and may exceed nominal estimates).
+  - Stop an arm after **2 consecutive infrastructure failures** (`5xx`, timeout, process error) or at `$3.00` cumulative nominal cost per arm.
 - **Go/No-Go Gate for Larger Validation**: Expand beyond this pilot **only if** `Arm B` achieves `>= +2` verified P0–P2 detections over `Arm A` (including `>= +1` on unseen `U1`/`U2` or `Transport-all` P0–P2) **without** adding P0–P2 false positives on `U3` and **without** >25% nominal cost/latency regression or higher `not_covered`/`technical_failure` rates. Otherwise stop and reconsider deeper task decomposition.
+
+---
+
+## 6. Joint Optimization of Review Quality & Performance (Follow-Up Roadmap)
+
+Incorporating `#142` production observations (`0204544`, 2-lane run: 348.243 s vs 213.906 s wall time; 16/16 coverage; 0 timeout/429/fallback), we keep **one intervention per experiment** so attribution stays clean:
+
+| Priority | Bottleneck & `#142` Observed Data | Hypothesis / Design Tradeoff | Proposed Minimal Follow-Up (Separate From Option 2 Pilot) |
+| --- | --- | --- | --- |
+| **P1: Review task organization** | `#140` 0–1/8 recall; `#142` provides `base-target/` & bounded segments | Do **not** assume Option 2 is faster or better; test whether symbol-grounded questions reduce wasted exploration and final-turn re-reasoning | **Current Pilot (`Arm A` vs `Arm B`)** — varies Option 2 prompt only |
+| **P1: Final API turn long tail** | `#142` two lanes: 348.243 s vs 213.906 s total; **final turn 143.862 s vs 33.147 s**, reasoning tokens **10,227 vs 716** (both `effort: low`; final turn explains ~82% of total latency gap) | End-of-batch synthesis forces re-reading and whole-batch reasoning in the last turn; do **not** lower `effort` or truncate output | **Separate A/B** (after Option 2 pilot): incremental per-file conclusion notes during exploration vs end-of-batch synthesis, isolating task complexity, output tokens, and gateway variance |
+| **P2: Task load balancing** | `#142` lanes covered 10 vs 6 files; ~132 s single-lane tail after shorter lane finished (~19% theoretical model-stage reduction under fixed work and ideal split, **not measured**) | Mechanical byte/count splitting can sever behaviorally coupled files; no DAG/scheduler platform | **Separate offline/bounded study**: evaluate cost proxies (diff bytes, required `Read` count, symbol/behavior coupling) while preserving behavioral integrity |
+| **P2: Context & Read redundancy** | `#142` cumulative 1,304,785 input tokens, 64.2% cache hit, 561.731 s API vs 0.391 s local tools (`cache hit ratio != latency savings`) | Redundant `Read` calls and repeated context inflate input tokens and turn count, but cannot weaken `#142` model-visible read attribution | **Separate audit**: measure `duplicate_reads` in pilot traces first, then test deduped cursor hints without altering `read-visibility.mjs` credit rules |
+| **P3: Higher concurrency** | `#142` confirmed dual-lane overlap (373 s end-to-end; `1.61×` is a fixed-batch scheduling estimate, **not** a strict serial A/B) | 3–4 lanes risk 429/gateway contention without solving final-turn tail | **Deferred** until P1/P2 findings are measured |

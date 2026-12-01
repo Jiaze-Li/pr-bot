@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { buildPrompt } from '../scripts/review.mjs';
 import { applyOption2Focus, buildVerificationQuestions } from '../benchmark/review-quality/option2-focus.mjs';
+import { exportBlindResults, preflightPilot, prepareCase, runPilot, scoreBlindResults } from '../benchmark/review-quality/pilot-runner.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -174,5 +177,165 @@ test('pilot-manifest.json and pilot-ground-truth.json are consistent and free of
   });
   for (const term of gt.leak_terms) {
     assert.equal(armBPrompt.includes(term), false, `prompt leaked evaluator term: ${term}`);
+  }
+});
+
+test('option2-focus detects cross-file migration via shared non-trivial symbols and ignores generic/new-feature files', () => {
+  const byPath = new Map([
+    ['transport/ppms/state.py', {
+      text: [
+        'diff --git a/transport/ppms/state.py b/transport/ppms/state.py',
+        'new file mode 100644',
+        '--- /dev/null',
+        '+++ b/transport/ppms/state.py',
+        '@@ -0,0 +1,6 @@',
+        '+PPMS_DEFAULT_RESOURCES = {"6221": "GPIB0::30::INSTR"}',
+        '+def emergency_outputs_off():',
+        '+    if hasattr(self, "dev"):',
+        '+        return ("SOUR:WAVE:ABOR", "OUTP OFF")',
+      ].join('\n'),
+    }],
+    ['transport/ppms/app.py', {
+      text: [
+        'diff --git a/transport/ppms/app.py b/transport/ppms/app.py',
+        '@@ -10,4 +10,1 @@',
+        '-PPMS_DEFAULT_RESOURCES = {"6221": "GPIB0::30::INSTR"}',
+        '-def cleanup():',
+        '-    pass',
+      ].join('\n'),
+    }],
+    ['scripts/brand_new_feature.py', {
+      text: [
+        'diff --git a/scripts/brand_new_feature.py b/scripts/brand_new_feature.py',
+        'new file mode 100644',
+        '--- /dev/null',
+        '+++ b/scripts/brand_new_feature.py',
+        '@@ -0,0 +1,4 @@',
+        '+def cleanup():',
+        '+    return 1',
+        '+def compute_brand_new_metric():',
+        '+    return 42',
+      ].join('\n'),
+    }],
+  ]);
+
+  const stateQuestions = buildVerificationQuestions({ assigned: ['transport/ppms/state.py'], byPath, baseVersion: true });
+  assert.ok(stateQuestions.some((q) => q.includes('Cross-file migration') && q.includes('base-target/transport/ppms/app.py') && q.includes('PPMS_DEFAULT_RESOURCES')));
+  assert.equal(stateQuestions.some((q) => q.includes('Test integrity')), false, 'hasattr in production code must not emit Test integrity');
+
+  const newFeatureQuestions = buildVerificationQuestions({ assigned: ['scripts/brand_new_feature.py'], byPath, baseVersion: true });
+  assert.equal(newFeatureQuestions.some((q) => q.includes('Cross-file migration')), false, 'generic cleanup() must not trigger migration hint');
+});
+
+function createSyntheticRepo(tmpRoot) {
+  const repoDir = path.join(tmpRoot, 'repo');
+  fs.mkdirSync(repoDir, { recursive: true });
+  const runGit = (args) => {
+    const r = spawnSync('git', args, { cwd: repoDir, encoding: 'utf8' });
+    assert.equal(r.status, 0, `git ${args.join(' ')} failed: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  runGit(['init']);
+  runGit(['config', 'user.email', 'test@example.com']);
+  runGit(['config', 'user.name', 'Test']);
+  fs.writeFileSync(path.join(repoDir, 'old_mod.py'), 'DEFAULT_TIMEOUT = 10\ndef compute_val(x):\n    return x + 1\n');
+  runGit(['add', '.']);
+  runGit(['commit', '-m', 'base']);
+  const baseSha = runGit(['rev-parse', 'HEAD']);
+
+  fs.writeFileSync(path.join(repoDir, 'old_mod.py'), 'def placeholder():\n    return 0\n');
+  fs.writeFileSync(path.join(repoDir, 'new_mod.py'), 'DEFAULT_TIMEOUT = 20\ndef compute_val(x):\n    return x + 2\n');
+  fs.writeFileSync(path.join(repoDir, 'clean_mod.py'), 'def unrelated_fn():\n    return True\n');
+  runGit(['add', '.']);
+  runGit(['commit', '-m', 'head']);
+  const headSha = runGit(['rev-parse', 'HEAD']);
+  return { repoDir, baseSha, headSha };
+}
+
+test('pilot-runner enforces live approval gate, stop rules, blind export, and offline preflight', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-bot-pilot-'));
+  try {
+    const { repoDir, baseSha, headSha } = createSyntheticRepo(tmpRoot);
+    const workDir = path.join(tmpRoot, 'work');
+    const outDir = path.join(tmpRoot, 'out');
+    const manifest = {
+      benchmark: 'synthetic-pilot-test',
+      model: { provider: 'deepseek', model: 'deepseek-v4.1-flash', effort: 'high' },
+      limits: { maxTurns: 14, maxBudgetUsd: 0.5, timeoutMs: 480000 },
+      arms: {
+        A: { label: 'baseline_142', prompt: 'production', baseVersion: true },
+        B: { label: 'option2_focus', prompt: 'option2', baseVersion: true },
+      },
+      cases: {
+        synth: { repo: 'owner/synth', base_sha: baseSha, head_sha: headSha, merge_base_sha: baseSha },
+      },
+      workloads: [
+        { id: 'W1', case: 'synth', kind: 'historical_defect', files: ['new_mod.py'] },
+        { id: 'W2', case: 'synth', kind: 'clean_control', files: ['clean_mod.py'] },
+      ],
+      ceiling: { executions: 4, max_nominal_cost_usd: 2.0 },
+      stop: { consecutive_infrastructure_failures: 2, arm_nominal_cost_usd: 3.0 },
+      approval: { phrase: 'TEST-APPROVAL-PHRASE' },
+    };
+    const gt = {
+      defects: [{ id: 'D-1', workload: 'W1', severity: 'P2', path: 'new_mod.py' }],
+      clean_controls: [{ workload: 'W2', expected_p0_p2_defects: 0 }],
+      leak_terms: ['SECRET_ANSWER_LEAK'],
+    };
+
+    prepareCase({ caseId: 'synth', caseSpec: manifest.cases.synth, targetRepoDir: repoDir, workDir, prMeta: { number: 1, title: 'Migrate', body: 'Preserve behavior' } });
+    const preflight = preflightPilot({ manifest, groundTruth: gt, workDir, outDir });
+    assert.equal(preflight.planned_executions, 4);
+    assert.equal(preflight.workloads.every((w) => w.only_option2_differs), true);
+    assert.ok(fs.existsSync(path.join(outDir, 'prompt-diff-W1.txt')));
+
+    // Live gate refuses without BENCHMARK_LIVE=1 and exact approval phrase.
+    await assert.rejects(() => runPilot({ manifest, groundTruth: gt, workDir, outDir, env: {} }), /refusing live execution/);
+
+    // Fake runner: Arm A succeeds on W1 and triggers arm_nominal_cost_threshold -> W2 skipped;
+    // Arm B hits technical_failure on W1.
+    let callIdx = 0;
+    const fakeRunModel = async () => {
+      callIdx += 1;
+      if (callIdx === 1) {
+        return {
+          ok: true,
+          structured: {
+            summary: 'ok',
+            findings: [{ severity: 'P2', title: 'Changed timeout', path: 'new_mod.py', failure_path: 'DEFAULT_TIMEOUT' }],
+            prior_findings: [],
+            coverage: { complete: true, reviewedPaths: ['new_mod.py'], unreviewedPaths: [], note: 'done' },
+          },
+          meta: {
+            num_turns: 2,
+            input_tokens: 100,
+            cache_read_input_tokens: 50,
+            output_tokens: 20,
+            thoughts_tokens: 15,
+            cost_usd_nominal: 3.1, // Exceeds arm_nominal_cost_usd=3.0 on W1 -> W2 skipped for Arm A
+            timing: { api_ms: 500, tool_ms: 10, turns: [{ turn: 1, total_ms: 200 }, { turn: 2, total_ms: 300, thoughts_tokens: 15 }] },
+          },
+        };
+      }
+      return { ok: false, errorKind: 'timeout', error: 'simulated 504', meta: { cost_usd_nominal: 0 } };
+    };
+
+    const res = await runPilot({ manifest, groundTruth: gt, workDir, outDir, runModel: fakeRunModel });
+    assert.equal(res.records.length, 4);
+    assert.equal(res.records[0].status, 'completed');
+    assert.equal(res.records[0].last_turn_reasoning_tokens, 15);
+    assert.equal(res.records[0].parallel_utilization, 'NOT MEASURED');
+    assert.equal(res.records[1].status, 'skipped');
+    assert.equal(res.records[1].reason, 'arm_nominal_cost_threshold');
+    assert.equal(res.records[2].status, 'technical_failure');
+
+    const { blind, key } = exportBlindResults(res.records);
+    assert.equal(blind.some((b) => 'arm' in b), false);
+    assert.equal(key.length, 4);
+    const scored = scoreBlindResults(blind, gt);
+    assert.deepEqual(scored[0].path_matched_targets, ['D-1']);
+    assert.equal(scored[1].outcome, 'skipped');
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });

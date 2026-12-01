@@ -5,11 +5,19 @@ export const ANCHOR = '\nFILES ASSIGNED TO THIS BATCH';
 
 const TEST_FILE_RE = /(^|\/)(tests?|__tests__|ci)\/|(^|\/)test_[^/]+|\.(test|spec)\.[cm]?[jt]sx?$/i;
 const TEST_SIGNAL_RE = /\b(assert[A-Za-z0-9_]*|expect|mock|patch|hasattr|skip|xfail)\b/;
+const NON_TEST_ASSERTION_RE = /\b(assert[A-Za-z0-9_]*|expect|xfail)\b/;
 const STATE_TOKEN_RE = /\b(running|busy|finished|state|queue|cost|budget|usage|reasoning_tokens|thoughts_tokens|completion_tokens|safe_off[a-z_]*|drain_ui_queue|after)\b|"[A-Z0-9_]+:[A-Z0-9_:]+"|'[A-Z0-9_]+:[A-Z0-9_:]+'/g;
 const INTERFACE_LINE_RE = /^[-+](?!\s*#|\s*\/\/)\s*(export\s+(?:async\s+)?(?:function|const|class)|def\s+|async\s+def\s+|class\s+|import\s+|from\s+\S+\s+import\s+|__all__\b)/;
 const DEF_NAME_RE = /\b(?:async\s+def|def|export\s+(?:async\s+)?function|function|class)\s+([A-Za-z_][A-Za-z0-9_]*)/;
+const CONST_DEF_RE = /^\s*(?:export\s+const\s+)?([A-Z][A-Z0-9_]{4,})\s*=/;
 const JS_CONST_FN_RE = /\b(?:export\s+)?const\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:async\s*)?\(/;
 const TEST_NAME_RE = /\bdef\s+(test_[A-Za-z0-9_]+)|\b(?:it|test)\(\s*['"`]([^'"`]{1,60})['"`]/;
+const GENERIC_MIGRATION_SYMBOLS = new Set([
+  '__init__', 'constructor', 'toString', 'cleanup', 'validate', 'connect',
+  'finished', 'choose', 'setup', 'teardown', 'main', 'index', 'render',
+  'close', 'open', 'init', 'start', 'stop', 'reset', 'default', 'helper',
+  'failure', 'success', 'result', 'status', 'config', 'options', 'create', 'update', 'delete',
+]);
 
 function sliceSegmentText(chunk, file, segment) {
   const text = String(chunk?.text ?? '');
@@ -98,7 +106,55 @@ function stemOf(filePath) {
   return base.replace(/\.(test|spec)\.[^.]+$/i, '').replace(/\.[^.]+$/, '').replace(/^test_/, '');
 }
 
-function fileQuestionsFor(file, chunk, { baseVersion, segment }) {
+function isNonTrivialMigrationSymbol(name) {
+  return Boolean(name && name.length >= 6 && !GENERIC_MIGRATION_SYMBOLS.has(name));
+}
+
+function extractDefinedSymbols(lines) {
+  const names = new Set();
+  for (const line of lines) {
+    for (const re of [DEF_NAME_RE, JS_CONST_FN_RE, CONST_DEF_RE]) {
+      const m = re.exec(line);
+      if (m?.[1] && isNonTrivialMigrationSymbol(m[1])) names.add(m[1]);
+    }
+  }
+  return [...names];
+}
+
+// Index non-trivial definitions removed from pre-existing non-test files in the PR
+// so newly added files can be anchored to their likely base-target/ origin without
+// inspecting unassigned content of any segmented target file.
+function indexRemovedSourceDefs(byPath) {
+  const sources = [];
+  if (!byPath || typeof byPath.entries !== 'function') return sources;
+  for (const [srcFile, chunk] of byPath.entries()) {
+    if (TEST_FILE_RE.test(srcFile)) continue;
+    const raw = String(chunk?.text ?? '');
+    if (/^\s*new file mode /m.test(raw)) continue;
+    const { removed } = extractDiffLines(raw);
+    if (removed.length === 0) continue;
+    const defs = new Set(extractDefinedSymbols(removed));
+    if (defs.size > 0) sources.push({ file: srcFile, defs });
+  }
+  sources.sort((a, b) => a.file.localeCompare(b.file));
+  return sources;
+}
+
+function findMigrationSources(targetFile, addedDefs, removedSourceIndex, maxSources = 2) {
+  if (!addedDefs.length || !removedSourceIndex.length) return [];
+  const matches = [];
+  for (const src of removedSourceIndex) {
+    if (src.file === targetFile) continue;
+    const shared = addedDefs.filter((sym) => src.defs.has(sym));
+    if (shared.length > 0) {
+      matches.push({ file: src.file, shared: shared.slice(0, 3), score: shared.length });
+    }
+  }
+  matches.sort((a, b) => b.score - a.score || a.file.localeCompare(b.file));
+  return matches.slice(0, maxSources);
+}
+
+function fileQuestionsFor(file, chunk, { baseVersion, segment, removedSourceIndex = [] }) {
   const text = sliceSegmentText(chunk, file, segment);
   if (!text) return [];
   const { added, removed, hunkContexts } = extractDiffLines(text);
@@ -111,7 +167,7 @@ function fileQuestionsFor(file, chunk, { baseVersion, segment }) {
   const symbols = extractSymbols({ added, removed, hunkContexts });
   const symbolLabel = symbols.length ? ` (${symbols.join(', ')})` : '';
 
-  if (isTest || changedLines.some((l) => TEST_SIGNAL_RE.test(l))) {
+  if (isTest || changedLines.some((l) => NON_TEST_ASSERTION_RE.test(l))) {
     const testNames = extractTestNames({ added, removed, hunkContexts });
     const tokens = extractAssertionTokens(changedLines);
     const testLabel = testNames.length ? `tests: ${testNames.join(', ')}` : 'modified test checks';
@@ -119,9 +175,19 @@ function fileQuestionsFor(file, chunk, { baseVersion, segment }) {
     out.push(`- [Test integrity — ${file}] (${testLabel}${tokenLabel}): Verify whether a real defect in the protected behavior would still cause each modified assertion, mock, or patch to fail rather than passing vacuously.`);
   }
 
-  const hasInterfaceChange = text.split('\n').some((l) => INTERFACE_LINE_RE.test(l));
-  if (!isTest && hasInterfaceChange && symbols.length > 0) {
-    out.push(`- [Interface & caller contract — ${file}] (${symbols.join(', ')}): Grep safe-target/ for actual callers and importers (do not stop at re-export facades) and verify argument, key, and return-value contracts match.`);
+  // Prioritize pre-change / cross-file behavior comparison so multi-file migration batches do not crowd it out.
+  if (!isTest && !isNewFile && removed.length > 0 && added.length > 0 && symbols.length > 0) {
+    const oldSource = baseVersion ? `base-target/${file}` : 'the removed diff lines';
+    out.push(`- [Behavior preservation — ${file}] (${symbols.join(', ')}): Compare ${oldSource} against the new code for inputs, defaults, side effects, early returns, and exception handling; verify any behavioral change is authorized by the PR requirements.`);
+  } else if (!isTest && (isNewFile || removed.length === 0) && added.length > 0) {
+    const addedDefs = extractDefinedSymbols(added);
+    const migrationSources = findMigrationSources(file, addedDefs, removedSourceIndex);
+    if (migrationSources.length > 0) {
+      const sharedSymbols = [...new Set(migrationSources.flatMap((m) => m.shared))].slice(0, 4);
+      const oldRefs = migrationSources.map((m) => (baseVersion ? `base-target/${m.file}` : m.file)).join(', ');
+      const where = baseVersion ? `pre-change source (${oldRefs})` : `removed lines of ${oldRefs} in .review-context/pr.diff`;
+      out.push(`- [Cross-file migration — ${file}] (shared symbols: ${sharedSymbols.join(', ')}): Check ${where} to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped.`);
+    }
   }
 
   const stateTokens = extractStateTokens(changedLines);
@@ -129,17 +195,17 @@ function fileQuestionsFor(file, chunk, { baseVersion, segment }) {
     out.push(`- [State & lifecycle — ${file}]${symbolLabel} (tokens: ${stateTokens.join(', ')}): Trace state transitions, callback/cleanup ordering, budget/accounting, and error-recovery paths across callers and handlers.`);
   }
 
-  // Only ask for pre-change comparison when the file actually existed before this PR.
-  if (!isTest && !isNewFile && removed.length > 0 && added.length > 0 && symbols.length > 0) {
-    const oldSource = baseVersion ? `base-target/${file}` : 'the removed diff lines';
-    out.push(`- [Behavior preservation — ${file}] (${symbols.join(', ')}): Compare ${oldSource} against the new code for inputs, defaults, side effects, early returns, and exception handling; verify any behavioral change is authorized by the PR requirements.`);
+  const hasInterfaceChange = text.split('\n').some((l) => INTERFACE_LINE_RE.test(l));
+  if (!isTest && hasInterfaceChange && symbols.length > 0) {
+    out.push(`- [Interface & caller contract — ${file}] (${symbols.join(', ')}): Grep safe-target/ for actual callers and importers (do not stop at re-export facades) and verify argument, key, and return-value contracts match.`);
   }
 
   return out;
 }
 
 export function buildVerificationQuestions({ assigned = [], byPath, otherFiles = [], baseVersion = false, segment = null, maxQuestions = 6 }) {
-  const perFile = assigned.map((file) => fileQuestionsFor(file, byPath?.get(file), { baseVersion, segment })).filter((list) => list.length > 0);
+  const removedSourceIndex = indexRemovedSourceDefs(byPath);
+  const perFile = assigned.map((file) => fileQuestionsFor(file, byPath?.get(file), { baseVersion, segment, removedSourceIndex })).filter((list) => list.length > 0);
   const questions = [];
   const push = (q) => {
     if (questions.length < maxQuestions && !questions.includes(q)) questions.push(q);

@@ -22,17 +22,32 @@
     "transport_all": {
       "repo": "Jiaze-Li/Transport-all",
       "base_sha": "6806f07289a5eaffcfe2f7ab9435760c9caa40ca",
-      "head_sha": "702e2426a4400489de7b51ae0807b328e42c5bb6"
+      "head_sha": "702e2426a4400489de7b51ae0807b328e42c5bb6",
+      "merge_base_sha": "6806f07289a5eaffcfe2f7ab9435760c9caa40ca",
+      "frozen_hashes": {
+        "pr_diff_sha256": "f149606305698c473ef5b0ec566f194b365a68cd5b29dfff5d5061fbb6bd8636",
+        "changed_files_sha256": "5745f334b1d28ad64e9350421c1188f945805744b97961067f18f4649af3d16c"
+      }
     },
     "pr_bot_119": {
       "repo": "Jiaze-Li/pr-bot",
       "base_sha": "21c594b946e68f54dc95a6a2136ee96681576a21",
-      "head_sha": "7d0c5b2ebd702953c0fe1bb67531755b44bf4bda"
+      "head_sha": "7d0c5b2ebd702953c0fe1bb67531755b44bf4bda",
+      "merge_base_sha": "21c594b946e68f54dc95a6a2136ee96681576a21",
+      "frozen_hashes": {
+        "pr_diff_sha256": "f8b31e2767d6edc76be5db636707496ddec64fe6e9075bbbe1b9862dad7a6c31",
+        "changed_files_sha256": "3cf838d21ed701e02be8e8f9a6419f5438a104ade54287231450a781e8ab9b9c"
+      }
     },
     "pr_bot_137": {
       "repo": "Jiaze-Li/pr-bot",
       "base_sha": "ea9f13a2e932878b795dbae26d8e1fca02787981",
-      "head_sha": "b20ac4933c8819a970137dc1fb66d17358c4699a"
+      "head_sha": "b20ac4933c8819a970137dc1fb66d17358c4699a",
+      "merge_base_sha": "ea9f13a2e932878b795dbae26d8e1fca02787981",
+      "frozen_hashes": {
+        "pr_diff_sha256": "3665ac399fa79c55b6554f9488adf71a73a1674c40b56244529fc2f62f07f682",
+        "changed_files_sha256": "be83ae90380a8c058308ab915fe28f0a68fa8183bc3a59b390a5424922a7f7bd"
+      }
     }
   },
   "workloads": [
@@ -83,7 +98,8 @@
         "from": 36725,
         "to": 37480,
         "coordinates": "1-based line numbers of the frozen full pr.diff"
-      }
+      },
+      "segment_sha256": "22f9bd2ff054bce7a5d49edfe9d7b9e39281daacb09f29b54b4252742ddc27e5"
     },
     {
       "id": "U1",
