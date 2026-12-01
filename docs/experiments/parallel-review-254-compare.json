@@ -1,0 +1,289 @@
+{
+ "meta": {
+  "repo": "Jiaze-Li/SpinLab",
+  "pr": 254,
+  "head": "d37ab9a6d0f0f280180b3d44479fc43d10d7783e",
+  "mergeBase": "ac25cd60c961b65e5b748e19df589aa7d2e55f8c",
+  "maxExecutions": 16,
+  "executionsStarted": 16,
+  "schedule": [
+   1,
+   2,
+   2,
+   1
+  ],
+  "batches": 4,
+  "githubWrites": 0
+ },
+ "comparison": {
+  "runs": [
+   {
+    "label": "1",
+    "parallelism": 1,
+    "end_to_end_ms": 572909,
+    "max_concurrency": 1,
+    "executions": 4,
+    "credited_files": 30,
+    "findings_added": 3,
+    "status": "STOPPED",
+    "failed": 0,
+    "error_kinds": {},
+    "tokens": {
+     "input": 1743730,
+     "output": 40270,
+     "reasoning": 30906
+    },
+    "batch_sum_ms": 572888,
+    "batches": [
+     {
+      "batch": 1,
+      "start_s": 0,
+      "end_s": 159.3,
+      "wall_ms": 159285,
+      "ok": true,
+      "error_kind": null,
+      "input_tokens": 548029,
+      "output_tokens": 9346,
+      "reasoning_tokens": 7042
+     },
+     {
+      "batch": 2,
+      "start_s": 159.3,
+      "end_s": 381.4,
+      "wall_ms": 222075,
+      "ok": true,
+      "error_kind": null,
+      "input_tokens": 465590,
+      "output_tokens": 16865,
+      "reasoning_tokens": 14676
+     },
+     {
+      "batch": 3,
+      "start_s": 381.4,
+      "end_s": 482.9,
+      "wall_ms": 101512,
+      "ok": true,
+      "error_kind": null,
+      "input_tokens": 436983,
+      "output_tokens": 8997,
+      "reasoning_tokens": 6083
+     },
+     {
+      "batch": 4,
+      "start_s": 482.9,
+      "end_s": 572.9,
+      "wall_ms": 90016,
+      "ok": true,
+      "error_kind": null,
+      "input_tokens": 293128,
+      "output_tokens": 5062,
+      "reasoning_tokens": 3105
+     }
+    ]
+   },
+   {
+    "label": "2",
+    "parallelism": 2,
+    "end_to_end_ms": 350371,
+    "max_concurrency": 2,
+    "executions": 4,
+    "credited_files": 33,
+    "findings_added": 4,
+    "status": "STOPPED",
+    "failed": 0,
+    "error_kinds": {},
+    "tokens": {
+     "input": 1754745,
+     "output": 40369,
+     "reasoning": 31663
+    },
+    "batch_sum_ms": 595290,
+    "batches": [
+     {
+      "batch": 2,
+      "start_s": 0,
+      "end_s": 103,
+      "wall_ms": 102985,
+      "ok": true,
+      "error_kind": null,
+      "input_tokens": 396790,
+      "output_tokens": 7750,
+      "reasoning_tokens": 6143
+     },
+     {
+      "batch": 1,
+      "start_s": 0,
+      "end_s": 204.2,
+      "wall_ms": 204236,
+      "ok": true,
+      "error_kind": null,
+      "input_tokens": 498960,
+      "output_tokens": 12556,
+      "reasoning_tokens": 10734
+     },
+     {
+      "batch": 3,
+      "start_s": 204.2,
+      "end_s": 346.2,
+      "wall_ms": 141948,
+      "ok": true,
+      "error_kind": null,
+      "input_tokens": 296109,
+      "output_tokens": 7987,
+      "reasoning_tokens": 5998
+     },
+     {
+      "batch": 4,
+      "start_s": 204.2,
+      "end_s": 350.4,
+      "wall_ms": 146121,
+      "ok": true,
+      "error_kind": null,
+      "input_tokens": 562886,
+      "output_tokens": 12076,
+      "reasoning_tokens": 8788
+     }
+    ]
+   },
+   {
+    "label": "3",
+    "parallelism": 2,
+    "end_to_end_ms": 400436,
+    "max_concurrency": 2,
+    "executions": 4,
+    "credited_files": 30,
+    "findings_added": 2,
+    "status": "STOPPED",
+    "failed": 0,
+    "error_kinds": {},
+    "tokens": {
+     "input": 1800506,
+     "output": 40556,
+     "reasoning": 30744
+    },
+    "batch_sum_ms": 580824,
+    "batches": [
+     {
+      "batch": 2,
+      "start_s": 0,
+      "end_s": 166,
+      "wall_ms": 166021,
+      "ok": true,
+      "error_kind": null,
+      "input_tokens": 498380,
+      "output_tokens": 12904,
+      "reasoning_tokens": 10235
+     },
+     {
+      "batch": 1,
+      "start_s": 0,
+      "end_s": 180.4,
+      "wall_ms": 180397,
+      "ok": true,
+      "error_kind": null,
+      "input_tokens": 466824,
+      "output_tokens": 11673,
+      "reasoning_tokens": 9766
+     },
+     {
+      "batch": 3,
+      "start_s": 166,
+      "end_s": 278.5,
+      "wall_ms": 112425,
+      "ok": true,
+      "error_kind": null,
+      "input_tokens": 424720,
+      "output_tokens": 6679,
+      "reasoning_tokens": 4538
+     },
+     {
+      "batch": 4,
+      "start_s": 278.5,
+      "end_s": 400.4,
+      "wall_ms": 121981,
+      "ok": true,
+      "error_kind": null,
+      "input_tokens": 410582,
+      "output_tokens": 9300,
+      "reasoning_tokens": 6205
+     }
+    ]
+   },
+   {
+    "label": "4",
+    "parallelism": 1,
+    "end_to_end_ms": 577070,
+    "max_concurrency": 1,
+    "executions": 4,
+    "credited_files": 31,
+    "findings_added": 2,
+    "status": "STOPPED",
+    "failed": 0,
+    "error_kinds": {},
+    "tokens": {
+     "input": 1549428,
+     "output": 33939,
+     "reasoning": 25025
+    },
+    "batch_sum_ms": 577063,
+    "batches": [
+     {
+      "batch": 1,
+      "start_s": 0,
+      "end_s": 137.7,
+      "wall_ms": 137649,
+      "ok": true,
+      "error_kind": null,
+      "input_tokens": 524824,
+      "output_tokens": 9585,
+      "reasoning_tokens": 7644
+     },
+     {
+      "batch": 2,
+      "start_s": 137.7,
+      "end_s": 237.5,
+      "wall_ms": 99800,
+      "ok": true,
+      "error_kind": null,
+      "input_tokens": 261556,
+      "output_tokens": 7081,
+      "reasoning_tokens": 4495
+     },
+     {
+      "batch": 3,
+      "start_s": 237.5,
+      "end_s": 431.3,
+      "wall_ms": 193838,
+      "ok": true,
+      "error_kind": null,
+      "input_tokens": 448117,
+      "output_tokens": 7961,
+      "reasoning_tokens": 5785
+     },
+     {
+      "batch": 4,
+      "start_s": 431.3,
+      "end_s": 577.1,
+      "wall_ms": 145776,
+      "ok": true,
+      "error_kind": null,
+      "input_tokens": 314931,
+      "output_tokens": 9312,
+      "reasoning_tokens": 7101
+     }
+    ]
+   }
+  ],
+  "serial_mean_ms": 574990,
+  "parallel_mean_ms": 375404,
+  "speedup": 1.53,
+  "serial_ms": [
+   572909,
+   577070
+  ],
+  "parallel_ms": [
+   350371,
+   400436
+  ]
+ }
+}
