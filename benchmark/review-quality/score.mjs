@@ -12,10 +12,11 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ARMS = ['A', 'B', 'C', 'D'];
+const armsOf = (results) => (results.length ? [...new Set(results.map((r) => r.arm))].sort() : ARMS);
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 
 export function loadResults(dir) {
-  return fs.readdirSync(dir).filter((f) => /^arm-[A-D]-B\d+\.json$/.test(f)).sort().map((f) => read(path.join(dir, f)));
+  return fs.readdirSync(dir).filter((f) => /^arm-[A-G]-[BW]\d+\.json$/.test(f)).sort().map((f) => read(path.join(dir, f)));
 }
 
 // Deterministic shuffle (seeded by content) so the adjudicator cannot infer arm order from sequence.
@@ -42,6 +43,7 @@ export function score({ results, key, adjudication, groundTruth }) {
   const eligible = groundTruth.denominator.primary_eligible;
   const gtById = new Map(groundTruth.defects.map((d) => [d.id, d]));
   const arms = {};
+  const ARMS = armsOf(results);
   for (const arm of ARMS) arms[arm] = { arm, roots: new Map(), executions: 0, failures: 0, findings_reported: 0 };
   for (const row of results) {
     const a = arms[row.arm]; a.executions += 1; if (!row.ok || !row.parse_ok) a.failures += 1;
@@ -88,7 +90,7 @@ export function score({ results, key, adjudication, groundTruth }) {
 // Execution-level usage, independent of adjudication.
 export function usage(results) {
   const out = {};
-  for (const arm of ARMS) {
+  for (const arm of armsOf(results)) {
     const rows = results.filter((r) => r.arm === arm);
     const sum = (f) => rows.reduce((s, r) => s + (Number(f(r)) || 0), 0);
     out[arm] = {

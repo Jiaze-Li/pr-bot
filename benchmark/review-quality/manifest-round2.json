@@ -1,0 +1,104 @@
+{
+  "benchmark": "pr-review-quality-diagnostic-2",
+  "frozen_before_runs": true,
+  "status": "PREPARED, NOT AUTHORIZED: no paid call may run until the user approves this exact manifest (see approval).",
+  "pr_bot_baseline": "origin/main at the commit that contains #139 (ea19fba); round 2 is a NEW experiment on current main, not a replay of round 1 (round 1 ran at 112dc59 + harness 044f0d8 and is preserved unchanged).",
+  "case": {
+    "repo": "Jiaze-Li/Transport-all",
+    "pr_label": "refactor 5-8",
+    "base_sha": "6806f07289a5eaffcfe2f7ab9435760c9caa40ca",
+    "head_sha": "702e2426a4400489de7b51ae0807b328e42c5bb6",
+    "merge_base_sha": "6806f07289a5eaffcfe2f7ab9435760c9caa40ca",
+    "requirements": "identical to round 1 (requirements.txt, sha256 below)",
+    "frozen_hashes": {
+      "pr_diff_sha256": "f149606305698c473ef5b0ec566f194b365a68cd5b29dfff5d5061fbb6bd8636",
+      "changed_files_sha256": "5745f334b1d28ad64e9350421c1188f945805744b97961067f18f4649af3d16c",
+      "requirements_sha256": "cb378d44211a782f7d0358a76985ebc70f39c9cb4dfa4f4490ea9db13663c103"
+    }
+  },
+  "workloads": [
+    {
+      "id": "W1",
+      "kind": "straightforward code correctness (new plotting helper module) with clean neighbouring test changes",
+      "files": [
+        "transport/ppms/ui/theme.py",
+        "Other-files/test_ppms_scan_plot_snapshots.py",
+        "Other-files/test_plot_redraw_performance.py",
+        "Other-files/test_angle_plot_xlim.py"
+      ],
+      "targets": ["GT-01"]
+    },
+    {
+      "id": "W2",
+      "kind": "old/new behavior preservation (state, macro, controllers moved out of the old monolith) with clean small modules",
+      "files": [
+        "transport/ppms/state.py",
+        "transport/ppms/engine/macro.py",
+        "transport/ppms/controllers/sr830.py",
+        "transport/ppms/controllers/environment.py",
+        "transport/ppms/engine/errors.py",
+        "transport/ppms/engine/planning.py",
+        "transport/ppms/controllers/__init__.py",
+        "transport/ppms/engine/__init__.py"
+      ],
+      "targets": ["GT-06"]
+    },
+    {
+      "id": "W3",
+      "kind": "test integrity (changed tests and CI check) with one clean test file",
+      "files": [
+        "Other-files/test_ppms_run_save_zero.py",
+        "Other-files/test_sr830_display_xy.py",
+        "Other-files/test_core_modules.py",
+        "Other-files/ci/ppms_checks.py",
+        "Other-files/test_ppms_macro.py"
+      ],
+      "targets": ["GT-07", "GT-08", "GT-09", "GT-10"]
+    },
+    {
+      "id": "W4",
+      "kind": "cross-module probe: one realistically bounded inline segment of the large UI panel diff (control enabling, macro busy/finished, environment readback), whose callers/callees live in other files",
+      "segment": { "file": "transport/ppms/ui/panel.py", "from": 36725, "to": 37480, "coordinates": "1-based line numbers of the frozen full pr.diff" },
+      "segment_sha256": "22f9bd2ff054bce7a5d49edfe9d7b9e39281daacb09f29b54b4252742ddc27e5",
+      "targets": ["GT-03", "GT-04"]
+    }
+  ],
+  "target_note": "Targeted probes, not a recall estimate for the repository. GT-02 and GT-05 sit in other regions of the panel diff and are deliberately out of this round; secondary and unlisted defects are scored only as novel findings.",
+  "prompt": {
+    "variant": "revised",
+    "note": "The round-1 revised prompt (already asks for old/new comparison, caller/callee tracing and test integrity) plus ONE generic sentence stating that pre-change files are readable under base-version/. Identical text for every arm. Round 1 showed the revised prompt neither helped nor added noise, so it is the fairer carrier for the depth/effort question; it is a diagnostic prompt, not a proposed production prompt."
+  },
+  "arms": {
+    "E": { "provider": "deepseek", "model": "deepseek-v4.1-flash", "effort": "high", "endpoint": "OpenCode Go (existing)" },
+    "F": { "provider": "claude", "model": "sonnet", "effort": "medium" },
+    "G": { "provider": "claude", "model": "sonnet", "effort": "high" }
+  },
+  "limits": {
+    "maxTurns": 14,
+    "maxBudgetUsd": 0.5,
+    "timeoutMs": 480000,
+    "note": "production DEFAULT_LIMITS, unchanged. DeepSeek used the full 13 turns in every round-1 execution while Sonnet used 2-7, so the turn cap may bind one arm and not the other; the run records turns and whether the cap was hit and the report must say so."
+  },
+  "ceiling": { "executions": 12, "note": "4 workloads x 3 arms. A proposed ceiling, not a spend authorization. No fallback, no retry, no second run. The 24 round-1 executions are history and are not rerun." },
+  "stop": {
+    "consecutive_infrastructure_failures": 2,
+    "arm_nominal_cost_usd": 1.5,
+    "rules": [
+      "An arm stops after 2 consecutive infrastructure failures (provider 5xx, timeout, process error); its remaining workloads are recorded as skipped, never retried.",
+      "An arm stops once its cumulative NOMINAL cost reaches 1.50 USD (nominal estimates, not bills; production per-execution cap of 0.50 USD stays).",
+      "If any inline workload shows an oversized or offloaded tool_result in a Claude transcript, that is a measurement defect: the remaining Claude executions are not started and the finding is reported before anything else is spent.",
+      "Nothing is posted to any historical PR; no production variable, secret or provider selection is touched."
+    ],
+    "expected_nominal_cost_usd": "about 1.5 to 3 in total, from round-1 actuals (nominal 0.33-0.90 per 6 executions)"
+  },
+  "approval": {
+    "phrase": "RUN-ROUND2-12-EXECUTIONS",
+    "how": "Only the user's explicit approval of this manifest authorizes the single workflow dispatch with this phrase. The harness refuses without BENCHMARK_LIVE=1 and the exact phrase."
+  },
+  "scoring": {
+    "unit": "per (arm, workload, target defect): detected | credited_missed | not_covered | technical_failure, using the round-1 audit rules; P0-P2 and P3 reported separately",
+    "answer_key": "ground-truth.json and ground-truth-locators.json stay evaluator-only and are removed before any model runs",
+    "isolates": "Sonnet medium vs Sonnet high on identical workloads and tools = the effect of effort. Sonnet vs DeepSeek = a model-plus-provider-mechanics difference that this design does NOT separate (different tool loops, cost-cap mechanisms, effort scales and turn behavior).",
+    "does_not_isolate": ["pure model capability across providers", "repository-wide recall", "any statistically meaningful rate (one pass per cell)"]
+  }
+}

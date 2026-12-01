@@ -75,8 +75,9 @@ test('workflow is manual, confirmation-gated and has no PR or push trigger', () 
   const text = fs.readFileSync('.github/workflows/provider-live.yml', 'utf8');
   assert.match(text, /^on:\n  workflow_dispatch:/m); assert.match(text, /verify:\n    if: inputs.confirm == ''/);
   assert.doesNotMatch(text, /pull_request|push:|schedule:/);
-  assert.match(text, /inputs\.confirm == 'RUN-24-EXECUTIONS'/);
-  assert.match(text, /rm -f benchmark\/review-quality\/ground-truth\.json/);
+  assert.doesNotMatch(text, /RUN-24-EXECUTIONS/, 'the round-1 job is retired and must not be rerunnable');
+  assert.match(text, /inputs\.confirm == 'RUN-ROUND2-12-EXECUTIONS'/);
+  assert.match(text, /rm -f benchmark\/review-quality\/ground-truth\.json benchmark\/review-quality\/ground-truth-locators\.json/);
 });
 
 test('blinding hides arm identity and scoring follows root-cause adjudication', () => {

@@ -47,3 +47,7 @@ Claude finished each batch in 2-7 turns and about 10 s; DeepSeek used all 13 exp
 - Unsampled: `runner.py`, `dialogs.py`, `app_shell.py` and most tests; SEC-03 lives only there.
 - Three DeepSeek executions failed (two upstream HTTP 503 from the gateway, one schema-invalid JSON) and consumed their allocation; no retries by design.
 - Nothing was run on instruments, and no comment or status was posted to any historical PR.
+
+## Correction after the follow-up investigation
+
+Question 4 above attributes the Sonnet B2 non-coverage to "the per-execution budget ran out". The follow-up (`FOLLOWUP.md`) shows that was the models' own explanation and is not supported: those executions used about 10% of the cost cap and 4 to 5 of 14 turns. The binding cause was that oversized tool results were offloaded to files the model could not open. The headline result (0 of 10 for every arm) is unchanged.
