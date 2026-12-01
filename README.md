@@ -41,7 +41,7 @@ The review runs one provider. An optional second provider replaces it only when 
 | `REVIEW_PROVIDER` | `claude` | `claude`, `deepseek` or `gemini` |
 | `REVIEW_FALLBACK_PROVIDER` | none | provider used only after an execution failure of the primary |
 | `REVIEW_CLAUDE_MODEL` | `sonnet` | Claude model |
-| `DEEPSEEK_MODEL` | `deepseek-flash` | DeepSeek model ID |
+| `DEEPSEEK_MODEL` | Endpoint-dependent: `deepseek-flash` for DeepSeek directly; maintained `DEFAULT_OPENCODE_GO_MODEL` for OpenCode Go | Optional explicit model ID; overrides the endpoint default and pauses automatic Go model update proposals |
 | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | any https OpenAI-compatible base URL (e.g. a gateway), so the endpoint can move |
 | `DEEPSEEK_REASONING_EFFORT` | `high` | thinking mode effort: `none`, `low`, `high`, `max` |
 | `GEMINI_MODEL` | `gemini-flash-latest` | Gemini model |
