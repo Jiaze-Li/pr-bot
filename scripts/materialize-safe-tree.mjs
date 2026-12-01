@@ -6,6 +6,10 @@ const sourceDir = process.env.SOURCE_REPO_DIR ?? 'target';
 const outputDir = process.env.OUTPUT_DIR ?? 'safe-target';
 const contextDir = process.env.REVIEW_CONTEXT_DIR ?? '.review-context';
 const headSha = process.env.HEAD_SHA;
+// Old-side mode (the merge-base content of the paths a PR changes): materialize ONLY the NUL-separated paths listed in this
+// file, by the same rules as the full snapshot, and leave the shared context's skipped-files record alone. Paths that do not
+// exist at the commit (added by the PR) are simply absent.
+const onlyPathsFile = process.env.ONLY_PATHS_FILE;
 
 if (!headSha) throw new Error('HEAD_SHA is required');
 
@@ -19,7 +23,14 @@ fs.mkdirSync(outputRoot, { recursive: true, mode: 0o700 });
 fs.mkdirSync(contextRoot, { recursive: true, mode: 0o700 });
 
 const listing = gitBuffer(['ls-tree', '-r', '-z', '--full-tree', headSha]);
-const records = splitNulRecords(listing);
+let records = splitNulRecords(listing);
+if (onlyPathsFile) {
+  const wanted = new Set(splitNulRecords(fs.readFileSync(path.resolve(onlyPathsFile))).map((buffer) => utf8Decoder.decode(buffer)));
+  records = records.filter((record) => {
+    const tab = record.indexOf(0x09);
+    return tab >= 0 && wanted.has(utf8Decoder.decode(record.subarray(tab + 1)));
+  });
+}
 const skipped = [];
 let materialized = 0;
 
@@ -64,11 +75,13 @@ for (const recordBytes of records) {
   materialized += 1;
 }
 
-fs.writeFileSync(
-  path.join(contextRoot, 'skipped-files.txt'),
-  skipped.length ? `${skipped.join('\n')}\n` : '',
-  { mode: 0o600 },
-);
+if (!onlyPathsFile) {
+  fs.writeFileSync(
+    path.join(contextRoot, 'skipped-files.txt'),
+    skipped.length ? `${skipped.join('\n')}\n` : '',
+    { mode: 0o600 },
+  );
+}
 
 console.log(`Materialized ${materialized} regular file(s) into ${outputRoot}; skipped ${skipped.length}.`);
 

@@ -18,6 +18,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { buildPrompt, createProvider, inlineDiffs, loadContext, RESULT_SCHEMA } from '../../scripts/review.mjs';
 import { creditedFiles, parseBatchOutput } from '../../scripts/review-engine.mjs';
+import { teeQuery, contiguousRuns, readKeyFor, visibleReadsFromTranscript } from '../../scripts/read-visibility.mjs';
 import { runClaude } from '../../scripts/claude-provider.mjs';
 import { runDeepSeek } from '../../scripts/deepseek-provider.mjs';
 import { OPENCODE_GO_BASE_URL } from '../../scripts/deepseek-provider.mjs';
@@ -119,90 +120,8 @@ export const promptRound2 = (production, manifest = loadRound2()) => withBaseNot
 
 // ------------------------------------------------------------------ what the model could actually see (Claude)
 
-// The Agent SDK may replace an oversized tool_result with a short preview plus a file path the model cannot open
-// (it only has the gateway tools). The gateway's Read log still says "delivered". The tee records the tool_result
-// text that reached the model; visibility is then the numbered lines that are literally in it.
-export function teeQuery(realQuery, sink) {
-  return function teed(args) {
-    const iterator = realQuery(args);
-    return (async function* run() {
-      for await (const message of iterator) {
-        const blocks = message?.message?.content;
-        if (Array.isArray(blocks)) {
-          for (const block of blocks) {
-            if (block?.type === 'tool_use') sink.calls.set(block.id, { name: block.name, input: block.input ?? {} });
-            if (block?.type === 'tool_result') {
-              const text = Array.isArray(block.content) ? block.content.map((c) => (typeof c?.text === 'string' ? c.text : '')).join('') : String(block.content ?? '');
-              sink.results.push({ id: block.tool_use_id, bytes: Buffer.byteLength(text, 'utf8'), is_error: Boolean(block.is_error), text });
-            }
-          }
-        }
-        yield message;
-      }
-    }());
-  };
-}
-
-const numbered = /^(\d+): /;
-// The gateway always ends a Read result with one of these footers. A Read result without one was altered on its way to the model.
-const READ_FOOTER = /\n\[(?:EOF|next offset=\d+|more offset=\d+ col=\d+)\]\s*$/;
-// Maximal runs of consecutive line numbers literally present in the text: a preview or a gap never counts as the range between its ends.
-export function contiguousRuns(numbers) {
-  const runs = [];
-  for (const n of numbers) {
-    const last = runs.at(-1);
-    if (last && n === last[1] + 1) last[1] = n;
-    else if (!last || n > last[1]) runs.push([n, n]);
-  }
-  return runs;
-}
-// Mirrors ReadOnlyToolGateway Read path semantics (scripts/tool-gateway.mjs): an absolute path is normalised, a relative one is
-// resolved against the gateway cwd first and, only if that is outside the read roots or missing, against safeRoot (Glob/Grep
-// output is safeRoot-relative). realpath is used when the file exists; otherwise the lexical path (offline reconstruction).
-const realOrLexical = (p) => { try { return fs.realpathSync.native(p); } catch { return p; } };
-const insideRoot = (root, file) => file === root || file.startsWith(`${root}${path.sep}`);
-export function readKeyFor(rawPath, { cwd, safeRoot, contextRoot }) {
-  if (typeof rawPath !== 'string' || !rawPath || rawPath.includes('\0')) return null;
-  const roots = [['safe', safeRoot && realOrLexical(safeRoot)], ['ctx', contextRoot && realOrLexical(contextRoot)]].filter(([, r]) => r);
-  const locate = (file) => {
-    for (const [prefix, root] of roots) if (insideRoot(root, file)) return `${prefix}:${path.relative(root, file).split(path.sep).join('/')}`;
-    return null;
-  };
-  const first = path.isAbsolute(rawPath) ? path.normalize(rawPath) : path.resolve(cwd ?? (safeRoot ? path.dirname(safeRoot) : process.cwd()), rawPath);
-  const hit = locate(realOrLexical(first));
-  if (hit) return hit;
-  if (safeRoot && !path.isAbsolute(rawPath)) {
-    const fallback = realOrLexical(path.resolve(safeRoot, rawPath));
-    if (insideRoot(roots.find(([p]) => p === 'safe')[1], fallback)) return locate(fallback);
-  }
-  return null;
-}
-export function visibleReadsFromTranscript(sink, { safeRoot, contextRoot, cwd }) {
-  const reads = new Map();
-  const transcript = [];
-  const anomalies = [];
-  for (const result of sink.results) {
-    const call = sink.calls.get(result.id) ?? { name: 'unknown', input: {} };
-    const entry = { tool: call.name.replace(/^mcp__gateway__/, ''), input: call.input, result_bytes: result.bytes, is_error: result.is_error, preview: result.text.slice(0, 160) };
-    if (entry.tool === 'Read' && typeof call.input?.file_path === 'string') {
-      const key = readKeyFor(call.input.file_path, { cwd, safeRoot, contextRoot });
-      const lines = result.text.split('\n').map((l) => numbered.exec(l)?.[1]).filter(Boolean).map(Number);
-      const runs = contiguousRuns(lines);
-      const header = /\[lines=(\d+)\]/.exec(result.text);
-      entry.visible_runs = runs;
-      entry.visible_line_count = lines.length;
-      entry.footer_present = READ_FOOTER.test(result.text);
-      if (!result.is_error && !entry.footer_present) { entry.anomaly = 'read result lacks the gateway footer (offloaded, truncated or rewritten)'; anomalies.push({ tool_use_id: result.id, input: call.input, bytes: result.bytes }); }
-      if (key && runs.length && !result.is_error) {
-        const known = reads.get(key) ?? { total: header ? Number(header[1]) : null, spans: [] };
-        known.spans.push(...runs);
-        reads.set(key, known);
-      }
-    }
-    transcript.push(entry);
-  }
-  return { reads, transcript, anomalies };
-}
+// Promoted to production (scripts/read-visibility.mjs): the same tee and attribution now decide credit in review runs.
+export { teeQuery, contiguousRuns, readKeyFor, visibleReadsFromTranscript };
 
 // The only reasons an arm does not start its next workload. Pure so it can be tested without a model.
 export function stopReason({ nominal, consecutiveInfra, anomalies, provider, manifest }) {

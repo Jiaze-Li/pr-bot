@@ -162,6 +162,9 @@ export class ReadOnlyToolGateway {
   constructor(options = {}) {
     this.safeRoot = options.safeRoot ? realDirPath(options.safeRoot) : null;
     this.contextRoot = options.contextRoot ? realDirPath(options.contextRoot) : null;
+    // Optional read-only "before" tree: the merge-base content of the paths this PR changes (materialized by
+    // materialize-safe-tree.mjs with the same safety rules). Read only; never searched, never credited as review coverage.
+    this.baseRoot = options.baseRoot ? realDirPath(options.baseRoot) : null;
     this.cwd = options.cwd ? realDirPath(options.cwd) : process.cwd();
     this.ignorePatterns = Array.isArray(options.ignorePatterns) ? [...options.ignorePatterns] : [];
     const p = (k, d) => positiveInt(options[k], d);
@@ -175,7 +178,7 @@ export class ReadOnlyToolGateway {
     this.maxFileSizeBytes = p('maxFileSizeBytes', DEFAULT_LIMITS.MAX_FILE_SIZE_BYTES);
     this.timeoutMs = p('timeoutMs', DEFAULT_LIMITS.TIMEOUT_MS);
     this.logImpl = typeof options.logImpl === 'function' ? options.logImpl : null;
-    this.readRoots = [this.safeRoot, this.contextRoot].filter(Boolean);
+    this.readRoots = [this.safeRoot, this.baseRoot, this.contextRoot].filter(Boolean);
     this.searchRoots = [this.safeRoot].filter(Boolean);
     // No implicit read permission for review-context: grant exact paths only.
     const contextFiles = options.allowedContextFiles instanceof Set
@@ -186,6 +189,7 @@ export class ReadOnlyToolGateway {
     this.quotaExhausted = false;
     this.rejections = [];
     this.history = [];
+    this.lineChains = new Map(); // file -> { line, col }: a single overlong line continued by column
     this._toolQueue = Promise.resolve();
   }
 
@@ -479,8 +483,13 @@ export class ReadOnlyToolGateway {
       const bytesRead = Buffer.byteLength(text, 'utf8');
       // Evidence for coverage: the real file and the 1-based lines delivered whole in this call (a line cut at either
       // end is never counted). A consumer needs the union of these spans to cover what it requires.
-      const firstWhole = startColumn > 1 ? 1 : 0;
+      // A line continued by column is whole only when the Reads started at column 1 and followed each other without a gap.
+      const chain = this.lineChains.get(filePath);
+      const startsClean = startColumn === 1 || (chain?.line === offset && chain.col === startColumn);
+      const firstWhole = startsClean ? 0 : 1;
       const lastWhole = partialTail ? delivered - 2 : delivered - 1;
+      if (nextColumn > 1 && (nextOffset !== offset || startsClean)) this.lineChains.set(filePath, { line: nextOffset, col: nextColumn });
+      else this.lineChains.delete(filePath);
       const read = { file: filePath, totalLines: all.length, from: lastWhole >= firstWhole ? startIndex + 1 + firstWhole : null, to: lastWhole >= firstWhole ? startIndex + 1 + lastWhole : null };
       this.recordSuccess(TOOL_NAMES.READ, rawInput, bytesRead, truncated || hasMore, { incrementCalls: false, read });
       return { ok: true, content: text, lines: entries.length, totalLines: all.length,

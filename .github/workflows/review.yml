@@ -159,6 +159,24 @@ jobs:
           REVIEW_CONTEXT_DIR: .review-context
         run: node scripts/materialize-safe-tree.mjs
 
+      # Read-only "before" tree: the merge-base content of exactly the paths this PR changes (old and new names of a rename,
+      # deleted files), under the same safety rules. Best effort: without it the review still has the full diff.
+      - name: Materialize old-side snapshot of changed paths
+        if: steps.plan.outputs.run == 'true'
+        continue-on-error: true
+        shell: bash
+        env:
+          HEAD_SHA: ${{ inputs.head_sha }}
+          SOURCE_REPO_DIR: target
+          OUTPUT_DIR: base-target
+          REVIEW_CONTEXT_DIR: .review-context
+        run: |
+          set -euo pipefail
+          merge_base="$(cat .review-context/merge-base.txt)"
+          git -C target diff --no-ext-diff --no-textconv --no-renames --name-only -z "$merge_base" "$HEAD_SHA" > .review-context/base-paths.z
+          HEAD_SHA="$merge_base" ONLY_PATHS_FILE=.review-context/base-paths.z node scripts/materialize-safe-tree.mjs
+          rm -f .review-context/base-paths.z
+
       # Always runs after the plan: it re-reads the PR and the state comment, then reuses, stops, or (only if still
       # needed and allowed) records each attempt durably BEFORE calling the model.
       - name: Run or reuse the review
@@ -196,6 +214,7 @@ jobs:
           REVIEW_TIMEOUT_MS: ${{ vars.REVIEW_TIMEOUT_MS }}
           REVIEW_PARALLELISM: ${{ vars.REVIEW_PARALLELISM }}
           SAFE_REPO_DIR: safe-target
+          BASE_REPO_DIR: base-target
           REVIEW_CONTEXT_DIR: .review-context
         run: node scripts/review.mjs run
 

@@ -25,7 +25,7 @@ There is no round limit or lifetime attempt budget: every legal HEAD can be revi
 
 - `worker/` Cloudflare Worker: verifies the webhook signature and trigger permission, ignores drafts, dispatches `review.yml`.
 - `.github/workflows/review.yml` the one review workflow (plan -> exact-HEAD checkout and safe snapshot -> run).
-- `scripts/review.mjs` the executor; `review-engine.mjs` pure decisions and transitions; `review-contract.mjs` the shared contract; `model-provider.mjs` which model runs and the one fallback slot; `claude-provider.mjs` / `deepseek-provider.mjs` / `gemini-provider.mjs` the model calls; `tool-gateway.mjs` read-only tools; `materialize-safe-tree.mjs` the sanitized snapshot.
+- `scripts/review.mjs` the executor; `review-engine.mjs` pure decisions and transitions; `review-contract.mjs` the shared contract; `model-provider.mjs` which model runs and the one fallback slot; `claude-provider.mjs` / `deepseek-provider.mjs` / `gemini-provider.mjs` the model calls; `tool-gateway.mjs` read-only tools; `read-visibility.mjs` what the model actually saw of a Read (credit follows it, not the Gateway log); `materialize-safe-tree.mjs` the sanitized snapshot (and, in old-side mode, the merge-base content of only the changed paths, read-only under `base-target/`).
 - `scripts/migrate-v1.mjs` + `migrate-v1.yml`: one-time v1 -> v2 migration (delete after the cut-over).
 
 ## Configuration
