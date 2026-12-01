@@ -60,16 +60,18 @@ export function buildFixtureCases() {
   const higherBudget = { ...verifiedThird, attempts_used: 18 };
   add({ name: 'round 3 complete after 18 lifetime calls, READY', state: higherBudget, head: h3, expected: { trusted: true, decision: 'READY' } });
   const adaptive = { ...verifiedThird, attempts_used: 39, attempt_budget: 40 };
-  add({ name: 'adaptive budget: round 3 complete after 39 of 40 calls, READY', state: adaptive, head: h3, expected: { trusted: true, decision: 'READY' } });
-  add({ name: 'adaptive budget: spent attempts exceed recorded allocation', state: { ...adaptive, attempts_used: 41 }, head: h3, expected: { trusted: false, decision: 'WAIT' } });
+  add({ name: 'legacy adaptive budget: round 3 complete after 39 of 40 calls, READY', state: adaptive, head: h3, expected: { trusted: true, decision: 'READY' } });
+  add({ name: 'progress-driven: attempts_used above legacy allocation is still READY', state: { ...adaptive, attempts_used: 41 }, head: h3, expected: { trusted: true, decision: 'READY' } });
   const omittedThird = attempt({ prev: unfixed, head: h3, output: modelOutput() });
-  add({ name: 'round 3 complete, prior P1 omitted, STOPPED', state: omittedThird, head: h3, expected: { trusted: true, decision: decisionOf(omittedThird) } });
+  add({ name: 'round 3 complete, prior P1 omitted, CHANGES_REQUESTED', state: omittedThird, head: h3, expected: { trusted: true, decision: decisionOf(omittedThird) } });
   const docsAfterReady = attempt({ prev: fixed, head: h3, output: modelOutput({ prior: [{ id: 'F001', verification: 'FIXED', evidence: 'original fix still holds on this HEAD' }] }) });
   add({ name: 'round 3 after round-2 READY verifies its previous fix again, READY', state: docsAfterReady, head: h3, expected: { trusted: true, decision: decisionOf(docsAfterReady) } });
   const fourth = planRun({ pr: { state: 'open', draft: false, head_sha: h4 }, requestedHead: h4, read: { kind: 'ok', state: verifiedThird }, now: NOW });
-  if (fourth.action !== 'budget_stop') throw new Error(`policy no longer stops a fourth round: ${fourth.action}`);
-  const budget = stoppedState({ prev: verifiedThird, repo: REPO, prNumber: PR, head: h4, reason: fourth.reason, now: NOW });
-  add({ name: 'three rounds used, fourth HEAD is not reviewed, STOPPED', state: budget, head: h4, expected: { trusted: true, decision: decisionOf(budget) } });
+  if (fourth.action !== 'run') throw new Error(`policy should allow round 4: ${fourth.action}`);
+  const readyFourth = attempt({ prev: verifiedThird, head: h4, output: modelOutput({ prior: [{ id: 'F001', verification: 'FIXED', evidence: 'verified on round 4' }] }) });
+  add({ name: 'round 4 complete on new HEAD, READY', state: readyFourth, head: h4, expected: { trusted: true, decision: decisionOf(readyFourth) } });
+  const stalledStop = stoppedState({ prev: verifiedThird, repo: REPO, prNumber: PR, head: h4, reason: 'repeated attempts made no progress', now: NOW, stalled: true, stopCode: 'no_progress' });
+  add({ name: 'stalled on current HEAD, STOPPED', state: stalledStop, head: h4, expected: { trusted: true, decision: decisionOf(stalledStop) } });
 
   const partial = attempt({ head: h1, output: modelOutput({ findings: [P2], reviewed: ['src/a.js'], unreviewed: ['src/b.js'], complete: false }) });
   add({ name: 'same-round progress with a P2 is IN_PROGRESS, never CHANGES_REQUESTED', state: partial, head: h1, expected: { trusted: true, decision: decisionOf(partial) } });
@@ -102,10 +104,8 @@ export function buildFixtureCases() {
   add({ name: 'same HEAD, merge-base moved, redo complete: READY for the current scope, still one round', state: redone, head: h1, base: moved, expected: { trusted: true, decision: 'READY' } });
   const spent = { ...fixed, attempts_used: MAX_ATTEMPTS };
   const drift = planRun({ pr: { state: 'open', draft: false, head_sha: h2 }, requestedHead: h2, read: { kind: 'ok', state: spent }, now: NOW, mergeBase: moved });
-  if (drift.action !== 'budget_stop' || !drift.rebase) throw new Error(`policy no longer stops an exhausted base drift: ${drift.action}`);
-  const driftStop = stoppedState({ prev: drift.state, repo: REPO, prNumber: PR, head: h2, reason: drift.reason, now: NOW, scope: { ...drift.state.scope, merge_base_sha: drift.rebase } });
-  add({ name: 'budget exhausted after merge-base drift: STOPPED for the current HEAD is reported, never an endless WAIT', state: driftStop, head: h2, base: moved, expected: { trusted: true, decision: 'STOPPED' } });
-  add({ name: 'a STOPPED whose last reviewed merge-base is stale is still reported', state: budget, head: h4, base: moved, expected: { trusted: true, decision: 'STOPPED' } });
+  if (drift.action !== 'run' || !drift.rebase) throw new Error(`policy should allow base drift redo without budget lock: ${drift.action}`);
+  add({ name: 'a STOPPED whose last reviewed merge-base is stale is still reported', state: stalledStop, head: h4, base: moved, expected: { trusted: true, decision: 'STOPPED' } });
 
   const running = claimAttempt({ prev: null, repo: REPO, prNumber: PR, head: h1, scope: SCOPE, now: NOW });
   add({ name: 'review still IN_PROGRESS', state: running, head: h1, expected: { trusted: true, decision: decisionOf(running) } });
