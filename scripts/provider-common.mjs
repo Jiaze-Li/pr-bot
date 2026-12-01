@@ -170,6 +170,58 @@ export async function finishReviewText({ initialText, schema, canRequest, reques
   return { ok: true, structured: repaired.value, repaired: true };
 }
 
+// Per-execution API timing for diagnosis only. Records numbers and enums, never prompts, source, model text or
+// error bodies. The providers are non-streaming, so time-to-first-token, queueing and reasoning time are not
+// observable: they stay null ("unknown") rather than being guessed. `headers_ms` is request start to response
+// headers (queue + generation for a non-streaming reply); `body_ms` is the rest of the read.
+export const TIMING_NOTE = 'non-streaming API: first-token, queue and reasoning split are unknown';
+const MAX_TRACE_TURNS = 30;
+export function createTurnTrace(now = Date.now) {
+  const turns = [];
+  let cur = null;
+  const ms = (from) => Math.max(0, now() - from);
+  return {
+    begin(phase, requestBytes, budgetLeftMs) {
+      cur = {
+        turn: turns.length + 1, phase, request_bytes: intOrNull(requestBytes), budget_left_ms: num(budgetLeftMs),
+        headers_ms: null, body_ms: null, total_ms: null, http_status: null, outcome: 'pending', finish_reason: null,
+        input_tokens: null, output_tokens: null, reasoning_tokens: null, tool_calls: 0, tool_ms: 0, _t0: now(), _th: null,
+      };
+      turns.push(cur);
+    },
+    headers(status) { if (cur) { cur.headers_ms = ms(cur._t0); cur._th = now(); cur.http_status = intOrNull(status); } },
+    end(outcome) {
+      if (!cur) return;
+      cur.total_ms = ms(cur._t0);
+      cur.body_ms = cur._th === null ? null : ms(cur._th);
+      cur.outcome = outcome;
+    },
+    note({ finishReason, inputTokens, outputTokens, reasoningTokens } = {}) {
+      if (!cur) return;
+      if (typeof finishReason === 'string') cur.finish_reason = finishReason.slice(0, 40);
+      cur.input_tokens = num(inputTokens); cur.output_tokens = num(outputTokens); cur.reasoning_tokens = num(reasoningTokens);
+    },
+    async tool(run) {
+      const t0 = now();
+      try { return await run(); } finally {
+        if (cur) { cur.tool_calls += 1; cur.tool_ms += ms(t0); }
+      }
+    },
+    summary() {
+      if (!turns.length) return null;
+      const rows = turns.slice(0, MAX_TRACE_TURNS).map(({ _t0, _th, ...row }) => row);
+      const api = turns.reduce((sum, t) => sum + (t.total_ms ?? 0), 0);
+      const tool = turns.reduce((sum, t) => sum + t.tool_ms, 0);
+      const slowest = turns.reduce((best, t) => ((t.total_ms ?? 0) > (best?.total_ms ?? -1) ? t : best), null);
+      const last = turns[turns.length - 1];
+      return {
+        api_ms: api, tool_ms: tool, requests: turns.length, slowest_turn: slowest?.turn ?? null, slowest_ms: slowest?.total_ms ?? null,
+        last_outcome: last.outcome, note: TIMING_NOTE, truncated: turns.length > MAX_TRACE_TURNS, turns: rows,
+      };
+    },
+  };
+}
+
 export function baseMeta({ provider, model, effort, maxTurns, startedAt, maxBudgetUsd = null }) {
   return {
     provider, requested_model: model, resolved_model: model, effort: effort ?? null, max_turns: maxTurns,

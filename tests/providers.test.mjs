@@ -812,3 +812,91 @@ test('Gemini and DeepSeek enforce maxBudgetUsd across both tool loop and structu
   assert.equal(gmStageB.errorKind, 'budget');
   assert.equal(gmStageB.meta.over_budget, true);
 });
+
+test('timing diagnostics: per-turn API and tool time, phases and tokens, with no prompt or response text', async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const slowGateway = { ...gateway(), async executeTool() { await sleep(15); return { ok: true, content: 'SECRET-SOURCE-TEXT' }; } };
+  const fetchImpl = scriptedFetch([
+    async () => { await sleep(20); return deepseekReply({
+      reasoning: 'SECRET-THINKING', toolCalls: [{ id: 'c1', type: 'function', function: { name: 'Read', arguments: '{"file_path":"src/a.js"}' } }],
+      usage: { prompt_tokens: 100, completion_tokens: 20, completion_tokens_details: { reasoning_tokens: 12 } },
+    }); },
+    deepseekReply({ content: 'not json yet' }),
+    deepseekReply({ content: JSON.stringify(VALID), usage: { prompt_tokens: 50, completion_tokens: 5 } }),
+  ]);
+  const outcome = await runDeepSeek({ prompt: 'SECRET-PROMPT', schema: RESULT_SCHEMA, toolGateway: slowGateway, env, fetchImpl });
+  assert.equal(outcome.ok, true, outcome.error);
+  const t = outcome.meta.timing;
+  assert.equal(t.requests, outcome.meta.num_turns);
+  assert.deepEqual(t.turns.map((x) => x.phase), ['explore', 'explore', 'final'].slice(0, t.requests));
+  assert.ok(t.turns[0].total_ms >= 15 && t.turns[0].headers_ms >= 15, 'request wall time is measured');
+  assert.ok(t.turns[0].tool_ms >= 10 && t.turns[0].tool_calls === 1, 'tool time is attributed to the turn that asked for it');
+  assert.ok(t.tool_ms >= 10 && t.api_ms >= t.turns[0].total_ms);
+  assert.equal(t.turns[0].input_tokens, 100);
+  assert.equal(t.turns[0].reasoning_tokens, 12);
+  assert.ok(t.turns.every((x) => x.outcome === 'ok' && x.request_bytes > 0 && x.budget_left_ms > 0));
+  assert.match(t.note, /unknown/);
+  assert.doesNotMatch(JSON.stringify(t), /SECRET/, 'timing never carries prompts, source or model text');
+});
+
+test('timing diagnostics: timeout, HTTP and body failures are classified per turn, for both providers', async () => {
+  const timeout = () => { throw Object.assign(new Error('aborted'), { name: 'TimeoutError' }); };
+  const a = await runDeepSeek({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env, fetchImpl: timeout });
+  assert.equal(a.errorKind, 'timeout');
+  assert.equal(a.meta.timing.last_outcome, 'timeout_before_headers');
+  assert.equal(a.meta.timing.turns[0].headers_ms, null, 'no headers arrived: unknown, not zero');
+
+  const slowBody = { ok: true, status: 200, json: async () => { throw Object.assign(new Error('aborted'), { name: 'TimeoutError' }); }, text: async () => '' };
+  const b = await runGemini({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: geminiEnv, fetchImpl: async () => slowBody });
+  assert.equal(b.errorKind, 'timeout');
+  assert.equal(b.meta.timing.last_outcome, 'timeout_reading_body');
+  assert.ok(b.meta.timing.turns[0].headers_ms !== null && b.meta.timing.turns[0].body_ms !== null);
+
+  const c = await runDeepSeek({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env, fetchImpl: async () => response({ error: 'quota' }, 429) });
+  assert.equal(c.meta.timing.last_outcome, 'http_429');
+  assert.equal(c.meta.timing.turns[0].http_status, 429);
+
+  const d = await runDeepSeek({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: {} , fetchImpl: timeout });
+  assert.equal(d.meta.timing, undefined, 'a config failure makes no request, so there is no timing');
+});
+
+// ---------------------------------------------------------------- cancellation
+
+test('cancel signal reaches the DeepSeek and Gemini requests and ends the call as a failure', async () => {
+  for (const [run, e, name] of [[runDeepSeek, env, 'DeepSeek'], [runGemini, geminiEnv, 'Gemini']]) {
+    const controller = new AbortController();
+    let seen = null;
+    const fetchImpl = (url, init) => new Promise((resolve, reject) => {
+      seen = init.signal;
+      init.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+    });
+    const pending = run({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: e, fetchImpl, timeoutMs: 60_000, signal: controller.signal });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(seen.aborted, false, name);
+    controller.abort();
+    const outcome = await pending;
+    assert.equal(seen.aborted, true, name);
+    assert.equal(outcome.ok, false, name);
+  }
+});
+
+test('cancel signal aborts the Claude query', async () => {
+  const { runClaude } = await import('../scripts/claude-provider.mjs');
+  const controller = new AbortController();
+  let abortSignal = null;
+  const pending = runClaude({
+    prompt: 'p', schema: RESULT_SCHEMA, maxTurns: 3, timeoutMs: 60_000, env: { CLAUDE_CODE_OAUTH_TOKEN: 't', PATH: '/usr/bin' }, signal: controller.signal,
+    toolGateway: { getMcpToolNames: () => [], createMcpServer: () => ({}) },
+    queryImpl: async function* ({ options }) {
+      abortSignal = options.abortController.signal;
+      await new Promise((_, reject) => abortSignal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
+      yield null;
+    },
+  });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(abortSignal.aborted, false);
+  controller.abort();
+  const outcome = await pending;
+  assert.equal(abortSignal.aborted, true);
+  assert.equal(outcome.ok, false);
+});

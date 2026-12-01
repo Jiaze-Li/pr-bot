@@ -16,13 +16,14 @@ const failure = (errorKind, error, meta) => ({ ok: false, errorKind, error: Stri
 // -> { ok, structured, errorKind, error, meta: { resolved_model, num_turns, duration_ms, cost_usd_nominal, input_tokens, output_tokens } }
 export async function runClaude({
   prompt, schema, toolGateway, cwd = process.cwd(), env = process.env, maxTurns, maxBudgetUsd, timeoutMs,
-  model = DEFAULT_MODEL, effort = DEFAULT_EFFORT, queryImpl = null,
+  model = DEFAULT_MODEL, effort = DEFAULT_EFFORT, queryImpl = null, signal = null,
 }) {
   if (!toolGateway) throw new Error('a tool gateway is required: the model never gets native tools');
   if (!queryImpl && !env?.CLAUDE_CODE_OAUTH_TOKEN) return failure('config', 'CLAUDE_CODE_OAUTH_TOKEN is not set', { max_turns: maxTurns });
   const query = queryImpl || (await import('@anthropic-ai/claude-agent-sdk')).query;
   const abortController = new AbortController();
   const timer = setTimeout(() => abortController.abort(), Math.max(1000, timeoutMs));
+  if (signal) { if (signal.aborted) abortController.abort(); else signal.addEventListener('abort', () => abortController.abort(), { once: true }); }
   const names = toolGateway.getMcpToolNames('gateway');
   const startedAt = Date.now();
   let resolvedModel = null;
