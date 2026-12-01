@@ -391,7 +391,8 @@ test('no progress on one HEAD stops by itself and says what is unreviewed; same-
   const none = scriptedProvider((c) => model.ok({ assigned: c.assigned, reviewed: [], unreviewed: c.assigned, complete: false }));
   const r = await review({ gh, provider: none, ctx });
   assert.equal(r.status, 'STOPPED');
-  assert.ok(none.calls.length <= 2);
+  assert.ok(none.calls.length <= 3 * 3, 'bounded: no file is reviewed more than UNIT_LIMIT times without credit');
+  assert.deepEqual(Object.values(stateOf(gh).unit_failures), [3, 3, 3]);
   assert.match(stateOf(gh).reason, /no progress/);
   assert.match(stateOf(gh).reason, /3 of 3 file\(s\) not yet reviewed/);
   const again = scriptedProvider(all);
@@ -627,7 +628,7 @@ test('updating mutable test/implementation report in PR body does not invalidate
   const base = { title: 'Fix bug', body: '## Requirements\nMust handle null.\n\n## Test Results\nPassed 10 tests.' };
   const updatedReport = { title: 'Fix bug', body: '## Requirements\nMust handle null.\n\n## Test Results\nPassed 12 tests.' };
   const updatedReq = { title: 'Fix bug', body: '## Requirements\nMust handle null and empty.\n\n## Test Results\nPassed 12 tests.' };
-  assert.equal(requirementsHash(base), requirementsHash(updatedReport));
+  assert.notEqual(requirementsHash(base), requirementsHash(updatedReport), 'headings alone never mark a report; only explicit markers do');
   assert.notEqual(requirementsHash(base), requirementsHash(updatedReq));
 
   const markedA = { title: 'T', body: 'Req A\n<!-- pr-bot:report:begin -->old report<!-- pr-bot:report:end -->' };
@@ -683,4 +684,33 @@ test('historical P3 is dedup identity, not a re-verification task; an actual P2 
   assert.equal(stateOf(gh).findings[0].id, previous.id);
   assert.equal(stateOf(gh).findings[0].severity, 'P2');
   assert.equal(stateOf(gh).status, 'CHANGES_REQUESTED', 'escalated P2 blocks the round');
+});
+
+test('one stuck file is parked after UNIT_LIMIT results; every other file is still reviewed; never READY', async () => {
+  const gh = fakeGithub(), ctx = makeContext(files(12));
+  const stuck = 'src/f00.js';
+  const provider = scriptedProvider(c => model.ok({ assigned: c.assigned,
+    reviewed: c.assigned.filter((f) => f !== stuck), unreviewed: c.assigned.filter((f) => f === stuck), complete: !c.assigned.includes(stuck) }));
+  let r = await review({ gh, provider, ctx });
+  while (r.continuationAttempt) r = await review({ gh, provider, ctx });
+  const st = stateOf(gh);
+  assert.equal(st.status, 'STOPPED');
+  assert.equal(st.stop_code, 'no_progress');
+  assert.match(st.reason, /f00/);
+  assert.equal(st.reviewed_files.length, 11, 'all other files kept their credit');
+  assert.equal(Object.values(st.unit_failures)[0], 3);
+});
+
+test('a historical state that really contains attempt_budget migrates and keeps writing (raw JSON, not re-rendered)', async () => {
+  const changed = files(5);
+  const gh = fakeGithub({ head: sha('b') });
+  const seed = { schema_version: 2, repo: REPO, pr_number: PR, head_sha: gh.head, status: 'STOPPED', stop_code: 'budget', reason: 'old budget stop',
+    completed_rounds: 3, completed_head_sha: sha('a'), attempts_used: 32, attempt_budget: 32, stalled_attempts: 0,
+    scope: makeScope({ mergeBase: MERGE_BASE, files: changed }), reviewed_files: [], findings: [], updated_at: '2026-12-01T00:00:00.000Z' };
+  const raw = `<!-- agent-delivery:v1 -->\n\`\`\`json\n${JSON.stringify(seed, null, 2)}\n\`\`\`\n`;
+  gh.comments.push({ id: '9', source: 'issue', type: 'Bot', login: BOT_LOGIN, body: raw });
+  const r = await review({ gh, provider: scriptedProvider(all), ctx: makeContext(changed) });
+  assert.equal(r.status, 'READY');
+  assert.equal(stateOf(gh).attempt_budget, undefined);
+  assert.ok(stateOf(gh).attempts_used > 32);
 });

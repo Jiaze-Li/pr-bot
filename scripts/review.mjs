@@ -15,7 +15,7 @@ import {
   BOT_LOGIN, MAX_TRACKED_FILES, STALL_LIMIT, commitStatusFor, isBlocking, parseComment, readState, renderComment,
 } from './review-contract.mjs';
 import {
-  BATCH_LIMITS, applyBatch, claimAttempt, concludeRound, discardAttempt, failAttempt, getCoveredFiles, isCovered, makeScope, maxReadCalls, countBatches, nextBatch, nextUncoveredSegment, overflowState, sameScope,
+  BATCH_LIMITS, UNIT_LIMIT, applyBatch, claimAttempt, concludeRound, discardAttempt, failAttempt, getCoveredFiles, isCovered, makeScope, maxReadCalls, countBatches, nextBatch, nextUncoveredSegment, overflowState, sameScope,
   parseBatchOutput, planRun, readCallsFor, readCovers, stopRun, stoppedState, pauseRun, matchesContinuation,
 } from './review-engine.mjs';
 import { DEFAULT_IGNORE, assertDiffCoverage, decodeGitPath, matchesIgnore, parseIgnorePatterns, splitDiffByFile } from './review-shards.mjs';
@@ -103,6 +103,7 @@ export function createStateStore({ github, botLogin, repo, prNumber, commentId =
     get commentId() { return id; },
     async write(state) {
       const body = renderComment(state);
+      const written = parseComment(body).value; // what GitHub will hold (retired fields are not emitted)
       let lastError;
       for (let tryNo = 1; tryNo <= 3; tryNo += 1) {
         try {
@@ -115,7 +116,7 @@ export function createStateStore({ github, botLogin, repo, prNumber, commentId =
           } else {
             id = await github.createComment(body);
           }
-          last = state;
+          last = written;
           return;
         } catch (error) {
           if (error instanceof StateWriteError) throw error;
@@ -123,10 +124,10 @@ export function createStateStore({ github, botLogin, repo, prNumber, commentId =
           // The response may have been lost after the write landed: look before writing again.
           try {
             if (id) {
-              if (same(stateOf(await github.getComment(id)), state)) { last = state; return; }
+              if (same(stateOf(await github.getComment(id)), written)) { last = written; return; }
             } else {
               const read = readState(await github.readRecords(), { botLogin, repo, prNumber });
-              if (read.kind === 'ok' && same(read.state, state)) { id = read.commentId; last = state; return; }
+              if (read.kind === 'ok' && same(read.state, written)) { id = read.commentId; last = written; return; }
             }
           } catch { /* unreadable: fall through to the retry */ }
         }
@@ -571,12 +572,17 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
     const keepScope = current && current.head_sha === head && sameScope(current.scope, scope);
     const reviewed = keepScope ? getCoveredFiles(current, scopeFiles) : new Set();
     const remaining = (revision?.files ?? scopeFiles).filter((file) => !reviewed.has(file));
+    // Parked units (UNIT_LIMIT accepted results without new credit) are skipped so the rest can finish; they keep this HEAD from READY.
+    const parked = new Set(keepScope ? Object.entries(current.unit_failures ?? {}).filter(([, n]) => n >= UNIT_LIMIT).map(([i]) => sortedScope[Number(i)]) : []);
+    const workable = remaining.filter((file) => !parked.has(file));
     const attemptsUsed = current?.attempts_used ?? 0;
     const stalled = keepScope ? current.stalled_attempts : 0;
     const noProvidersLeft = unavailableProviders.has('primary') && (!provider.canFallback || unavailableProviders.has('fallback'));
+    const allParked = remaining.length > 0 && workable.length === 0;
     const hardStop = noProvidersLeft ? ['technical_failure', 'No available model provider remains in this run (quota or service unavailable)']
+      : allParked ? ['no_progress', `Every remaining file made no progress after ${UNIT_LIMIT} reviews (${remaining.slice(0, 3).join(', ')}${remaining.length > 3 ? ', ...' : ''})`]
       : stalled >= STALL_LIMIT ? [lastFailureKind === 'technical_failure' ? 'technical_failure' : 'no_progress', 'Repeated attempts on this HEAD made no progress']
-      : consecutiveUnproductive >= RUN_LIMITS.maxConsecutiveFailures ? [lastFailureKind || 'no_progress', `${consecutiveUnproductive} consecutive attempts made no progress (${lastFailureKind === 'technical_failure' ? 'latest attempt failed to execute' : 'latest result added no evidence'})`] : null;
+      : lastFailureKind === 'technical_failure' && consecutiveUnproductive >= RUN_LIMITS.maxConsecutiveFailures ? [lastFailureKind || 'no_progress', `${consecutiveUnproductive} consecutive attempts made no progress (${lastFailureKind === 'technical_failure' ? 'latest attempt failed to execute' : 'latest result added no evidence'})`] : null;
     const sliceReason = modelCalls >= RUN_LIMITS.maxAttempts ? `This run used its ${RUN_LIMITS.maxAttempts} attempts`
       : now() - startedAt > RUN_LIMITS.maxWallMs ? 'This run reached its time limit' : null;
     const activeChunks = revision?.chunks ?? byPath;
@@ -609,7 +615,7 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
     pendingFallback = null;
     if (!batch) {
       batchNo += 1;
-      const assigned = nextBatch({ remaining, ...batchOptions, shrink });
+      const assigned = nextBatch({ remaining: workable, ...batchOptions, shrink });
       let diffText;
       let needsRead;
       let segment = null;

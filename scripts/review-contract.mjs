@@ -127,6 +127,14 @@ export function validateState(state, expected = {}) {
       }
     }
   }
+  if (state.unit_failures !== undefined) {
+    if (!state.unit_failures || typeof state.unit_failures !== 'object' || Array.isArray(state.unit_failures)) errors.push('unit_failures must be an object');
+    else if (scope) {
+      for (const [k, n] of Object.entries(state.unit_failures)) {
+        if (!/^\d+$/.test(k) || Number(k) >= scope.total_files || !Number.isInteger(n) || n < 1) errors.push(`unit_failures entry ${k} is malformed`);
+      }
+    }
+  }
   if (!Array.isArray(state.findings)) errors.push('findings must be an array');
   else {
     if (state.findings.length > MAX_FINDINGS) errors.push('too many findings');

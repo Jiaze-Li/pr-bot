@@ -104,6 +104,7 @@ export function stoppedState({ prev, repo, prNumber, head, scope, reason, now, s
     reviewed_files: keep ? [...(prev.reviewed_files ?? [])] : [],
     ...(keep && prev.coverage_bitset !== undefined ? { coverage_bitset: prev.coverage_bitset } : {}),
     ...(keep && prev.partial_spans ? { partial_spans: prev.partial_spans } : {}),
+    ...(keep && prev.unit_failures ? { unit_failures: prev.unit_failures } : {}),
     findings: (prev?.findings ?? []).map((f) => ({ ...f })), updated_at: iso(now),
   };
 }
@@ -121,6 +122,7 @@ export function claimAttempt({ prev, repo, prNumber, head, scope, now, spend = t
     reviewed_files: keep ? [...(prev.reviewed_files ?? [])] : [],
     ...(keep && prev.coverage_bitset !== undefined ? { coverage_bitset: prev.coverage_bitset } : {}),
     ...(keep && prev.partial_spans ? { partial_spans: JSON.parse(JSON.stringify(prev.partial_spans)) } : {}),
+    ...(keep && prev.unit_failures ? { unit_failures: { ...prev.unit_failures } } : {}),
     // Blocking findings need fresh evidence on a new HEAD/scope. Preserve historical P3s as suggestions,
     // not a verification assignment; their checked HEAD remains honest.
     findings: (prev?.findings ?? []).map((f) => (f.severity === 'P3' ? { ...f, ...(!keep && f.checked_head_sha === head ? { checked_head_sha: null } : {}) } : f.checked_head_sha === head && keep ? { ...f } : { ...f, verification: 'OPEN', ...(f.checked_head_sha === head ? { checked_head_sha: null } : {}) })),
@@ -170,6 +172,8 @@ export function isCovered(state, scopeFiles) {
   const reviewed = getCoveredFiles(state, scopeFiles);
   return scopeFiles.every((file) => reviewed.has(file));
 }
+
+export const UNIT_LIMIT = 3; // accepted results without new credit before one file is parked
 
 export function mergeSpans(spans) {
   if (!spans?.length) return [];
@@ -341,15 +345,30 @@ export function applyBatch({ state, assigned, output, needsRead, reads, now, sco
   });
   const fileAdvanced = [...nextCovered].some((p) => !prevCovered.has(p));
   const progress = fileAdvanced || segmentAdvanced || verifiedBlocker;
+  // Work-unit circuit breaker: a file that gets no new credit in UNIT_LIMIT accepted results is parked, so it cannot block the rest.
+  const unitFailures = { ...(state.unit_failures ?? {}) };
+  let newlyBlocked = false;
+  if (sortedScope) {
+    for (const file of assigned) {
+      const idx = String(sortedScope.indexOf(file));
+      if (idx === '-1') continue;
+      const advanced = (nextCovered.has(file) && !prevCovered.has(file)) || (segment?.file === file && segmentAdvanced);
+      if (advanced) { delete unitFailures[idx]; continue; }
+      unitFailures[idx] = (unitFailures[idx] ?? 0) + 1;
+      if (unitFailures[idx] === UNIT_LIMIT) newlyBlocked = true;
+    }
+  }
   const useBitset = sortedScope && sortedScope.length > BITSET_THRESHOLD;
   const next = {
     ...state,
     findings,
     reviewed_files: useBitset ? [] : [...nextCovered].sort(),
-    stalled_attempts: progress ? 0 : state.stalled_attempts + 1,
+    stalled_attempts: progress || newlyBlocked ? 0 : state.stalled_attempts + 1,
     updated_at: iso(now),
     claimed_at: iso(now),
   };
+  if (Object.keys(unitFailures).length > 0) next.unit_failures = unitFailures;
+  else delete next.unit_failures;
   if (useBitset) {
     const indices = [...nextCovered].map((p) => sortedScope.indexOf(p)).filter((i) => i >= 0);
     next.coverage_bitset = encodeBitset(indices, sortedScope.length);
@@ -379,7 +398,7 @@ export function concludeRound(state, now, revision = null) {
     ? { ...f, verification: 'UNCERTAIN', checked_head_sha: head } : { ...f }));
   const round = state.completed_rounds + 1;
   const blocking = findings.filter(isBlocking);
-  const { claimed_at, continuation_pending, stop_code, coverage_bitset, partial_spans, ...rest } = state; // eslint-disable-line no-unused-vars
+  const { claimed_at, continuation_pending, stop_code, coverage_bitset, partial_spans, unit_failures, ...rest } = state; // eslint-disable-line no-unused-vars
   const next = { ...rest, findings, completed_rounds: round, completed_head_sha: head, reviewed_files: [], stalled_attempts: 0, updated_at: iso(now) };
   if (state.scope.requirements_sha256) next.completed_baseline = { ...state.scope, head_sha: head, review_kind: revision ? 'revision' : 'full', ...(revision ?? {}) };
   const coverage = revision ? `revision reviewed ${revision.reviewed_paths.length} of ${state.scope.total_files} files directly; prior coverage retained after impact verification` : `all ${state.scope.total_files} reviewable file(s) were covered`;

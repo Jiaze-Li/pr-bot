@@ -10,7 +10,6 @@ export function allocateAttempts(initialBatches) {
 
 const REPORT_BEGIN = '<!-- pr-bot:report:begin -->';
 const REPORT_END = '<!-- pr-bot:report:end -->';
-const TRAILING_REPORT_RE = /\n##\s+(?:Implementation Report|Test Results|Test Report|Verification Report|实施报告|测试结果|验证报告)\s*\n[\s\S]*$/i;
 
 // Separate formal requirement contract from mutable implementation/test reports.
 // Conservatively falls back to the full body on malformed markers or empty contract.
@@ -25,11 +24,6 @@ export function extractRequirementsContract(body) {
     if (end < start) return raw;
     const stripped = `${raw.slice(0, start)}${raw.slice(end + REPORT_END.length)}`.trim();
     return stripped.length ? stripped : raw;
-  }
-  const match = TRAILING_REPORT_RE.exec(raw);
-  if (match && !/\n##\s+/.test(match[0].slice(1).replace(/^##[^\n]*\n/, ''))) {
-    const stripped = raw.slice(0, match.index).trim();
-    if (stripped.length) return stripped;
   }
   return raw;
 }
