@@ -9,15 +9,31 @@ import {
 
 // A claimed attempt with no result for this long is a crashed or killed run. Above the workflow's job timeout.
 export const IN_PROGRESS_TIMEOUT_MS = 50 * 60 * 1000;
+// ASSUMPTION, not a measured SDK guarantee: a Read result of at most MODEL_READ_BYTES reaches a Claude model inline.
+// #140 observed ~30-38 KB credited and 56-74 KB not (large results were offloaded to a file the model cannot open), so the
+// Claude path caps every Gateway Read at this size and the planner budgets with it. Whether a result really reached the
+// model is NOT inferred from this number: it is checked from the transcript (read-visibility.mjs) before credit is given.
+export const MODEL_READ_BYTES = 32_000;
 export const BATCH_LIMITS = Object.freeze({
   // One unified per-batch diff budget. There is no smaller per-file threshold that forces a HEAD-file read.
   maxFiles: 10, targetBytes: 70_000,
-  // Capacity must match the call budget: one Read yields at most ~200 KB of a diff (the gateway caps a call at 256 KB
-  // including line numbers), and a model attempt keeps `reservedTurns` for orientation and writing the result.
-  readChunkBytes: 200_000, reservedTurns: 4,
+  // Capacity must match the call budget: one Read delivers at most MODEL_READ_BYTES including its line numbers, header and
+  // footer (~1 KB reserved for them), and a model attempt keeps `reservedTurns` for orientation and writing the result.
+  readChunkBytes: MODEL_READ_BYTES - 1_000, reservedTurns: 4,
 });
+// Bytes the model receives for a diff block: its text plus one "<n>: " prefix per line. The planner budgets with this, not
+// with the raw size, so a file of many short lines is not underestimated.
+export function deliveryBytes(chunk) {
+  const lines = Math.max(1, chunk.endLine - chunk.startLine + 1);
+  return chunk.bytes + lines * (String(chunk.endLine).length + 2);
+}
 export const readCallsFor = (bytes) => Math.ceil(bytes / BATCH_LIMITS.readChunkBytes);
 export const maxReadCalls = (maxTurns) => Math.max(1, maxTurns - BATCH_LIMITS.reservedTurns);
+// One segment may use at most half of the read-call budget, leaving the other half for context reads and finalization.
+export const segmentReadCalls = (turnReads) => Math.max(1, Math.floor(turnReads / 2));
+export const maxSegmentBytes = (turnReads) => segmentReadCalls(turnReads) * BATCH_LIMITS.readChunkBytes;
+// A segment that earned no credit is retried at half the size per accepted no-credit result (bounded by UNIT_LIMIT).
+export const shrunkSegmentBytes = (turnReads, failures) => Math.max(1, Math.floor(maxSegmentBytes(turnReads) / 2 ** Math.max(0, failures)));
 
 const SEVERITY_RANK = { P0: 0, P1: 1, P2: 2, P3: 3 };
 // Same-HEAD evidence wins over uncertainty. OPEN is newly reported failure evidence.
@@ -190,32 +206,53 @@ export function mergeSpans(spans) {
 
 const countSpanLines = (spans) => mergeSpans(spans).reduce((sum, [a, b]) => sum + (b - a + 1), 0);
 
-// Deterministic line-range segmentation for oversized per-file diff blocks.
-export function planFileSegments(chunk, maxSegmentBytes) {
+// Deterministic line-range segmentation for oversized per-file diff blocks. Sizes are DELIVERY bytes (text plus line-number
+// prefixes), so a segment always fits the number of Reads it was budgeted for. A segment holds at least one whole line.
+function chunkLines(chunk) {
   const lines = String(chunk.text ?? '').split('\n');
   if (lines.at(-1) === '') lines.pop();
+  return lines.map((line, i) => Buffer.byteLength(`${chunk.startLine + i}: ${line}\n`, 'utf8'));
+}
+
+export function planFileSegments(chunk, maxSegmentBytes) {
+  const sizes = chunkLines(chunk);
   const segments = [];
   let segStart = chunk.startLine;
   let segBytes = 0;
-  for (let i = 0; i < lines.length; i += 1) {
-    const lineBytes = Buffer.byteLength(`${lines[i]}\n`, 'utf8');
+  for (let i = 0; i < sizes.length; i += 1) {
     const lineNo = chunk.startLine + i;
-    if (segBytes > 0 && segBytes + lineBytes > maxSegmentBytes) {
+    if (segBytes > 0 && segBytes + sizes[i] > maxSegmentBytes) {
       segments.push({ from: segStart, to: lineNo - 1, bytes: segBytes });
       segStart = lineNo;
       segBytes = 0;
     }
-    segBytes += lineBytes;
+    segBytes += sizes[i];
   }
-  if (segBytes > 0 || segments.length === 0) {
-    segments.push({ from: segStart, to: chunk.endLine, bytes: segBytes });
-  }
+  if (segBytes > 0 || segments.length === 0) segments.push({ from: segStart, to: chunk.endLine, bytes: segBytes });
   return segments;
 }
 
+// The next segment starts at the first line not yet credited and extends up to maxSegmentBytes, never into a span that is
+// already credited. Boundaries are derived from the saved spans, not from a fixed grid, so state written with a different
+// (older, larger or smaller) segment size still resumes without losing or repeating credited lines.
 export function nextUncoveredSegment(chunk, coveredSpans, maxSegmentBytes) {
-  const segments = planFileSegments(chunk, maxSegmentBytes);
-  return segments.find((seg) => !spansCover(coveredSpans ?? [], seg.from, seg.to)) ?? null;
+  const covered = mergeSpans(coveredSpans ?? []);
+  const sizes = chunkLines(chunk);
+  let from = null;
+  for (let line = chunk.startLine; line <= chunk.endLine; line += 1) {
+    if (!covered.some(([a, b]) => a <= line && line <= b)) { from = line; break; }
+  }
+  if (from === null) return null;
+  const stop = covered.find(([a]) => a > from)?.[0] ?? chunk.endLine + 1;
+  let to = from;
+  let bytes = 0;
+  for (let line = from; line < stop; line += 1) {
+    const size = sizes[line - chunk.startLine] ?? 0;
+    if (bytes > 0 && bytes + size > maxSegmentBytes) break;
+    bytes += size;
+    to = line;
+  }
+  return { from, to, bytes };
 }
 
 // ---------------------------------------------------------------- one model result -> state

@@ -54,7 +54,7 @@ test('transcript-derived visibility drops spans the SDK replaced by a preview, a
   assert.deepEqual(creditedFiles({ assigned: ['x.py'], coverage, needsRead: need, reads: seen }), ['x.py']);
 
   const hidden = visibleReadsFromTranscript(offloaded, { safeRoot: safe, contextRoot: ctx }).reads;
-  assert.deepEqual(hidden.get('ctx:pr.diff').spans, [[1, 2]]);
+  assert.deepEqual(hidden.get('ctx:pr.diff').spans, [[1, 1]], 'only lines literally present count, and the last line of an altered result may be cut');
   assert.deepEqual(creditedFiles({ assigned: ['x.py'], coverage, needsRead: need, reads: hidden }), [], 'a model claiming review of unseen lines gets no credit');
   assert.deepEqual(creditedFiles({ assigned: ['x.py'], coverage, needsRead: need, reads: gatewayReads }), ['x.py'], 'the gateway log alone WOULD have credited it (the round-1 D/B2 risk)');
 });
