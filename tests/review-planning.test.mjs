@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateAttempts, requirementsHash, revisionCandidates } from '../scripts/review-planning.mjs';
+import { allocateAttempts, requirementsHash, revisionCandidates, revisionProof } from '../scripts/review-planning.mjs';
 import { attemptLimit, validateState, renderComment, BOT_LOGIN } from '../scripts/review-contract.mjs';
 import { makeScope, countBatches, planBatches, BATCH_LIMITS } from '../scripts/review-engine.mjs';
-import { createGithubClient, loadContext } from '../scripts/review.mjs';
+import { createGithubClient, loadContext, runReview } from '../scripts/review.mjs';
 import { MERGE_BASE, PR, REPO, fakeGithub, makeContext, contextFiles, model, review, scriptedProvider, sha } from './helpers/harness.mjs';
 
 test('allocation is proportional, bounded and deterministic', () => {
@@ -121,7 +121,7 @@ const prepare = async () => {
   return { gh, ctx, initial };
 };
 const fixed = [{ id: 'F001', verification: 'FIXED', evidence: 'Current retry includes the final record.' }];
-const impact = { reuse_safe: true, evidence: 'The retry change preserves the caller contract and all saved record invariants in src/b.js.', checked_paths: ['src/b.js'] };
+const impact = { reuse_safe: true, scope: 'cross_file', evidence: 'The retry change preserves the caller contract and all saved record invariants in src/b.js.', checked_paths: ['src/b.js'] };
 test('revision completes using actual candidate coverage and related read-backed impact evidence', async () => {
   const { gh, ctx } = await prepare();
   const provider = scriptedProvider(c => {
@@ -181,6 +181,138 @@ test('an explicitly incomplete impact assessment cannot conclude a revision', as
   assert.deepEqual([...new Set(provider.calls.flatMap(c => c.assigned))].sort(), related);
   assert.equal(gh.state_().state.completed_baseline.review_kind, 'full');
 });
+
+const deltaText = (file, old = 'old-guidance', next = 'corrected-guidance') =>
+  'diff --git a/' + file + ' b/' + file + '\nindex 1111111..2222222 100644\n--- a/' + file + '\n+++ b/' + file + '\n@@ -1 +1 @@\n-' + old + '\n+' + next + '\n';
+const docPaths = ['README.md', 'src/a.js', 'src/b.js', 'src/c.js'];
+async function prepareDocRevision({ delta = deltaText('README.md'), range = sha('a') + ' ' + sha('b'), changed = ['README.md'], findings = [] } = {}) {
+  const gh = fakeGithub();
+  const store = contextFiles(docPaths);
+  const ctx = () => loadContext({ contextRoot: 'unused', readFile: name => store[name] ?? '' });
+  const first = scriptedProvider(c => model.ok({ assigned: c.assigned, findings }));
+  await review({ gh, ctx, provider: first });
+  gh.head = sha('b');
+  gh.getRevisionComparison = async () => compare(sha('a'), changed);
+  store['revision-range.txt'] = range + '\n';
+  store['revision.diff'] = delta;
+  return { gh, ctx, store };
+}
+const localImpact = { reuse_safe: true, scope: 'local', evidence: 'The current README guidance was clarified without changing the interface, configuration semantics or execution behavior.', checked_paths: ['README.md'] };
+
+test('one-line README revision uses exact delta and relevant current Read without reviewing other files', async () => {
+  const { gh, ctx } = await prepareDocRevision();
+  const provider = scriptedProvider(c => {
+    assert.match(c.prompt, /complete baseline-to-current-HEAD delta: README.md/);
+    assert.match(c.prompt, /-old-guidance\n\+corrected-guidance/);
+    assert.doesNotMatch(c.prompt, /^diff --git a\/src\//m);
+    const out = model.ok({ assigned: c.assigned, readPaths: ['README.md'] });
+    out.structured.revision_impact = localImpact;
+    return out;
+  });
+  assert.equal((await review({ gh, ctx, provider })).status, 'READY');
+  assert.equal(provider.calls.length, 1);
+  assert.deepEqual(provider.calls[0].assigned, ['README.md']);
+  const done = gh.state_().state;
+  assert.equal(done.completed_baseline.review_kind, 'revision');
+  assert.deepEqual(done.completed_baseline.impact_checked_paths, ['README.md']);
+  assert.ok(validateState(done).ok);
+});
+
+test('failed reuse never retains delta-only coverage; full review includes that path and explains rejection', async () => {
+  for (const [verdict, reads, reason] of [
+    [{ ...localImpact, reuse_safe: false, scope: 'uncertain' }, ['README.md'], 'reuse_not_affirmed'],
+    [localImpact, [], 'impact_read_evidence_missing'],
+    [{ ...localImpact, checked_paths: ['src/a.js'] }, ['src/a.js'], 'local_changed_path_not_read'],
+    [{ ...localImpact, scope: 'cross_file' }, ['README.md'], 'cross_file_read_missing'],
+  ]) {
+    const { gh, ctx } = await prepareDocRevision();
+    const logs = [];
+    const provider = scriptedProvider(c => {
+      const out = model.ok({ assigned: c.assigned, readPaths: reads });
+      if (c.n === 1) out.structured.revision_impact = verdict;
+      return out;
+    });
+    const result = await runReview({ env: { TARGET_REPO: REPO, PR_NUMBER: String(PR), HEAD_SHA: gh.head }, github: gh, provider, loadCtx: ctx, log: x => logs.push(x) });
+    assert.equal(result.status, 'READY');
+    assert.equal(provider.calls.length, 2);
+    assert.deepEqual(provider.calls[0].assigned, ['README.md']);
+    assert.deepEqual([...provider.calls[1].assigned].sort(), [...docPaths].sort());
+    assert.equal(gh.state_().state.completed_baseline.review_kind, 'full');
+    assert.ok(logs.some(l => l.includes('"revision_reuse":"' + reason + '"')));
+    const newHeadWrites = gh.writtenStates().filter(x => x.head_sha === gh.head && x.status === 'IN_PROGRESS');
+    assert.ok(newHeadWrites.every(x => !x.reviewed_files.includes('README.md')), 'delta-only credit must not reach the state comment');
+  }
+});
+
+test('optional delta rejects stale range, extra or missing paths, mode changes, binary and oversized content', async () => {
+  const variants = [
+    { range: sha('c') + ' ' + sha('b') },
+    { range: sha('a') + ' ' + sha('c') },
+    { delta: deltaText('README.md') + deltaText('src/a.js') },
+    { delta: deltaText('README.md'), changed: ['README.md', 'src/a.js'] },
+    { delta: deltaText('README.md').replace('index 1111111..2222222 100644', 'old mode 100644\nnew mode 100755\nindex 1111111..2222222') },
+    { delta: deltaText('README.md').replace('index 1111111..2222222 100644', 'index 1111111..2222222 120000') },
+    { delta: 'diff --git a/README.md b/README.md\nBinary files a/README.md and b/README.md differ\n' },
+    { delta: deltaText('README.md', 'old', 'x'.repeat(BATCH_LIMITS.targetBytes + 1)) },
+    { delta: '' },
+  ];
+  for (const options of variants) {
+    const { gh, ctx } = await prepareDocRevision(options);
+    const provider = scriptedProvider(c => {
+      assert.doesNotMatch(c.prompt, /complete baseline-to-current-HEAD delta:/);
+      const out = model.ok({ assigned: c.assigned, readPaths: c.assigned });
+      out.structured.revision_impact = { ...localImpact, checked_paths: c.assigned };
+      return out;
+    });
+    assert.equal((await review({ gh, ctx, provider })).status, 'READY');
+    assert.equal(provider.calls.length, 1);
+    assert.equal(gh.state_().state.completed_baseline.review_kind, 'revision');
+  }
+});
+
+test('cross-file impact needs an outside Read; historical blockers retain full-current diff', async () => {
+  const { gh, ctx } = await prepareDocRevision({ findings: [oldFinding], changed: ['README.md','src/a.js'], delta: deltaText('README.md') + deltaText('src/a.js', 'old-retry', 'new-retry') });
+  const provider = scriptedProvider(c => {
+    assert.match(c.prompt, /complete baseline-to-current-HEAD delta: README.md\./);
+    assert.doesNotMatch(c.prompt, /old-retry/);
+    assert.match(c.prompt, /diff --git a\/src\/a.js b\/src\/a.js/);
+    const out = model.ok({ assigned: c.assigned, prior: fixed, readPaths: ['src/b.js'] });
+    out.structured.revision_impact = impact;
+    return out;
+  });
+  assert.equal((await review({ gh, ctx, provider })).status, 'READY');
+  assert.equal(provider.calls.length, 1);
+  assert.deepEqual([...provider.calls[0].assigned].sort(), ['README.md','src/a.js']);
+  assert.equal(gh.state_().state.findings[0].verification, 'FIXED');
+  assert.equal(gh.state_().state.completed_baseline.review_kind, 'revision');
+});
+
+test('local impact requires actual Reads for every changed path and definitive historical blocker evidence', () => {
+  const plan = { mode: 'revision', files: ['a','b'], changed: ['a','b'], baseline_head_sha: sha('a') };
+  const state = { reviewed_files: ['a','b'], head_sha: sha('b'), findings: [] };
+  const output = { coverage: { complete: true, unreviewedPaths: [] }, revision_impact: { ...localImpact, checked_paths: ['a'] } };
+  const reads = new Map([['safe:a', { spans: [[1,5]] }]]);
+  let reason;
+  assert.equal(revisionProof({ plan, state, output, reads, onReject: r => { reason = r; } }), null);
+  assert.equal(reason, 'local_changed_path_not_read');
+  output.revision_impact.checked_paths.push('b');
+  reads.set('safe:b', { spans: [[1,5]] });
+  assert.ok(revisionProof({ plan, state, output, reads }));
+  state.findings.push({ severity: 'P2', checked_head_sha: sha('a'), verification: 'OPEN' });
+  assert.equal(revisionProof({ plan, state, output, reads, onReject: r => { reason = r; } }), null);
+  assert.equal(reason, 'historical_blocker_unverified');
+});
+
+test('planning exposes only a trusted distinct completed baseline for optional Git delta', async () => {
+  const { gh } = await prepareDocRevision();
+  const env = { TARGET_REPO: REPO, PR_NUMBER: String(PR), HEAD_SHA: gh.head };
+  const result = await runReview({ env, github: gh, provider: null, planOnly: true, log: () => {} });
+  assert.equal(result.revisionBase, sha('a'));
+  const fresh = fakeGithub();
+  const noBaseline = await runReview({ env: { ...env, HEAD_SHA: fresh.head }, github: fresh, provider: null, planOnly: true, log: () => {} });
+  assert.equal(noBaseline.revisionBase, null);
+});
+
 test('the original allocation survives a substantially larger later HEAD', async () => {
   const gh = fakeGithub();
   await review({ gh, ctx: makeContext(related), provider: scriptedProvider(c => model.ok({ assigned: c.assigned, findings: [oldFinding] })) });
