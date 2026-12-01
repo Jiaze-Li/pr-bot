@@ -4,6 +4,26 @@ Scope: final bounded cleanup after the two-round investigation. **No model call 
 
 Reproduce: `node benchmark/review-quality/reconstruct-round2.mjs` (regenerates `results-round2/derived/model-visible-reads.json`), `node --test tests/review-benchmark-closure.test.mjs`.
 
+## Archive and lean checkout
+
+The complete two-round experiment (all 36 execution records, per-arm summaries, adjudications, audit, corrected derived reads, original workflow, harness and historical tests) is preserved without alteration at [`c641b69e08cc9256c00b605e9444d249dc639f00`](https://github.com/Jiaze-Li/pr-bot/tree/c641b69e08cc9256c00b605e9444d249dc639f00/benchmark/review-quality), retained by the [`archive/review-quality-2026-12-01` branch](https://github.com/Jiaze-Li/pr-bot/tree/archive/review-quality-2026-12-01). [Round 1 evidence](https://github.com/Jiaze-Li/pr-bot/tree/c641b69e08cc9256c00b605e9444d249dc639f00/benchmark/review-quality/results) · [Round 2 evidence](https://github.com/Jiaze-Li/pr-bot/tree/c641b69e08cc9256c00b605e9444d249dc639f00/benchmark/review-quality/results-round2). These are Git refs, not expiring Actions artifacts.
+
+The lean checkout keeps the reports, frozen manifests/ground truth, experiment scripts, and reusable offline unit tests. The historical raw/derived JSON and six tests tied to the frozen scheduler behavior or archived records live in the pinned archive instead; the general production regression suite is unchanged. The completed paid benchmark workflow is retired on the lean branch; the original manual provider-verification workflow is restored.
+
+For exact historical offline verification, fetch the archive branch and use a separate detached worktree at the pinned commit:
+
+```sh
+git fetch origin archive/review-quality-2026-12-01
+git worktree add --detach ../pr-bot-review-quality-archive c641b69e08cc9256c00b605e9444d249dc639f00
+cd ../pr-bot-review-quality-archive
+npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+npm test
+npm run test:compat
+node benchmark/review-quality/reconstruct-round2.mjs
+```
+
+These are offline evidence/test operations, not authorization to run a paid benchmark. Historical reproduction references below assume that archived checkout. New experiments require a fresh approved scope and explicit live-call authorization.
+
 ## 1. Measurement attribution repaired
 
 **Defect.** At `9dac20e`, `visibleReadsFromTranscript` resolved a transcript Read input with a bare `path.resolve(file_path)`, i.e. against the *process* cwd. The Gateway resolves a relative path against its own cwd (the work dir) and, if that is outside the read roots, against `safe-target` (Glob/Grep output form); every Sonnet Read in round 2 used such relative inputs (`transport/ppms/ui/panel.py`, `base-version/...`), so none matched a root and the `model_visible_reads` field of all four Sonnet High records was empty although 29 Read results reached the model.

@@ -1,24 +1,13 @@
 name: Live provider verification (manual)
 
-# Two independent manual jobs. With no input this runs the original live provider verification. Entering the exact
-# confirmation phrase instead runs the paid round-2 review-quality diagnostic (benchmark/review-quality/manifest-round2.json):
-# 3 arms x 4 workloads = at most 12 executions, no fallback or retry, nothing posted to any pull request, never triggered by
-# PR or push. The round-1 24-execution job ran once (run 46586354778) and is retired: it must not be rerun.
 on:
   workflow_dispatch:
-    inputs:
-      confirm:
-        description: Leave empty for the provider check. Type RUN-ROUND2-12-EXECUTIONS to authorize up to 12 paid round-2 diagnostic executions (only after the user approved manifest-round2.json)
-        required: false
-        default: ''
-        type: string
 
 permissions:
   contents: read
 
 jobs:
   verify:
-    if: inputs.confirm == ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -36,59 +25,3 @@ jobs:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: node --test tests/provider-live.test.mjs
-
-  round2:
-    if: inputs.confirm == 'RUN-ROUND2-12-EXECUTIONS'
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        arm: [E, F, G]
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '22'
-          package-manager-cache: false
-      - run: npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund --omit=dev
-
-      - name: Checkout the historical case (full history for the pinned base and head)
-        uses: actions/checkout@v6
-        with:
-          repository: Jiaze-Li/Transport-all
-          ref: 702e2426a4400489de7b51ae0807b328e42c5bb6
-          fetch-depth: 0
-          path: target
-          persist-credentials: false
-
-      - name: Build the pinned review context, safe snapshot and read-only pre-change files (no model, no secrets)
-        run: node benchmark/review-quality/round2.mjs prepare --target target --work bench-work
-
-      - name: Remove everything the model must not be able to reach
-        run: |
-          rm -rf target
-          rm -f benchmark/review-quality/ground-truth.json benchmark/review-quality/ground-truth-locators.json
-          rm -rf benchmark/review-quality/results
-          rm -f benchmark/review-quality/*.md
-
-      - name: Run arm ${{ matrix.arm }} (live, opt-in, approval-gated)
-        env:
-          BENCHMARK_LIVE: '1'
-          BENCHMARK_ROUND2_APPROVAL: ${{ inputs.confirm }}
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ contains(fromJSON('["F","G"]'), matrix.arm) && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
-          OPENCODE_GO_API_KEY: ${{ matrix.arm == 'E' && secrets.OPENCODE_GO_API_KEY || '' }}
-          DEEPSEEK_INPUT_PRICE_PER_MTOK: ${{ vars.DEEPSEEK_INPUT_PRICE_PER_MTOK }}
-          DEEPSEEK_OUTPUT_PRICE_PER_MTOK: ${{ vars.DEEPSEEK_OUTPUT_PRICE_PER_MTOK }}
-          DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK: ${{ vars.DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK }}
-        run: node benchmark/review-quality/round2.mjs run --arm "${{ matrix.arm }}" --work bench-work --out bench-out
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: review-quality-round2-arm-${{ matrix.arm }}
-          path: bench-out
-          retention-days: 90
-          if-no-files-found: warn

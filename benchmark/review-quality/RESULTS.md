@@ -1,5 +1,7 @@
 # Review quality pilot: results
 
+> **Archive note:** This is a frozen historical report. Its raw/derived evidence paths and historical replay instructions refer to the [complete experiment snapshot at `c641b69`](https://github.com/Jiaze-Li/pr-bot/tree/c641b69e08cc9256c00b605e9444d249dc639f00/benchmark/review-quality), not the lean checkout. See [CLOSURE.md](CLOSURE.md) for archive and replay instructions. No additional model calls are authorized.
+
 One manual dispatch, run [46586354778](https://github.com/Jiaze-Li/pr-bot/actions/runs/46586354778), harness commit `044f0d8` + `Fetch the pinned historical case from the public fork`. Baseline pr-bot `112dc59`. Case: Transport-all `6806f07..702e242` (refactor PRs #5-#8), 6 frozen batches, 24 executions (6 per arm), no fallback, no retry. Raw per-execution outputs, prompts, reads and usage are in `results/arm-*/`; frozen answer key in `ground-truth.json` (committed before any run); light adjudication in `results/adjudication.json`.
 
 ## Headline

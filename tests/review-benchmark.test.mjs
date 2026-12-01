@@ -71,13 +71,11 @@ test('live execution requires explicit opt-in', async () => {
   await assert.rejects(runArm({ arm: 'A', work: 'nowhere', out: 'nowhere', env: {} }), /BENCHMARK_LIVE=1/);
 });
 
-test('workflow is manual, confirmation-gated and has no PR or push trigger', () => {
+test('the completed benchmark has no live workflow entry point; provider verification remains manual', () => {
   const text = fs.readFileSync('.github/workflows/provider-live.yml', 'utf8');
-  assert.match(text, /^on:\n  workflow_dispatch:/m); assert.match(text, /verify:\n    if: inputs.confirm == ''/);
+  assert.match(text, /^on:\n  workflow_dispatch:/m);
   assert.doesNotMatch(text, /pull_request|push:|schedule:/);
-  assert.doesNotMatch(text, /RUN-24-EXECUTIONS/, 'the round-1 job is retired and must not be rerunnable');
-  assert.match(text, /inputs\.confirm == 'RUN-ROUND2-12-EXECUTIONS'/);
-  assert.match(text, /rm -f benchmark\/review-quality\/ground-truth\.json benchmark\/review-quality\/ground-truth-locators\.json/);
+  assert.doesNotMatch(text, /RUN-24-EXECUTIONS|RUN-ROUND2-12-EXECUTIONS|BENCHMARK_LIVE/);
 });
 
 test('blinding hides arm identity and scoring follows root-cause adjudication', () => {

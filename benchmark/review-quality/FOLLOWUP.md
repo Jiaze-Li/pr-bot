@@ -1,5 +1,7 @@
 # Follow-up investigation of round 1 (no new model calls)
 
+> **Archive note:** This is a frozen historical report. Its raw/derived evidence paths and historical replay instructions refer to the [complete experiment snapshot at `c641b69`](https://github.com/Jiaze-Li/pr-bot/tree/c641b69e08cc9256c00b605e9444d249dc639f00/benchmark/review-quality), not the lean checkout. See [CLOSURE.md](CLOSURE.md) for archive and replay instructions. No additional model calls are authorized.
+
 Scope: #140 owns measurement, evidence and diagnosis. Round 1 (24 executions, run `46586354778`, harness `ca182d0` over pr-bot baseline `112dc59`) is preserved byte for byte and is not reinterpreted with newer code. Everything below was derived offline from its raw records, the frozen `pr.diff` and the code now on `main` (`ea19fba`, which contains #139). **No paid call was made for this follow-up.** `main` was merged into this branch only so that round 2, if approved, runs on current `main`.
 
 Reproduce: `node benchmark/review-quality/audit.mjs --work <prepared work dir>` (regenerates `results/audit.json`), `node --test tests/review-benchmark-followup.test.mjs`.

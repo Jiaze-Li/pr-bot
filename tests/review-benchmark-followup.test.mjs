@@ -7,58 +7,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  BATCH_LIMITS, UNIT_LIMIT, applyBatch, claimAttempt, creditedFiles, makeScope, maxReadCalls, nextBatch, parseBatchOutput, planBatches, planFileSegments, readCallsFor,
+  creditedFiles,
 } from '../scripts/review-engine.mjs';
 import { ReadOnlyToolGateway } from '../scripts/tool-gateway.mjs';
 import { buildPrompt } from '../scripts/review.mjs';
 import { BASE_NOTE, armEnvRound2, contiguousRuns, instrumentedRunner, loadRound2, stopReason, runRound2Arm, segmentChunk, teeQuery, visibleReadsFromTranscript, withBaseNote } from '../benchmark/review-quality/round2.mjs';
 
-const TURNS = 14; // production DEFAULT_LIMITS.maxTurns, frozen in both manifests
-const B2_BYTES = 212_958; // the frozen panel.py diff block of the pinned case (benchmark/review-quality/results/audit.json)
-
-// ---- A. what the current scheduler does with an oversized solo diff -----------------------------------------------
-
-test('the production source still contains the two expressions this analysis reasons about', () => {
-  const source = fs.readFileSync('scripts/review.mjs', 'utf8');
-  assert.ok(source.includes('const maxSegBytes = Math.max(20_000, Math.max(1, turnReads - 1) * BATCH_LIMITS.readChunkBytes);'), 'segment size bound changed: redo the analysis');
-  assert.ok(source.includes('const oversized = assigned.length === 1 && !revision && readsOf(assigned[0]) > turnReads;'), 'segmentation predicate changed: redo the analysis');
-});
-
-test('a 213 KB solo diff is neither segmented nor shrunk: segmentation needs MORE than 2,000,000 bytes at 14 turns', () => {
-  const turnReads = maxReadCalls(TURNS);
-  const maxSegBytes = Math.max(20_000, Math.max(1, turnReads - 1) * BATCH_LIMITS.readChunkBytes);
-  assert.equal(turnReads, 10);
-  assert.equal(maxSegBytes, 1_800_000);
-  assert.equal(readCallsFor(B2_BYTES), 2);
-  assert.ok(!(readCallsFor(B2_BYTES) > turnReads), 'the oversized predicate is false for the pinned panel diff');
-  const chunk = (bytes) => ({ startLine: 1, endLine: Math.ceil(bytes / 50), text: `${'x'.repeat(49)}\n`.repeat(Math.ceil(bytes / 50)), bytes });
-  assert.equal(planFileSegments(chunk(B2_BYTES), maxSegBytes).length, 1, 'even if it were segmented, the bound is 1.8 MB, far above the file');
-  // The predicate first turns true just above turnReads * readChunkBytes bytes.
-  assert.ok(readCallsFor(2_000_000) <= turnReads && readCallsFor(2_000_001) > turnReads);
-  assert.equal(planFileSegments(chunk(2_100_000), maxSegBytes).length, 2);
-});
-
-test('shrinking never splits a solo oversized file, and repeated no-credit results park it instead of splitting it', () => {
-  const file = 'transport/ppms/ui/panel.py';
-  const options = { remaining: [file], bytesOf: () => B2_BYTES, readsOf: () => readCallsFor(B2_BYTES), maxReads: maxReadCalls(TURNS) };
-  for (let shrink = 0; shrink <= 4; shrink += 1) assert.deepEqual(planBatches({ ...options, shrink }), [[file]], `shrink ${shrink}`);
-
-  const scope = makeScope({ mergeBase: 'a'.repeat(40), files: [file] });
-  const noCredit = parseBatchOutput({ findings: [], prior_findings: [], coverage: { complete: false, reviewedPaths: [], unreviewedPaths: [file], note: 'could not read it' } }).value;
-  const needsRead = new Map([[file, { key: 'ctx:pr.diff', from: 35270, to: 40264 }]]);
-  let state = claimAttempt({ prev: null, repo: 'o/r', prNumber: 1, head: 'b'.repeat(40), scope, now: 1, budget: 12 });
-  const assignments = [];
-  for (let attempt = 1; attempt <= UNIT_LIMIT; attempt += 1) {
-    assignments.push(nextBatch({ ...options, shrink: attempt - 1 }));
-    state = applyBatch({ state, assigned: [file], output: noCredit, needsRead, reads: new Map(), now: attempt + 1, scopeFiles: [file] }).state;
-    if (attempt < UNIT_LIMIT) state = claimAttempt({ prev: state, repo: 'o/r', prNumber: 1, head: 'b'.repeat(40), scope, now: attempt + 1, budget: 12 });
-  }
-  assert.ok(assignments.every((a) => a.length === 1 && a[0] === file), 'the same whole file is assigned every time');
-  assert.equal(state.unit_failures['0'], UNIT_LIMIT, 'after UNIT_LIMIT accepted no-credit results the file is parked');
-  assert.deepEqual(state.reviewed_files, [], 'a parked file is never credited, so the head cannot become READY');
-});
-
-// ---- B. gateway-delivered bytes versus model-visible evidence ------------------------------------------------------
+// Keep the provider/gateway measurement checks; frozen scheduler reproductions are in the archived experiment.
 
 function gatewayWith(files) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gw-'));

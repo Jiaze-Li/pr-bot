@@ -1,16 +1,14 @@
-// Offline checks for the #140 closure: Read-path attribution that matches the Gateway, and the offline reconstruction of the
-// round-2 model-visible reads. No model is called. Turn-accounting tests record what the raw records show, not SDK internals.
+// Reusable offline checks for Read-path attribution and transcript reconstruction.
+// Historical evidence replay and turn-accounting checks remain at the pinned archive commit.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { ReadOnlyToolGateway } from '../scripts/tool-gateway.mjs';
 import { readKeyFor, visibleReadsFromTranscript } from '../benchmark/review-quality/round2.mjs';
-import { reconstructAll, reconstructRecord } from '../benchmark/review-quality/reconstruct-round2.mjs';
+import { reconstructRecord } from '../benchmark/review-quality/reconstruct-round2.mjs';
 
-const RESULTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'benchmark', 'review-quality', 'results-round2');
 const L = { cwd: '/w', safeRoot: '/w/safe-target', contextRoot: '/w/.review-context' };
 
 test('lexical attribution: absolute, workdir-relative and safe-root-relative inputs reach the same key', () => {
@@ -89,46 +87,4 @@ test('reconstruction: relative and base-version inputs are attributed, error / f
   assert.deepEqual(out.unattributed_reads.map((u) => u.file_path), ['/etc/hosts']);
   assert.deepEqual(out.cross_check.in_gateway_not_visible, []);
   assert.equal(reconstructRecord({ ...rec, provider: 'deepseek' }), null, 'the DeepSeek loop is not reconstructed');
-});
-
-test('committed round-2 records: reconstruction is non-empty for every Claude run that read, and agrees with the gateway log', () => {
-  const derived = reconstructAll(RESULTS);
-  assert.equal(derived.length, 8, 'F and G, four workloads each');
-  for (const d of derived) {
-    const raw = JSON.parse(fs.readFileSync(path.join(RESULTS, `arm-${d.arm}`, `arm-${d.arm}-${d.workload}.json`), 'utf8'));
-    const reads = raw.transcript.filter((e) => e.tool === 'Read' && !e.is_error);
-    assert.equal(d.model_visible_reads.length > 0, reads.length > 0, `${d.arm} ${d.workload}`);
-    assert.deepEqual(d.unattributed_reads, [], `${d.arm} ${d.workload}`);
-    assert.deepEqual(d.unknown_reads, [], `${d.arm} ${d.workload}`);
-    assert.deepEqual(d.cross_check.in_gateway_not_visible, [], `${d.arm} ${d.workload}: nothing delivered by the gateway was missing from the model`);
-    assert.deepEqual(d.cross_check.visible_not_in_gateway, [], `${d.arm} ${d.workload}`);
-    assert.deepEqual(raw.model_visible_reads, [], 'the raw record keeps the empty value that was recorded at 9dac20e');
-  }
-  const g = derived.filter((d) => d.arm === 'G');
-  assert.equal(g.every((d) => d.model_visible_reads.length > 0), true, 'the four Sonnet High records are no longer empty');
-  const file = path.join(RESULTS, 'derived', 'model-visible-reads.json');
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).records, derived, 'the committed derived file matches a fresh reconstruction');
-});
-
-test('turn accounting observed in the raw Claude records (descriptive only: no claim about SDK internals)', () => {
-  for (const arm of ['F', 'G']) {
-    for (const w of ['W1', 'W2', 'W3', 'W4']) {
-      const raw = JSON.parse(fs.readFileSync(path.join(RESULTS, `arm-${arm}`, `arm-${arm}-${w}.json`), 'utf8'));
-      assert.equal(raw.meta.max_turns, 14, 'the value the provider passed as maxTurns');
-      assert.equal(raw.ok, true, 'no execution ended in error_max_turns');
-      assert.equal(raw.meta.num_turns, raw.transcript.length + 1, `${arm} ${w}: reported num_turns is one more than the tool_use blocks in the transcript`);
-    }
-  }
-  const g = ['W1', 'W2', 'W3', 'W4'].map((w) => JSON.parse(fs.readFileSync(path.join(RESULTS, 'arm-G', `arm-G-${w}.json`), 'utf8')).meta.num_turns);
-  assert.deepEqual(g, [26, 15, 21, 15]);
-  assert.ok(g.every((n) => n > 14), 'reported turns exceeded the supplied maxTurns without an error: a hard cap is NOT demonstrated');
-});
-
-test('old-side evidence visibility (answer-key line numbers; base-version numbering assumed, Read spans only)', () => {
-  const file = JSON.parse(fs.readFileSync(path.join(RESULTS, 'derived', 'model-visible-reads.json'), 'utf8'));
-  const g = Object.fromEntries(file.old_evidence_visibility.filter((x) => x.arm === 'G').map((x) => [x.gt, x]));
-  assert.deepEqual(g['GT-01'].lines_not_visible_by_read, [], 'GT-01 old lines were inside a Sonnet High Read');
-  assert.deepEqual(g['GT-03'].lines_not_visible_by_read, []);
-  assert.deepEqual(g['GT-06'].lines_inside_a_model_visible_read, [], 'GT-06 old lines (4930, 5271) were never inside a Sonnet High Read');
-  for (const x of file.old_evidence_visibility.filter((v) => v.arm === 'F')) assert.deepEqual(x.lines_inside_a_model_visible_read, [], 'Sonnet medium never opened old code');
 });
