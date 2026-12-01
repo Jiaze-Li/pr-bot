@@ -60,12 +60,20 @@ Before switching, use the existing **Deterministic trigger and status tests** wo
 After the smoke passes and the change is merged, set:
 - `REVIEW_PROVIDER=deepseek`
 - `DEEPSEEK_BASE_URL=https://opencode.ai/inference/go/openai/v1`
-- `DEEPSEEK_MODEL=deepseek-v4.1-flash` (also the default for that exact endpoint)
+- Leave `DEEPSEEK_MODEL` unset to use the maintained `DEFAULT_OPENCODE_GO_MODEL` in `scripts/deepseek-provider.mjs`; set it only to deliberately pin a different model.
 - `DEEPSEEK_REASONING_EFFORT=high` (or retain your current setting)
 
 Recheck any configured `DEEPSEEK_*_PRICE_PER_MTOK` against Go's nominal model rates before switching; these are budget/diagnostic estimates, not the subscription's quota meter or actual bill. To roll back, restore the previous DeepSeek base URL, model and nominal prices. The provider and fallback rules remain unchanged.
 
-Production stays on Claude until `REVIEW_PROVIDER` is set deliberately; the bot never switches the review model on its own.
+#### Automatic Go Flash maintenance
+
+The **Check OpenCode Go Flash updates** workflow queries the authenticated Go catalog daily at 02:37 UTC (10:37 Singapore time) and may propose a newer stable version of DeepSeek Flash. It uses the existing Models-only Go secret for metadata, consumes no inference quota, and changes only the default model constant in a proposed PR. One open upgrade at a time; a closed/rejected version is not repeatedly proposed. A missing key, catalog failure, missing required compatibility metadata or incompatible model fails the maintenance check without affecting live reviews. An explicit `DEEPSEEK_MODEL` override pauses the updater. No model switch occurs before manual merge; OpenCode's changes behind the same model ID remain outside the bot's control.
+
+Use [Actions settings](https://github.com/Jiaze-Li/pr-bot/settings/actions) to allow GitHub Actions to create pull requests if not already allowed. The updater uses only its job-scoped contents/pull-requests write permissions; no new PAT or GitHub App permissions. GitHub may require a maintainer to approve CI runs on an Actions-created PR. If the reviewer does not start automatically, use the normal authorized review comment. The existing `opencode_go_live` manual smoke test must pass on the proposed branch before merge. The PR includes catalog price and allowance comparison; reconcile nominal price Variables manually.
+
+The maintenance workflow runs only on main, including its manual **Run workflow** entry (dry-run by default). Disable the workflow to stop scheduled discovery. See [model list API](https://opencode.ai/docs/console/api/models/).
+
+Production stays on Claude until `REVIEW_PROVIDER` is set deliberately; there is no runtime automatic model selection.
 
 ## Develop
 
