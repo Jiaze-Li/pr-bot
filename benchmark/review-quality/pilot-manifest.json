@@ -1,0 +1,127 @@
+{
+  "benchmark": "pr-review-quality-pilot-2-option2",
+  "frozen_before_runs": true,
+  "status": "PREPARED, NOT AUTHORIZED: no paid call may run until the user approves this exact manifest.",
+  "pr_bot_baseline": "main@0204544dbc68b3ae519740f7a6ecec8bc57d481f",
+  "model": {
+    "provider": "deepseek",
+    "model": "deepseek-v4.1-flash",
+    "effort": "high",
+    "endpoint": "OpenCode Go (existing)"
+  },
+  "limits": {
+    "maxTurns": 14,
+    "maxBudgetUsd": 0.5,
+    "timeoutMs": 480000
+  },
+  "arms": {
+    "A": { "label": "baseline_142", "prompt": "production", "baseVersion": true },
+    "B": { "label": "option2_focus", "prompt": "option2", "baseVersion": true }
+  },
+  "cases": {
+    "transport_all": {
+      "repo": "Jiaze-Li/Transport-all",
+      "base_sha": "6806f07289a5eaffcfe2f7ab9435760c9caa40ca",
+      "head_sha": "702e2426a4400489de7b51ae0807b328e42c5bb6"
+    },
+    "pr_bot_119": {
+      "repo": "Jiaze-Li/pr-bot",
+      "base_sha": "21c594b946e68f54dc95a6a2136ee96681576a21",
+      "head_sha": "7d0c5b2ebd702953c0fe1bb67531755b44bf4bda"
+    },
+    "pr_bot_137": {
+      "repo": "Jiaze-Li/pr-bot",
+      "base_sha": "ea9f13a2e932878b795dbae26d8e1fca02787981",
+      "head_sha": "b20ac4933c8819a970137dc1fb66d17358c4699a"
+    }
+  },
+  "workloads": [
+    {
+      "id": "D1",
+      "case": "transport_all",
+      "kind": "historical_defect",
+      "files": [
+        "transport/ppms/ui/theme.py",
+        "Other-files/test_ppms_scan_plot_snapshots.py",
+        "Other-files/test_plot_redraw_performance.py",
+        "Other-files/test_angle_plot_xlim.py"
+      ]
+    },
+    {
+      "id": "D2",
+      "case": "transport_all",
+      "kind": "historical_defect",
+      "files": [
+        "transport/ppms/state.py",
+        "transport/ppms/engine/macro.py",
+        "transport/ppms/controllers/sr830.py",
+        "transport/ppms/controllers/environment.py",
+        "transport/ppms/engine/errors.py",
+        "transport/ppms/engine/planning.py",
+        "transport/ppms/controllers/__init__.py",
+        "transport/ppms/engine/__init__.py"
+      ]
+    },
+    {
+      "id": "D3",
+      "case": "transport_all",
+      "kind": "historical_defect",
+      "files": [
+        "Other-files/test_ppms_run_save_zero.py",
+        "Other-files/test_sr830_display_xy.py",
+        "Other-files/test_core_modules.py",
+        "Other-files/ci/ppms_checks.py",
+        "Other-files/test_ppms_macro.py"
+      ]
+    },
+    {
+      "id": "D4",
+      "case": "transport_all",
+      "kind": "historical_defect_segment",
+      "segment": {
+        "file": "transport/ppms/ui/panel.py",
+        "from": 36725,
+        "to": 37480,
+        "coordinates": "1-based line numbers of the frozen full pr.diff"
+      }
+    },
+    {
+      "id": "U1",
+      "case": "pr_bot_119",
+      "kind": "unseen_defect",
+      "files": [
+        "scripts/deepseek-provider.mjs",
+        "scripts/provider-common.mjs"
+      ]
+    },
+    {
+      "id": "U2",
+      "case": "pr_bot_119",
+      "kind": "unseen_defect",
+      "files": [
+        "scripts/gemini-provider.mjs",
+        "scripts/model-provider.mjs"
+      ]
+    },
+    {
+      "id": "U3",
+      "case": "pr_bot_137",
+      "kind": "clean_control",
+      "files": [
+        "scripts/update-opencode-model.mjs",
+        "tests/update-opencode-model.test.mjs"
+      ]
+    }
+  ],
+  "ceiling": {
+    "executions": 14,
+    "max_nominal_cost_usd": 7.0
+  },
+  "stop": {
+    "consecutive_infrastructure_failures": 2,
+    "arm_nominal_cost_usd": 3.0
+  },
+  "approval": {
+    "phrase": "RUN-PILOT-OPTION2-14-EXECUTIONS"
+  }
+}
