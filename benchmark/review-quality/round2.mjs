@@ -144,9 +144,22 @@ export function teeQuery(realQuery, sink) {
 }
 
 const numbered = /^(\d+): /;
+// The gateway always ends a Read result with one of these footers. A Read result without one was altered on its way to the model.
+const READ_FOOTER = /\n\[(?:EOF|next offset=\d+|more offset=\d+ col=\d+)\]\s*$/;
+// Maximal runs of consecutive line numbers literally present in the text: a preview or a gap never counts as the range between its ends.
+export function contiguousRuns(numbers) {
+  const runs = [];
+  for (const n of numbers) {
+    const last = runs.at(-1);
+    if (last && n === last[1] + 1) last[1] = n;
+    else if (!last || n > last[1]) runs.push([n, n]);
+  }
+  return runs;
+}
 export function visibleReadsFromTranscript(sink, { safeRoot, contextRoot }) {
   const reads = new Map();
   const transcript = [];
+  const anomalies = [];
   for (const result of sink.results) {
     const call = sink.calls.get(result.id) ?? { name: 'unknown', input: {} };
     const entry = { tool: call.name.replace(/^mcp__gateway__/, ''), input: call.input, result_bytes: result.bytes, is_error: result.is_error, preview: result.text.slice(0, 160) };
@@ -158,18 +171,29 @@ export function visibleReadsFromTranscript(sink, { safeRoot, contextRoot }) {
         if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) { key = `${prefix}:${rel.split(path.sep).join('/')}`; break; }
       }
       const lines = result.text.split('\n').map((l) => numbered.exec(l)?.[1]).filter(Boolean).map(Number);
+      const runs = contiguousRuns(lines);
       const header = /\[lines=(\d+)\]/.exec(result.text);
-      entry.visible_lines = lines.length ? [lines[0], lines.at(-1)] : null;
+      entry.visible_runs = runs;
       entry.visible_line_count = lines.length;
-      if (key && lines.length && !result.is_error) {
+      entry.footer_present = READ_FOOTER.test(result.text);
+      if (!result.is_error && !entry.footer_present) { entry.anomaly = 'read result lacks the gateway footer (offloaded, truncated or rewritten)'; anomalies.push({ tool_use_id: result.id, input: call.input, bytes: result.bytes }); }
+      if (key && runs.length && !result.is_error) {
         const known = reads.get(key) ?? { total: header ? Number(header[1]) : null, spans: [] };
-        known.spans.push([lines[0], lines.at(-1)]);
+        known.spans.push(...runs);
         reads.set(key, known);
       }
     }
     transcript.push(entry);
   }
-  return { reads, transcript };
+  return { reads, transcript, anomalies };
+}
+
+// The only reasons an arm does not start its next workload. Pure so it can be tested without a model.
+export function stopReason({ nominal, consecutiveInfra, anomalies, provider, manifest }) {
+  if (provider === 'claude' && anomalies > 0) return 'measurement defect: a Claude tool result reached the model altered (offloaded or truncated); remaining executions of this arm are not started';
+  if (nominal >= manifest.stop.arm_nominal_cost_usd) return `arm nominal cost ${nominal.toFixed(2)} reached ${manifest.stop.arm_nominal_cost_usd}`;
+  if (consecutiveInfra >= manifest.stop.consecutive_infrastructure_failures) return `${consecutiveInfra} consecutive infrastructure failures`;
+  return null;
 }
 
 // ------------------------------------------------------------------ arms
@@ -223,9 +247,9 @@ export async function runRound2Arm({ arm, work, out, manifest = loadRound2(), en
   const rows = [];
   let nominal = 0;
   let consecutiveInfra = 0;
+  let anomalyCount = 0;
   for (const [index, w] of workloads.entries()) {
-    const stop = nominal >= manifest.stop.arm_nominal_cost_usd ? `arm nominal cost ${nominal.toFixed(2)} reached ${manifest.stop.arm_nominal_cost_usd}`
-      : consecutiveInfra >= manifest.stop.consecutive_infrastructure_failures ? `${consecutiveInfra} consecutive infrastructure failures` : null;
+    const stop = stopReason({ nominal, consecutiveInfra, anomalies: anomalyCount, provider: spec.provider, manifest });
     if (stop) { rows.push({ arm, workload: w.id, skipped: true, reason: stop }); fs.writeFileSync(path.join(out, `arm-${arm}-${w.id}.json`), JSON.stringify(rows.at(-1), null, 2)); continue; }
     const prompt = promptRound2(w.production, manifest);
     const started = now();
@@ -235,6 +259,7 @@ export async function runRound2Arm({ arm, work, out, manifest = loadRound2(), en
     const parsed = outcome.ok ? parseBatchOutput(outcome.structured) : { ok: false, error: outcome.error ?? 'no result' };
     const sink = outcome.instrumentation?.sink ?? { calls: new Map(), results: [] };
     const visible = visibleReadsFromTranscript(sink, { safeRoot, contextRoot });
+    anomalyCount += visible.anomalies.length;
     // Credit follows what the model could see: for Claude the transcript-derived reads replace the gateway log.
     const readsForCredit = spec.provider === 'claude' ? visible.reads : (outcome.reads ?? new Map());
     const credited = parsed.ok ? creditedFiles({ assigned: w.assigned, coverage: parsed.value.coverage, needsRead: w.needsRead, reads: readsForCredit }) : [];
@@ -251,6 +276,7 @@ export async function runRound2Arm({ arm, work, out, manifest = loadRound2(), en
       model_visible_reads: spec.provider === 'claude' ? [...visible.reads.entries()].map(([key, v]) => ({ key, total: v.total, spans: v.spans })) : 'same as gateway_reads (the DeepSeek loop inlines every tool result)',
       tool_calls: outcome.instrumentation?.gateway_calls ?? [],
       transcript: spec.provider === 'claude' ? visible.transcript : null,
+      transcript_anomalies: visible.anomalies,
     };
     rows.push(row);
     fs.writeFileSync(path.join(out, `arm-${arm}-${w.id}.json`), JSON.stringify({ ...row, prompt }, null, 2));

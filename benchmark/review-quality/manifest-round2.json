@@ -85,8 +85,8 @@
     "arm_nominal_cost_usd": 1.5,
     "rules": [
       "An arm stops after 2 consecutive infrastructure failures (provider 5xx, timeout, process error); its remaining workloads are recorded as skipped, never retried.",
-      "An arm stops once its cumulative NOMINAL cost reaches 1.50 USD (nominal estimates, not bills; production per-execution cap of 0.50 USD stays).",
-      "If any inline workload shows an oversized or offloaded tool_result in a Claude transcript, that is a measurement defect: the remaining Claude executions are not started and the finding is reported before anything else is spent.",
+      "An arm stops starting new workloads once its cumulative NOMINAL cost reaches 1.50 USD. This is a start threshold, not a hard ceiling: the worst case per arm is 1.50 plus one in-flight execution at the 0.50 production cap, i.e. 2.00 USD (nominal estimates, not bills).",
+      "If a Claude transcript shows any Read result without the gateway footer (offloaded, truncated or rewritten), that is a measurement defect: that arm starts no further workload. F and G run as separate jobs and cannot see each other, so the other Claude arm is stopped only by its own transcript; the report states which arms were affected.",
       "Nothing is posted to any historical PR; no production variable, secret or provider selection is touched."
     ],
     "expected_nominal_cost_usd": "about 1.5 to 3 in total, from round-1 actuals (nominal 0.33-0.90 per 6 executions)"

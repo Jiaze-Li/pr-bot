@@ -11,7 +11,7 @@ import {
 } from '../scripts/review-engine.mjs';
 import { ReadOnlyToolGateway } from '../scripts/tool-gateway.mjs';
 import { buildPrompt } from '../scripts/review.mjs';
-import { BASE_NOTE, armEnvRound2, instrumentedRunner, loadRound2, runRound2Arm, segmentChunk, teeQuery, visibleReadsFromTranscript, withBaseNote } from '../benchmark/review-quality/round2.mjs';
+import { BASE_NOTE, armEnvRound2, contiguousRuns, instrumentedRunner, loadRound2, stopReason, runRound2Arm, segmentChunk, teeQuery, visibleReadsFromTranscript, withBaseNote } from '../benchmark/review-quality/round2.mjs';
 
 const TURNS = 14; // production DEFAULT_LIMITS.maxTurns, frozen in both manifests
 const B2_BYTES = 212_958; // the frozen panel.py diff block of the pinned case (benchmark/review-quality/results/audit.json)
@@ -184,4 +184,31 @@ test('the instrumented Claude runner sets the arm effort, tees the transcript an
   assert.equal(outcome.meta.effort, 'high', 'the effective effort is now recorded, unlike in round 1');
   assert.equal(outcome.instrumentation.sink.results.length, 1);
   assert.equal(outcome.instrumentation.gateway_calls[0].tool, 'Read');
+});
+
+test('visible lines are contiguous runs: a gap in the middle is never counted as read', () => {
+  assert.deepEqual(contiguousRuns([1, 2, 3, 10, 11, 40]), [[1, 3], [10, 11], [40, 40]]);
+  const text = '[lines=50]\n1: a\n2: b\n[... omitted ...]\n40: x\n41: y\n[EOF]';
+  const sink = { calls: new Map([['t', { name: 'mcp__gateway__Read', input: { file_path: '/w/safe-target/a.py' } }]]), results: [{ id: 't', bytes: text.length, is_error: false, text }] };
+  const { reads } = visibleReadsFromTranscript(sink, { safeRoot: '/w/safe-target', contextRoot: '/w/ctx' });
+  assert.deepEqual(reads.get('safe:a.py').spans, [[1, 2], [40, 41]]);
+  const coverage = { complete: true, reviewed: new Set(['x']), unreviewed: new Set() };
+  const need = new Map([['x', { key: 'safe:a.py', from: 1, to: 41 }]]);
+  assert.deepEqual(creditedFiles({ assigned: ['x'], coverage, needsRead: need, reads }), [], 'lines 3-39 were never visible');
+});
+
+test('a Read result without the gateway footer is a measurement anomaly and stops further Claude executions', () => {
+  const mk = (text) => ({ calls: new Map([['t', { name: 'mcp__gateway__Read', input: { file_path: '/w/safe-target/a.py' } }]]), results: [{ id: 't', bytes: text.length, is_error: false, text }] });
+  const ok = visibleReadsFromTranscript(mk('[lines=2]\n1: a\n2: b\n[EOF]'), { safeRoot: '/w/safe-target', contextRoot: '/w/ctx' });
+  const cut = visibleReadsFromTranscript(mk('[output too large; saved elsewhere]\n1: a\n2: b'), { safeRoot: '/w/safe-target', contextRoot: '/w/ctx' });
+  assert.equal(ok.anomalies.length, 0);
+  assert.equal(cut.anomalies.length, 1);
+  const manifest = loadRound2();
+  const base = { nominal: 0, consecutiveInfra: 0, anomalies: 0, provider: 'claude', manifest };
+  assert.equal(stopReason(base), null);
+  assert.match(stopReason({ ...base, anomalies: 1 }), /measurement defect/);
+  assert.equal(stopReason({ ...base, anomalies: 1, provider: 'deepseek' }), null, 'the offload rule concerns Claude only');
+  assert.match(stopReason({ ...base, nominal: 1.5 }), /nominal cost/);
+  assert.match(stopReason({ ...base, consecutiveInfra: 2 }), /consecutive infrastructure/);
+  assert.match(manifest.stop.rules.join(' '), /start threshold, not a hard ceiling/);
 });
