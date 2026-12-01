@@ -570,6 +570,13 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
     return finish(concludeRound(claimed, now()));
   }
 
+  // Bounded parallel execution. ONE scheduler owns planning, claiming, counting and every state write; the slots only call
+  // the model. Results are settled one at a time against the LATEST state, so completion order cannot change the merge.
+  const slots = Math.min(2, Math.max(1, Math.floor(Number(env.REVIEW_PARALLELISM) || 1)));
+  const inflight = new Set();
+  const busyFiles = () => new Set([...inflight].flatMap((entry) => entry.batch.assigned));
+  const needsVerification = (f) => isBlocking(f) && (f.checked_head_sha !== head || f.verification === 'UNCERTAIN');
+
   for (;;) {
     const keepScope = current && current.head_sha === head && sameScope(current.scope, scope);
     const reviewed = keepScope ? getCoveredFiles(current, scopeFiles) : new Set();
@@ -580,7 +587,7 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
     const attemptsUsed = current?.attempts_used ?? 0;
     const stalled = keepScope ? current.stalled_attempts : 0;
     const noProvidersLeft = unavailableProviders.has('primary') && (!provider.canFallback || unavailableProviders.has('fallback'));
-    const allParked = remaining.length > 0 && workable.length === 0;
+    const allParked = remaining.length > 0 && workable.length === 0 && inflight.size === 0;
     const hardStop = noProvidersLeft ? ['technical_failure', 'No available model provider remains in this run (quota or service unavailable)']
       : allParked ? ['no_progress', `Every remaining file made no progress after ${UNIT_LIMIT} reviews (${remaining.slice(0, 3).join(', ')}${remaining.length > 3 ? ', ...' : ''})`]
       : stalled >= STALL_LIMIT ? [lastFailureKind === 'technical_failure' ? 'technical_failure' : 'no_progress', 'Repeated attempts on this HEAD made no progress']
@@ -590,7 +597,9 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
     const activeChunks = revision?.chunks ?? byPath;
     const batchOptions = { bytesOf: file => activeChunks.get(file).bytes,
       readsOf: file => readNeed(file, activeChunks.get(file)) ? readCallsFor(activeChunks.get(file).bytes) : 0, maxReads: turnReads };
-    if (hardStop || sliceReason) {
+    const stopping = Boolean(hardStop || sliceReason);
+    // An ordinary stop only ends LAUNCHING: results already in flight are still valid and are settled first.
+    if (stopping && inflight.size === 0) {
       const base = current && current.status === 'IN_PROGRESS' ? current : claimAttempt({ prev: current, repo: target, prNumber, head, scope, now: now(), spend: false });
       const coverage = `${remaining.length} of ${scope.total_files} file(s) not yet reviewed (${reviewed.size} done).`;
       if (!hardStop && sliceReason && (productiveAttempts > 0 || schedulingAttempts > 0) && keepScope && !pendingFallback) {
@@ -601,60 +610,91 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
       return finish(stopRun(base, `${reason}; ${coverage} ${stalled >= STALL_LIMIT ? 'No further automatic attempt for this HEAD.' : 'Progress is preserved; request review again when ready.'}`, now(), code));
     }
 
-    // The PR must still be at this HEAD before another attempt is recorded.
-    const live = await github.getPr();
-    if (live.head_sha !== head || live.state !== 'open' || live.draft || requirementsHash(live) !== requirements) {
-      const base = current && current.status === 'IN_PROGRESS' ? current : null;
-      if (base) await finish(stopRun(base, live.state !== 'open' || live.draft ? 'PR is closed or Draft; review stopped.' : 'HEAD or PR requirements changed; a new review must use the current scope.', now(), live.state !== 'open' || live.draft ? 'pr_inactive' : 'scope_changed'));
-      return { action: 'run', reason: plan.reason, status: base?.status, modelCalls };
-    }
-
-    const claimed = claimAttempt({ prev: current, repo: target, prNumber, head, scope, now: now() });
-    await store.write(claimed); // the attempt is durable BEFORE the model is called; if this fails, no model runs
-    await project(github, claimed, log);
-
-    let batch = pendingFallback;
-    pendingFallback = null;
-    if (!batch) {
-      batchNo += 1;
-      const assigned = nextBatch({ remaining: workable, ...batchOptions, shrink });
-      let diffText;
-      let needsRead;
-      let segment = null;
-      const oversized = assigned.length === 1 && !revision && readsOf(assigned[0]) > turnReads;
-      if (oversized) {
-        const file = assigned[0];
-        const chunk = activeChunks.get(file);
-        const idx = String(sortedScope.indexOf(file));
-        const coveredSpans = claimed.partial_spans?.[idx] ?? [];
-        const seg = nextUncoveredSegment(chunk, coveredSpans, maxSegBytes) ?? { from: chunk.startLine, to: chunk.endLine, bytes: chunk.bytes };
-        segment = { file, from: seg.from, to: seg.to, totalFrom: chunk.startLine, totalTo: chunk.endLine };
-        needsRead = new Map([[file, { key: 'ctx:pr.diff', from: seg.from, to: seg.to }]]);
-        diffText = `(diff too large to inline: Read .review-context/pr.diff lines ${seg.from}-${seg.to} for ${file})`;
-      } else {
-        ({ text: diffText, needsRead } = inlineDiffs({ assigned, byPath: activeChunks }));
+    // ---- launch: claim durably, then start the model call without waiting for it
+    while (!stopping && inflight.size < slots) {
+      const overlapping = inflight.size > 0;
+      const busy = busyFiles();
+      const launchable = workable.filter((file) => !busy.has(file));
+      if (overlapping && (pendingFallback || revision || shrink > 0 || launchable.length === 0 || [...inflight].some((e) => !e.parallelSafe)
+        || current.findings.some(needsVerification))) break; // no proof of independence: stay serial
+      if (!overlapping && launchable.length === 0 && !pendingFallback) break;
+      let planned = null;
+      if (overlapping) { // an oversized (segmented) file is never run beside another batch
+        const assigned = nextBatch({ remaining: launchable, ...batchOptions, shrink });
+        if (assigned.length === 1 && readsOf(assigned[0]) > turnReads) break;
+        planned = assigned;
       }
-      const pendingBlockers = claimed.findings.filter((f) => isBlocking(f) && (f.checked_head_sha !== head || f.verification === 'UNCERTAIN'))
-        .sort((a, b) => Number(assigned.includes(b.path)) - Number(assigned.includes(a.path)));
-      const useFallbackDirectly = unavailableProviders.has('primary') && provider.canFallback && !unavailableProviders.has('fallback');
-      const prompt = buildPrompt({
-        repo: target, prNumber, head, round: claimed.completed_rounds + 1, pr, assigned, diffText, needsRead, batchNo, maxTurns: limits.maxTurns,
-        otherFiles: scopeFiles.filter((file) => !assigned.includes(file)), deleted, pendingBlockers, knownFindings: claimed.findings, revision, segment,
-      });
-      batch = { assigned, needsRead, prompt, isFallback: useFallbackDirectly, revision, segment, diffBytes: segment ? segment.to - segment.from + 1 : assigned.reduce((sum, f) => sum + activeChunks.get(f).bytes, 0) };
+
+      // The PR must still be at this HEAD before another attempt is recorded.
+      const live = await github.getPr();
+      if (live.head_sha !== head || live.state !== 'open' || live.draft || requirementsHash(live) !== requirements) {
+        if (overlapping) break; // settling the in-flight result performs the same check and discards it
+        const base = current && current.status === 'IN_PROGRESS' ? current : null;
+        if (base) await finish(stopRun(base, live.state !== 'open' || live.draft ? 'PR is closed or Draft; review stopped.' : 'HEAD or PR requirements changed; a new review must use the current scope.', now(), live.state !== 'open' || live.draft ? 'pr_inactive' : 'scope_changed'));
+        return { action: 'run', reason: plan.reason, status: base?.status, modelCalls };
+      }
+
+      const claimed = claimAttempt({ prev: current, repo: target, prNumber, head, scope, now: now() });
+      await store.write(claimed); // the attempt is durable BEFORE the model is called; if this fails, no model runs
+      current = claimed;
+      await project(github, claimed, log);
+
+      let batch = pendingFallback;
+      pendingFallback = null;
+      if (!batch) {
+        batchNo += 1;
+        const assigned = planned ?? nextBatch({ remaining: launchable, ...batchOptions, shrink });
+        let diffText;
+        let needsRead;
+        let segment = null;
+        const oversized = assigned.length === 1 && !revision && readsOf(assigned[0]) > turnReads;
+        if (oversized) {
+          const file = assigned[0];
+          const chunk = activeChunks.get(file);
+          const idx = String(sortedScope.indexOf(file));
+          const coveredSpans = claimed.partial_spans?.[idx] ?? [];
+          const seg = nextUncoveredSegment(chunk, coveredSpans, maxSegBytes) ?? { from: chunk.startLine, to: chunk.endLine, bytes: chunk.bytes };
+          segment = { file, from: seg.from, to: seg.to, totalFrom: chunk.startLine, totalTo: chunk.endLine };
+          needsRead = new Map([[file, { key: 'ctx:pr.diff', from: seg.from, to: seg.to }]]);
+          diffText = `(diff too large to inline: Read .review-context/pr.diff lines ${seg.from}-${seg.to} for ${file})`;
+        } else {
+          ({ text: diffText, needsRead } = inlineDiffs({ assigned, byPath: activeChunks }));
+        }
+        const pendingBlockers = claimed.findings.filter((f) => isBlocking(f) && (f.checked_head_sha !== head || f.verification === 'UNCERTAIN'))
+          .sort((a, b) => Number(assigned.includes(b.path)) - Number(assigned.includes(a.path)));
+        const useFallbackDirectly = unavailableProviders.has('primary') && provider.canFallback && !unavailableProviders.has('fallback');
+        const prompt = buildPrompt({
+          repo: target, prNumber, head, round: claimed.completed_rounds + 1, pr, assigned, diffText, needsRead, batchNo, maxTurns: limits.maxTurns,
+          otherFiles: scopeFiles.filter((file) => !assigned.includes(file)), deleted, pendingBlockers, knownFindings: claimed.findings, revision, segment,
+        });
+        batch = { assigned, needsRead, prompt, isFallback: useFallbackDirectly, revision, segment, parallelSafe: !segment && !revision && pendingBlockers.length === 0,
+          diffBytes: segment ? segment.to - segment.from + 1 : assigned.reduce((sum, f) => sum + activeChunks.get(f).bytes, 0) };
+      }
+
+      modelCalls += 1;
+      const entry = { batch, attempt: claimed.attempts_used, started: now(), parallelSafe: batch.parallelSafe === true };
+      entry.promise = (async () => {
+        try {
+          entry.outcome = await provider.run({ prompt: batch.prompt, ignore, fallback: batch.isFallback, schema: batch.revision ? REVISION_RESULT_SCHEMA : RESULT_SCHEMA });
+        } catch (error) {
+          entry.outcome = { ok: false, error: `Review attempt crashed: ${String(error.message).slice(0, 200)}`, errorKind: 'exception' };
+        }
+        return entry;
+      })();
+      inflight.add(entry);
+    }
+    if (inflight.size === 0) { // defensive: nothing launchable and nothing running must end the run, never spin
+      return finish(stopRun(current && current.status === 'IN_PROGRESS' ? current : claimAttempt({ prev: current, repo: target, prNumber, head, scope, now: now(), spend: false }), 'No reviewable work remains to schedule; progress is preserved.', now(), 'no_progress'));
     }
 
-    modelCalls += 1;
-    let outcome;
-    const callStarted = now();
-    try {
-      outcome = await provider.run({ prompt: batch.prompt, ignore, fallback: batch.isFallback, schema: batch.revision ? REVISION_RESULT_SCHEMA : RESULT_SCHEMA });
-    } catch (error) {
-      outcome = { ok: false, error: `Review attempt crashed: ${String(error.message).slice(0, 200)}`, errorKind: 'exception' };
-    }
+    // ---- settle the first model call to finish, against the latest state
+    const entry = await Promise.race([...inflight].map((e) => e.promise));
+    inflight.delete(entry);
+    const { batch, outcome } = entry;
+    const claimed = current; // latest state, including every claim made so far
     const meta = outcome?.meta ?? {};
     const diagnostic = {
-      repo: target, pr: prNumber, head, attempt: claimed.attempts_used, batch: batch.assigned.length, ok: Boolean(outcome?.ok), error_kind: outcome?.ok ? null : String(outcome?.errorKind ?? 'unknown').slice(0, 40),
+      repo: target, pr: prNumber, head, attempt: entry.attempt, batch: batch.assigned.length, ok: Boolean(outcome?.ok), error_kind: outcome?.ok ? null : String(outcome?.errorKind ?? 'unknown').slice(0, 40),
       provider: meta.provider ?? (batch.isFallback ? provider.fallbackName : provider.name) ?? null, model: meta.resolved_model ?? meta.requested_model ?? null, effort: meta.effort ?? null,
       fallback: batch.isFallback, turns: knownNumber(meta.num_turns), max_turns: limits.maxTurns, tool_calls: knownNumber(meta.tool_calls),
       input_tokens: knownNumber(meta.input_tokens), output_tokens: knownNumber(meta.output_tokens), thoughts_tokens: knownNumber(meta.thoughts_tokens),
@@ -663,7 +703,7 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
       cost_note: meta.cost_source === 'sdk' ? 'SDK nominal estimate, not an actual bill'
         : meta.cost_source === 'configured-prices' ? 'nominal estimate from configured per-Mtok prices, not an actual bill'
           : 'no price information available; actual cost not reported',
-      duration_ms: now() - callStarted,
+      duration_ms: now() - entry.started,
       revision_batch: Boolean(batch.revision), revision_delta_files: batch.revision?.deltaPaths?.length ?? 0,
       final_effort: meta.final_effort ?? null, finish_reason: meta.finish_reason ?? null,
       format_repair: meta.format_repair ?? null, truncation_recovery: meta.truncation_recovery ?? null,
@@ -688,7 +728,7 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
       unavailableProviders.add(batch.isFallback ? 'fallback' : 'primary');
     }
     if (!parsed.ok && !outcome?.ok && !batch.isFallback && provider.canFallback && !unavailableProviders.has('fallback')) {
-      log(`attempt ${claimed.attempts_used} failed to execute (${String(parsed.error).slice(0, 160)}); retrying the same batch with ${provider.fallbackName}, charged as another attempt`);
+      log(`attempt ${entry.attempt} failed to execute (${String(parsed.error).slice(0, 160)}); retrying the same batch with ${provider.fallbackName}, charged as another attempt`);
       current = failAttempt(claimed, now()); // the failed primary attempt also counts toward stall / consecutive-failure limits
       consecutiveUnproductive += 1;
       lastFailureKind = 'technical_failure';
@@ -697,7 +737,7 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
       continue;
     }
     if (!parsed.ok) {
-      log(`attempt ${claimed.attempts_used} unusable: ${String(parsed.error).slice(0, 200)}`);
+      log(`attempt ${entry.attempt} unusable: ${String(parsed.error).slice(0, 200)}`);
       revision = null; // no reuse from an unusable revision response
       current = failAttempt(claimed, now());
       consecutiveUnproductive += 1;
