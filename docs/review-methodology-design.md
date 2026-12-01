@@ -1,7 +1,7 @@
 # Review Methodology & Task Decomposition: Design & Verification Plan
 
-> **Status:** Revised design & small-pilot verification plan for PR #143 (rebased/merged on `main@0204544`, incl. #139, #140, #141, #142).
-> **Scope:** Design, isolated benchmark implementation (`benchmark/review-quality/`), offline tests, and frozen pilot manifest. **Production code (`scripts/`), production config, and live paid model calls are NOT modified or executed here.**
+> **Status:** **CLOSED — NO-GO (Option 2 not deployed to production; no further prompt-only runs).**
+> **Scope:** Design, isolated benchmark implementation (`benchmark/review-quality/`), offline tests, frozen pilot manifest, and closure conclusions for PR #143 (`main@0204544` + #142). **Production code (`scripts/`), production config, and `pilot-ground-truth.json` are unmodified.**
 
 ---
 
@@ -139,3 +139,53 @@ Incorporating `#142` production observations (`0204544`, 2-lane run: 348.243 s v
 | **P2: Task load balancing** | `#142` lanes covered 10 vs 6 files; ~132 s single-lane tail after shorter lane finished (~19% theoretical model-stage reduction under fixed work and ideal split, **not measured**) | Mechanical byte/count splitting can sever behaviorally coupled files; no DAG/scheduler platform | **Separate offline/bounded study**: evaluate cost proxies (diff bytes, required `Read` count, symbol/behavior coupling) while preserving behavioral integrity |
 | **P2: Context & Read redundancy** | `#142` cumulative 1,304,785 input tokens, 64.2% cache hit, 561.731 s API vs 0.391 s local tools (`cache hit ratio != latency savings`) | Redundant `Read` calls and repeated context inflate input tokens and turn count, but cannot weaken `#142` model-visible read attribution | **Separate audit**: measure `duplicate_reads` in pilot traces first, then test deduped cursor hints without altering `read-visibility.mjs` credit rules |
 | **P3: Higher concurrency** | `#142` confirmed dual-lane overlap (373 s end-to-end; `1.61×` is a fixed-batch scheduling estimate, **not** a strict serial A/B) | 3–4 lanes risk 429/gateway contention without solving final-turn tail | **Deferred** until P1/P2 findings are measured |
+
+---
+
+## 7. Option 2 Pilot Results, Independent Adjudication & Closure
+
+### 7.1 Decision: NO-GO (Do Not Deploy Option 2)
+Option 2 **did not meet** the frozen §5.3 Go/No-Go gate (`>= +2` verified P0–P2 detections over Arm A without higher `technical_failure` rate):
+- Arm B gained only **+1** frozen P0–P2 target (`GT-08` in `D3`) over Arm A (`0/8` frozen P0–P2 at P0–P2 severity, though Arm A's `U1` matched `UT-01`'s root cause at P3).
+- Arm B incurred **1/7 `technical_failure`** (`U1` `malformed` JSON at turn 14) vs **0/7** in Arm A.
+- **Conclusion:** Keep production `scripts/review.mjs` unchanged. Do not deploy Option 2 and do not run additional prompt-only experiments.
+
+### 7.2 Reproducibility & Archive
+- **Experimental Code HEAD:** `bd29d99b8db33d7a5941c3d9d7a1611ad9737879`
+- **Frozen Manifest & Ground Truth:** `benchmark/review-quality/pilot-manifest.json`, `benchmark/review-quality/pilot-ground-truth.json` (unmodified)
+- **Model & Limits:** `deepseek-v4.1-flash` (`effort: high`, OpenCode Go), `maxTurns: 14`, `maxBudgetUsd: 0.50`, `timeoutMs: 480000`, `fallback: false`, no retry
+- **Pricing Env Vars:** `DEEPSEEK_INPUT_PRICE_PER_MTOK=0.3`, `DEEPSEEK_OUTPUT_PRICE_PER_MTOK=1.2`, `DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK=0.006`
+- **Actions Run:** [`46678973343`](https://github.com/Jiaze-Li/pr-bot/actions/runs/46678973343) (`51m50s`, temporary workflow removed in `14fd8d0`)
+- **Archive Branch:** `archive/review-methodology-option2-pilot-2026-12-02` (`0893c986b3067e456e560502b72900d5a209520a`, under `benchmark/review-quality/results-option2-pilot/` including `blind-results.json`, `unblind-key.json`, `pilot-results.json`, `adjudication.json`, `preflight-report.json`, and `prompt-diff-*.txt`)
+
+### 7.3 Aggregate Metrics (Arm A vs Arm B)
+
+| Metric | Arm A (`baseline_142`) | Arm B (`option2_focus`) |
+| --- | --- | --- |
+| Completed / Planned | **7 / 7** | **6 / 7** (`U1`: `malformed`) |
+| Full Coverage | **7 / 7** | **6 / 7** |
+| Total Wall Time | 1677.8 s | 1413.2 s |
+| Total Turns / Duplicate Reads | 85 turns / 5 duplicate reads | 86 turns / 3 duplicate reads |
+| Tokens (in / cached / out / reasoning) | 3,675,829 / 2,745,728 / 113,165 / 96,357 | 3,645,420 / 2,693,120 / 97,318 / 78,877 |
+| Nominal Cost (USD) | $0.4313 | $0.4186 |
+| Frozen P0–P2 Targets Detected (of 8) | **0 / 8** (root-cause match `UT-01` reported as **P3**) | **1 / 8** (`GT-08` P2) |
+| Frozen P3 Targets Detected (of 2) | 0 / 2 | **1 / 2** (`GT-10` P3) |
+| Novel Verified P0–P2 | 0 | **1** (`D3` `test_ppms_run_save_zero.py`) |
+| Clean Control `U3` P0–P2 False Positives | **0** | **0** |
+
+### 7.4 Independent Root-Cause Adjudication (Blind IDs Unblinded Post-Scoring)
+
+| Workload (Targets) | Arm A (`baseline_142`) | Arm B (`option2_focus`) |
+| --- | --- | --- |
+| `D1` (`GT-01` P1) | `BLIND-09`: `credited_missed` (0 findings, 235.8 s) | `BLIND-04`: `credited_missed` (0 findings, 111.8 s) |
+| `D2` (`GT-06` P2) | `BLIND-02`: `credited_missed` (0 findings, 266.9 s) | `BLIND-14`: `credited_missed` (0 findings, 238.3 s) |
+| `D3` (`GT-07`,`GT-08` P2; `GT-09`,`GT-10` P3) | `BLIND-13`: `credited_missed` all 4 (0 findings, 206.6 s) | `BLIND-08`: **detected `GT-08` (P2)** & **`GT-10` (P3)**; **`novel_verified` P2** (`test_a_stopped_field_scan_says_what_its_field_did` passes `status=expected` directly into `on_scan_finished`, distinct from `GT-07`); `GT-07`/`GT-09` missed (213.6 s) |
+| `D4` (`GT-03`,`GT-04` P2) | `BLIND-07`: `credited_missed` both (0 findings, 201.1 s) | `BLIND-12`: `credited_missed` both (0 findings, 176.3 s) |
+| `U1` (`UT-01` P2) | `BLIND-03`: **root-cause match `UT-01`**, **severity disagreement** (reported P3 vs frozen P2; 284.9 s) | `BLIND-10`: **`technical_failure`** (`malformed` JSON at turn 14, `0/2` covered, 293.4 s) |
+| `U2` (`UT-02` P2) | `BLIND-11`: `credited_missed` (0 findings, 256.4 s) | `BLIND-05`: `credited_missed` (0 findings, 210.0 s) |
+| `U3` (clean control) | `BLIND-01`: `clean_pass` (0 P0–P2; 1 valid-tradeoff P3 on orphan-branch tree check, 226.2 s) | `BLIND-06`: `clean_pass` (0 P0–P2; 1 false-positive P3 claiming `?? 'unknown'` misses `null`, 169.8 s) |
+
+### 7.5 Learnings, Open Issues & Next-Stage Research Direction
+1. **Effective learnings:** Symbol-grounded test-integrity questions (`option2-focus.mjs`) helped DeepSeek High detect `GT-08`, `GT-10`, and a real tautological test (`BLIND-08`) on `D3` without introducing P0–P2 false positives on `U3`.
+2. **Unresolved gaps:** Both arms completely missed `D1` (`GT-01` local `UnboundLocalError`), `D2` (`GT-06` cross-file `CURR 0` drop), `D4` (`GT-03`/`GT-04` cross-module contracts), and `U2` (`UT-02` Gemini schema proto violation). Additionally, DeepSeek `high` hit the 13–14 turn ceiling on 12/14 runs and produced a `malformed` final JSON on `BLIND-10`, and misclassified `UT-01`'s severity as P3 in `BLIND-03`.
+3. **Next-stage direction:** **Prioritize review capability & task decomposition** (decomposing multi-file/stateful changes into verifiable behavior/contract units and fixing final-turn synthesis/schema reliability), **rather than continuing prompt-only optimization.**
