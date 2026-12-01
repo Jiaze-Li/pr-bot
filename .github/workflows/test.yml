@@ -11,6 +11,26 @@ on:
         required: false
         default: false
         type: boolean
+      perf_trace:
+        description: Run the bounded, isolated timing experiment against a pinned PR HEAD (spends real model quota, at most 3 executions)
+        required: false
+        default: false
+        type: boolean
+      perf_repo:
+        description: perf_trace target owner/repo
+        required: false
+        default: Jiaze-Li/SpinLab
+        type: string
+      perf_pr:
+        description: perf_trace pull request number
+        required: false
+        default: '254'
+        type: string
+      perf_head:
+        description: perf_trace pinned HEAD SHA (the run aborts if the PR moved)
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -38,6 +58,38 @@ jobs:
           RUN_LIVE_OPENCODE_GO_TEST: '1'
           OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
         run: node --test --test-name-pattern='^live OpenCode Go:' tests/provider-live.test.mjs
+      # Manual opt-in only. Isolated: the PR is read once, nothing is written to it, its state comment and status are untouched.
+      - name: Timing experiment (manual opt-in, at most 3 model executions)
+        if: github.event_name == 'workflow_dispatch' && inputs.perf_trace
+        timeout-minutes: 40
+        env:
+          PERF_REPO: ${{ inputs.perf_repo }}
+          PERF_PR: ${{ inputs.perf_pr }}
+          PERF_HEAD: ${{ inputs.perf_head }}
+          PERF_MAX_EXECUTIONS: '3'
+          PERF_OUT: perf-out
+          GH_TOKEN: ${{ github.token }}
+          OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
+          DEEPSEEK_BASE_URL: ${{ vars.DEEPSEEK_BASE_URL }}
+          DEEPSEEK_MODEL: ${{ vars.DEEPSEEK_MODEL }}
+          DEEPSEEK_REASONING_EFFORT: ${{ vars.DEEPSEEK_REASONING_EFFORT }}
+          DEEPSEEK_INPUT_PRICE_PER_MTOK: ${{ vars.DEEPSEEK_INPUT_PRICE_PER_MTOK }}
+          DEEPSEEK_OUTPUT_PRICE_PER_MTOK: ${{ vars.DEEPSEEK_OUTPUT_PRICE_PER_MTOK }}
+          DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK: ${{ vars.DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK }}
+          REVIEW_MAX_TURNS: ${{ vars.REVIEW_MAX_TURNS }}
+          REVIEW_MAX_BUDGET_USD: ${{ vars.REVIEW_MAX_BUDGET_USD }}
+          REVIEW_TIMEOUT_MS: ${{ vars.REVIEW_TIMEOUT_MS }}
+        run: node scripts/perf-trace.mjs
+      - name: Upload timing results (numbers and enums only)
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.perf_trace
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-trace
+          path: |
+            perf-out/summary.json
+            perf-out/summary.md
+            perf-out/diagnostics.log
+          if-no-files-found: ignore
       - name: Syntax-check review service scripts
         run: |
           node --check worker/src/index.js
