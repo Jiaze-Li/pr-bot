@@ -12,7 +12,7 @@ test('allocation is proportional, bounded and deterministic', () => {
   assert.throws(() => allocateAttempts(1.5), /Invalid/);
 });
 
-test('legacy #249-like capacity stop preserves spent calls and can finish under its workload allocation', async () => {
+test('legacy #249-like capacity stop preserves spent calls and resumes without a lifetime cap', async () => {
   const gh = fakeGithub({ head: sha('b') });
   const names = Array.from({ length: 35 }, (_, i) => `src/f${String(i).padStart(2,'0')}.js`);
   const store = contextFiles(names);
@@ -27,7 +27,6 @@ test('legacy #249-like capacity stop preserves spent calls and can finish under 
   const first = scriptedProvider(c => model.ok({ assigned: c.assigned }));
   const paused = await review({ gh, provider: first, ctx });
   assert.equal(paused.status, 'IN_PROGRESS');
-  assert.equal(gh.state_().state.attempt_budget, 40);
   assert.equal(gh.state_().state.attempts_used, 37);
   const second = scriptedProvider(c => model.ok({ assigned: c.assigned }));
   const finished = await review({ gh, provider: second, ctx });
@@ -35,10 +34,8 @@ test('legacy #249-like capacity stop preserves spent calls and can finish under 
   const done = gh.state_().state;
   assert.equal(done.completed_rounds, 3);
   assert.equal(done.attempts_used, 39);
-  assert.equal(attemptLimit(done), 40);
   assert.ok(validateState(done).ok);
-  assert.ok(!validateState({ ...done, attempts_used: 41 }).ok);
-  assert.ok(!validateState({ ...done, attempt_budget: 91 }).ok);
+  assert.ok(validateState({ ...done, attempts_used: 41 }).ok);
 });
 
 test('candidate planning never credits coverage from an incomplete or structurally changed comparison', () => {
@@ -313,17 +310,15 @@ test('planning exposes only a trusted distinct completed baseline for optional G
   assert.equal(noBaseline.revisionBase, null);
 });
 
-test('the original allocation survives a substantially larger later HEAD', async () => {
+test('a substantially larger later HEAD is reviewed across slices without a lifetime cap', async () => {
   const gh = fakeGithub();
   await review({ gh, ctx: makeContext(related), provider: scriptedProvider(c => model.ok({ assigned: c.assigned, findings: [oldFinding] })) });
-  assert.equal(gh.state_().state.attempt_budget, 30);
   gh.head = sha('b');
   const names = Array.from({ length: 35 }, (_, i) => `src/g${i}.js`);
   const provider = scriptedProvider(c => model.ok({ assigned: c.assigned }));
-  assert.equal((await review({ gh, ctx: makeContext(names, { bigDiff: names }), provider })).status, 'STOPPED');
-  assert.equal(provider.calls.length, 0);
-  assert.equal(gh.state_().state.attempt_budget, 30);
-  assert.equal(gh.state_().state.attempts_used, 1);
+  const r = await review({ gh, ctx: makeContext(names, { bigDiff: names }), provider });
+  assert.equal(r.status, 'IN_PROGRESS');
+  assert.equal(provider.calls.length, 8);
 });
 
 
@@ -350,7 +345,7 @@ test('bounded packing recovers a 21/35 partial review with 37/40 calls spent, wi
   const result = await review({ gh, ctx, provider });
   assert.equal(result.status, 'READY');
   assert.equal(gh.state_().state.attempts_used, 40);
-  assert.equal(gh.state_().state.attempt_budget, 40);
+  assert.equal(gh.state_().state.attempt_budget, undefined, 'retired field is no longer emitted');
   assert.equal(gh.state_().state.completed_rounds, 3);
   assert.deepEqual(provider.calls.flatMap(c => c.assigned).sort(), remaining);
 });
