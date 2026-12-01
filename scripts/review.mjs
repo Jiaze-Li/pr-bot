@@ -340,14 +340,14 @@ export async function createProvider({ env = process.env, cwd = process.cwd(), r
     fallback: config.fallback ? { name: config.fallback.name, model: config.fallback.model, injected: runFallbackModel } : null,
   };
 
-  async function execute(entry, { prompt, ignore, fallback = false, schema = RESULT_SCHEMA }) {
+  async function execute(entry, { prompt, ignore, fallback = false, schema = RESULT_SCHEMA, signal = null }) {
     const toolGateway = new ReadOnlyToolGateway({
       safeRoot, contextRoot, cwd, ignorePatterns: ignore, maxCalls: limits.maxTurns * 4,
       allowedContextFiles: ['pr.diff', 'changed-files.txt', 'diff-stat.txt', 'pr.json', 'skipped-files.txt'],
     });
     const call = entry.injected ?? providerRunner(entry.name);
     const outcome = await call({
-      prompt, schema, toolGateway, cwd, env, model: entry.model, fallback,
+      prompt, schema, toolGateway, cwd, env, model: entry.model, fallback, signal,
       maxTurns: limits.maxTurns, maxBudgetUsd: limits.maxBudgetUsd, timeoutMs: limits.timeoutMs,
     });
     return { ...outcome, reads: collectReads(toolGateway) };
@@ -368,9 +368,9 @@ export async function createProvider({ env = process.env, cwd = process.cwd(), r
       }
       if (!fs.existsSync(safeRoot)) throw new Error('safe source snapshot is missing');
     },
-    async run({ prompt, ignore, fallback = false, schema = RESULT_SCHEMA }) {
+    async run({ prompt, ignore, fallback = false, schema = RESULT_SCHEMA, signal = null }) {
       const entry = fallback && selected.fallback ? selected.fallback : selected.primary;
-      const outcome = await execute(entry, { prompt, ignore, fallback, schema });
+      const outcome = await execute(entry, { prompt, ignore, fallback, schema, signal });
       return { ...outcome, meta: { ...(outcome.meta ?? {}), provider: outcome.meta?.provider ?? entry.name } };
     },
   };
@@ -578,6 +578,7 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
   const busyFiles = () => new Set([...inflight].flatMap((entry) => entry.batch.assigned));
   const needsVerification = (f) => isBlocking(f) && (f.checked_head_sha !== head || f.verification === 'UNCERTAIN');
 
+  try {
   for (;;) {
     const keepScope = current && current.head_sha === head && sameScope(current.scope, scope);
     const reviewed = keepScope ? getCoveredFiles(current, scopeFiles) : new Set();
@@ -675,10 +676,11 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
       }
 
       modelCalls += 1;
-      const entry = { batch, attempt: claimed.attempts_used, started: now(), parallelSafe: batch.parallelSafe === true };
+      const abort = new AbortController();
+      const entry = { batch, attempt: claimed.attempts_used, started: now(), parallelSafe: batch.parallelSafe === true, abort };
       entry.promise = (async () => {
         try {
-          entry.outcome = await provider.run({ prompt: batch.prompt, ignore, fallback: batch.isFallback, schema: batch.revision ? REVISION_RESULT_SCHEMA : RESULT_SCHEMA });
+          entry.outcome = await provider.run({ prompt: batch.prompt, ignore, fallback: batch.isFallback, schema: batch.revision ? REVISION_RESULT_SCHEMA : RESULT_SCHEMA, signal: abort.signal });
         } catch (error) {
           entry.outcome = { ok: false, error: `Review attempt crashed: ${String(error.message).slice(0, 200)}`, errorKind: 'exception' };
         }
@@ -802,6 +804,11 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
     }
     current = applied.state;
     await store.write(current);
+  }
+  } finally {
+    // Any exit with calls still in flight is terminal (HEAD/requirements/PR state changed, overflow, conclusion, error): their results are
+    // never credited, so cancel the requests instead of letting them hold the process until their timeout. Claims already persisted stay spent.
+    for (const e of inflight) e.abort.abort();
   }
 }
 

@@ -65,9 +65,9 @@ export function scriptedProvider(script) {
   return {
     calls, limits: { maxTurns: 14, maxBudgetUsd: 0.5, timeoutMs: 1000 }, contextRoot: 'unused',
     preflight() {},
-    async run({ prompt }) {
+    async run({ prompt, signal }) {
       const assigned = assignedFrom(prompt);
-      const call = { n: calls.length + 1, assigned, prompt };
+      const call = { n: calls.length + 1, assigned, prompt, signal };
       calls.push(call);
       return script(call);
     },

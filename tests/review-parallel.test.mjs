@@ -14,7 +14,7 @@ function gatedProvider(outcomeOf) {
   let maxActive = 0;
   const provider = scriptedProvider(async (call) => {
     active += 1; maxActive = Math.max(maxActive, active);
-    await new Promise((resolve) => gates.set(call.n, resolve));
+    await new Promise((resolve) => { gates.set(call.n, resolve); call.signal?.addEventListener('abort', resolve, { once: true }); }); // a cancelled call ends without being released
     active -= 1;
     return outcomeOf(call);
   });
@@ -109,6 +109,23 @@ test('HEAD moving while two calls run: nothing is credited, both attempts stay s
   assert.deepEqual(s.reviewed_files, []);
   assert.equal(s.attempts_used, 2);
   assert.notEqual(r.status, 'READY');
+});
+
+test('a terminal result releases the other in-flight call: it is cancelled and the run ends without waiting for it', async () => {
+  const gh = fakeGithub({ head: sha('a') });
+  const provider = gatedProvider((call) => model.ok({ assigned: call.assigned }));
+  const run = review({ gh, provider, ctx: makeContext(files(20)), env: { ...PAR, HEAD_SHA: sha('a') } });
+  await settle();
+  gh.head = sha('b');
+  await provider.release(1); // call 2 is never released by the test
+  const r = await run;
+  const s = stateOf(gh);
+  assert.equal(r.status, 'STOPPED');
+  assert.equal(provider.calls[0].signal.aborted, false, 'the settled call is not cancelled');
+  assert.equal(provider.calls[1].signal.aborted, true, 'the other in-flight call is cancelled');
+  assert.deepEqual(s.reviewed_files, [], 'a cancelled call is never credited');
+  assert.equal(s.attempts_used, 2, 'its persisted claim stays spent');
+  assert.equal(provider.started(), 2, 'cancelling does not trigger a retry or fallback');
 });
 
 test('an ordinary stop (time limit) ends launching only: the call still in flight is settled and credited', async () => {

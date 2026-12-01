@@ -61,7 +61,7 @@ function toolDeclarations(toolGateway) {
 // input_tokens, output_tokens, duration_ms, cost_usd_nominal) plus provider/model/usage detail.
 export async function runDeepSeek({
   prompt, schema, toolGateway, env = process.env, maxTurns = 14, maxBudgetUsd = null, timeoutMs = 8 * 60 * 1000,
-  model = deepseekModel(env), effort = deepseekEffort(env), fetchImpl = fetch, maxOutputTokens = DEFAULT_MAX_OUTPUT_TOKENS,
+  model = deepseekModel(env), effort = deepseekEffort(env), fetchImpl = fetch, maxOutputTokens = DEFAULT_MAX_OUTPUT_TOKENS, signal = null,
 }) {
   if (!toolGateway) throw new Error('a tool gateway is required: the model never gets native tools');
   const startedAt = Date.now();
@@ -134,7 +134,7 @@ export async function runDeepSeek({
         },
         ...(go ? { redirect: 'error' } : {}),
         body: bodyText,
-        signal: AbortSignal.timeout(remaining),
+        signal: signal ? AbortSignal.any([AbortSignal.timeout(remaining), signal]) : AbortSignal.timeout(remaining),
       });
     } catch (error) {
       const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError' || controller.signal.aborted;

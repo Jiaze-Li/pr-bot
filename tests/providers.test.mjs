@@ -859,3 +859,44 @@ test('timing diagnostics: timeout, HTTP and body failures are classified per tur
   const d = await runDeepSeek({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: {} , fetchImpl: timeout });
   assert.equal(d.meta.timing, undefined, 'a config failure makes no request, so there is no timing');
 });
+
+// ---------------------------------------------------------------- cancellation
+
+test('cancel signal reaches the DeepSeek and Gemini requests and ends the call as a failure', async () => {
+  for (const [run, e, name] of [[runDeepSeek, env, 'DeepSeek'], [runGemini, geminiEnv, 'Gemini']]) {
+    const controller = new AbortController();
+    let seen = null;
+    const fetchImpl = (url, init) => new Promise((resolve, reject) => {
+      seen = init.signal;
+      init.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+    });
+    const pending = run({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: e, fetchImpl, timeoutMs: 60_000, signal: controller.signal });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(seen.aborted, false, name);
+    controller.abort();
+    const outcome = await pending;
+    assert.equal(seen.aborted, true, name);
+    assert.equal(outcome.ok, false, name);
+  }
+});
+
+test('cancel signal aborts the Claude query', async () => {
+  const { runClaude } = await import('../scripts/claude-provider.mjs');
+  const controller = new AbortController();
+  let abortSignal = null;
+  const pending = runClaude({
+    prompt: 'p', schema: RESULT_SCHEMA, maxTurns: 3, timeoutMs: 60_000, env: { CLAUDE_CODE_OAUTH_TOKEN: 't', PATH: '/usr/bin' }, signal: controller.signal,
+    toolGateway: { getMcpToolNames: () => [], createMcpServer: () => ({}) },
+    queryImpl: async function* ({ options }) {
+      abortSignal = options.abortController.signal;
+      await new Promise((_, reject) => abortSignal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
+      yield null;
+    },
+  });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(abortSignal.aborted, false);
+  controller.abort();
+  const outcome = await pending;
+  assert.equal(abortSignal.aborted, true);
+  assert.equal(outcome.ok, false);
+});

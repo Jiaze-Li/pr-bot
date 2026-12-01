@@ -51,7 +51,7 @@ export function geminiEffort(env = process.env) {
 // -> { ok, structured, errorKind, error, meta }
 export async function runGemini({
   prompt, schema, toolGateway, env = process.env, maxTurns = 14, maxBudgetUsd = null, timeoutMs = 8 * 60 * 1000,
-  model = geminiModel(env), effort = geminiEffort(env), fetchImpl = fetch, maxOutputTokens = 32_768,
+  model = geminiModel(env), effort = geminiEffort(env), fetchImpl = fetch, maxOutputTokens = 32_768, signal = null,
 }) {
   if (!toolGateway) throw new Error('a tool gateway is required: the model never gets native tools');
   const startedAt = Date.now();
@@ -115,7 +115,7 @@ export async function runGemini({
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: bodyText,
-        signal: AbortSignal.timeout(remaining),
+        signal: signal ? AbortSignal.any([AbortSignal.timeout(remaining), signal]) : AbortSignal.timeout(remaining),
       });
     } catch (error) {
       const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
