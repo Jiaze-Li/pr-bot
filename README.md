@@ -30,7 +30,7 @@ Up to three complete review rounds per PR, P3 never blocks. First review covers 
 
 ## Configuration
 
-Secrets: `APP_PRIVATE_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `DEEPSEEK_API_KEY`, `GEMINI_API_KEY`, `CLOUDFLARE_*` (Worker deploy). Variables: `APP_ID`, optional `REQUIRE_STATUS_CHECK=true`, optional `REVIEW_MAX_TURNS` (14), `REVIEW_MAX_BUDGET_USD` (0.5), `REVIEW_TIMEOUT_MS` (480000) per model execution. A repository can skip files with a `.reviewbotignore` read from the PR's base commit.
+Secrets: `APP_PRIVATE_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `DEEPSEEK_API_KEY`, `OPENCODE_GO_API_KEY`, `GEMINI_API_KEY`, `CLOUDFLARE_*` (Worker deploy). Variables: `APP_ID`, optional `REQUIRE_STATUS_CHECK=true`, optional `REVIEW_MAX_TURNS` (14), `REVIEW_MAX_BUDGET_USD` (0.5), `REVIEW_TIMEOUT_MS` (480000) per model execution. A repository can skip files with a `.reviewbotignore` read from the PR's base commit.
 
 ### Review model
 
@@ -50,6 +50,20 @@ The review runs one provider. An optional second provider replaces it only when 
 Every execution - primary or fallback - is one attempt of the same allocated lifetime budget, recorded before the call; a fallback never buys extra attempts. All providers get the same prompt, the same Read/Glob/Grep gateway tools, the same result schema and the same validation. Each execution logs a `REVIEW_DIAGNOSTICS` line with the provider, model, token usage, duration and a nominal cost (the SDK's own estimate, or configured per-Mtok prices, or `unknown` - never a fake zero).
 
 Optional nominal prices per million tokens, used only for that diagnostics estimate: `DEEPSEEK_INPUT_PRICE_PER_MTOK`, `DEEPSEEK_OUTPUT_PRICE_PER_MTOK`, `DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK`, `GEMINI_INPUT_PRICE_PER_MTOK`, `GEMINI_OUTPUT_PRICE_PER_MTOK`, `GEMINI_CACHED_INPUT_PRICE_PER_MTOK`.
+
+### OpenCode Go (optional DeepSeek gateway)
+
+Use a Models-only workspace service account key in the `OPENCODE_GO_API_KEY` secret. Keep the original `DEEPSEEK_API_KEY`; the Go key is selected only for the exact Go subscription endpoint below, never for the direct API or another gateway. The same bounded DeepSeek execution loop, tools, schema, attempt budget and result validation apply. Go receives an explicit client User-Agent and one stable session ID per model execution. No extra provider or automatic paid fallback is introduced.
+
+Before switching, use the existing **Deterministic trigger and status tests** workflow via Run workflow, on the trusted branch with this change, with `opencode_go_live` enabled. This opt-in test checks Go entitlement and performs one synthetic tool-calling/structured-output review. Ordinary tests never spend quota. Enable Global regions in the workspace privacy settings for DeepSeek, and disable Extra Usage if you want to avoid charges beyond the subscription. See [Go documentation](https://opencode.ai/docs/console/go/).
+
+After the smoke passes and the change is merged, set:
+- `REVIEW_PROVIDER=deepseek`
+- `DEEPSEEK_BASE_URL=https://opencode.ai/inference/go/openai/v1`
+- `DEEPSEEK_MODEL=deepseek-v4.1-flash` (also the default for that exact endpoint)
+- `DEEPSEEK_REASONING_EFFORT=high` (or retain your current setting)
+
+Recheck any configured `DEEPSEEK_*_PRICE_PER_MTOK` against Go's nominal model rates before switching; these are budget/diagnostic estimates, not the subscription's quota meter or actual bill. To roll back, restore the previous DeepSeek base URL, model and nominal prices. The provider and fallback rules remain unchanged.
 
 Production stays on Claude until `REVIEW_PROVIDER` is set deliberately; the bot never switches the review model on its own.
 

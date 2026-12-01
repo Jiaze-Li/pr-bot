@@ -4,7 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RESULT_SCHEMA } from '../scripts/review.mjs';
 import { ReadOnlyToolGateway } from '../scripts/tool-gateway.mjs';
-import { runDeepSeek, deepseekBaseUrl, schemaInstruction } from '../scripts/deepseek-provider.mjs';
+import { runDeepSeek, deepseekBaseUrl, deepseekModel, OPENCODE_GO_BASE_URL, DEFAULT_OPENCODE_GO_MODEL, schemaInstruction } from '../scripts/deepseek-provider.mjs';
+import { providerCredentialProblem } from '../scripts/model-provider.mjs';
 import { runGemini, toGeminiJsonSchema, geminiBaseUrl } from '../scripts/gemini-provider.mjs';
 import { lengthRepairPlan, validateResult } from '../scripts/provider-common.mjs';
 
@@ -41,7 +42,7 @@ function scriptedFetch(steps) {
   const calls = [];
   const fn = async (url, init) => {
     const body = JSON.parse(init.body);
-    calls.push({ url, headers: init.headers, body });
+    calls.push({ url, headers: init.headers, redirect: init.redirect, body });
     const step = steps.shift();
     if (!step) throw new Error('unexpected extra provider request');
     return typeof step === 'function' ? step(body, calls) : step;
@@ -87,6 +88,8 @@ test('DeepSeek: multi-turn tool calling with thinking mode echoes reasoning_cont
   const first = fetchImpl.calls[0];
   assert.equal(first.url, 'https://api.deepseek.com/chat/completions');
   assert.equal(first.headers.Authorization, 'Bearer ds-key');
+  assert.equal(first.headers['x-opencode-session'], undefined);
+  assert.equal(first.headers['User-Agent'], undefined);
   assert.deepEqual(first.body.thinking, { type: 'enabled' }, 'thinking mode is on by default');
   assert.equal(first.body.reasoning_effort, 'high');
   assert.equal(first.body.tools.length, 3, 'only the gateway tools are declared');
@@ -175,6 +178,54 @@ test('DeepSeek: the base URL, model and effort are configuration, so the endpoin
   assert.equal(fetchImpl.calls[0].body.model, 'other-model');
   assert.equal(fetchImpl.calls[0].body.reasoning_effort, 'max');
   assert.equal(deepseekBaseUrl({}), 'https://api.deepseek.com');
+});
+
+test('OpenCode Go: exact subscription endpoint selects only its key and keeps one session across a review', async () => {
+  const goEnv = { DEEPSEEK_API_KEY: 'ds-key', OPENCODE_GO_API_KEY: 'go-key', DEEPSEEK_BASE_URL: OPENCODE_GO_BASE_URL + '/' };
+  assert.equal(providerCredentialProblem('deepseek', goEnv), null);
+  assert.equal(deepseekModel(goEnv), DEFAULT_OPENCODE_GO_MODEL);
+  const fetchImpl = scriptedFetch([
+    deepseekReply({
+      reasoning: 'Read the file before deciding.',
+      toolCalls: [{ id: 'call_go', type: 'function', function: { name: 'Read', arguments: '{"file_path":"src/a.js"}' } }],
+    }),
+    deepseekReply({ content: 'Now return a structured result.', reasoning: 'Read complete.' }),
+    deepseekReply({ content: JSON.stringify(VALID) }),
+    deepseekReply({ content: JSON.stringify(VALID) }),
+  ]);
+  const run = () => runDeepSeek({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: goEnv, fetchImpl });
+  assert.equal((await run()).ok, true);
+  assert.equal((await run()).ok, true);
+  assert.equal(fetchImpl.calls.length, 4);
+  const [first, second, final, next] = fetchImpl.calls;
+  for (const call of fetchImpl.calls) {
+    assert.equal(call.url, OPENCODE_GO_BASE_URL + '/chat/completions');
+    assert.equal(call.headers.Authorization, 'Bearer go-key');
+    assert.equal(call.headers['User-Agent'], 'pr-bot/1.0');
+    assert.ok(call.headers['x-opencode-session']);
+    assert.equal(call.body.model, DEFAULT_OPENCODE_GO_MODEL);
+    assert.equal(call.redirect, 'error');
+  }
+  assert.equal(first.headers['x-opencode-session'], second.headers['x-opencode-session']);
+  assert.equal(first.headers['x-opencode-session'], final.headers['x-opencode-session']);
+  assert.notEqual(first.headers['x-opencode-session'], next.headers['x-opencode-session']);
+  assert.equal(second.body.messages.at(-2).reasoning_content, 'Read the file before deciding.');
+  assert.equal(final.body.response_format.type, 'json_object');
+});
+
+test('OpenCode Go: missing or mismatched endpoint credential fails without a network request', async () => {
+  const fetchImpl = scriptedFetch([]);
+  for (const [testEnv, missing] of [
+    [{ DEEPSEEK_BASE_URL: OPENCODE_GO_BASE_URL, DEEPSEEK_API_KEY: 'ds-key' }, 'OPENCODE_GO_API_KEY'],
+    [{ DEEPSEEK_BASE_URL: 'https://opencode.ai.example/inference/go/openai/v1', OPENCODE_GO_API_KEY: 'go-key' }, 'DEEPSEEK_API_KEY'],
+    [{ OPENCODE_GO_API_KEY: 'go-key' }, 'DEEPSEEK_API_KEY'],
+  ]) {
+    assert.match(providerCredentialProblem('deepseek', testEnv), new RegExp(missing));
+    const result = await runDeepSeek({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: testEnv, fetchImpl });
+    assert.equal(result.errorKind, 'config');
+    assert.match(result.error, new RegExp(missing));
+  }
+  assert.equal(fetchImpl.calls.length, 0);
 });
 
 test('DeepSeek: configured prices turn usage into a nominal cost estimate', async () => {
