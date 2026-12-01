@@ -109,6 +109,7 @@ jobs:
           TARGET_REPO: ${{ inputs.target_repo }}
           PR_NUMBER: ${{ inputs.pr_number }}
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REVISION_BASE: ${{ steps.plan.outputs.revision_base }}
         run: |
           set -euo pipefail
           mkdir -p .review-context
@@ -133,6 +134,21 @@ jobs:
           # Skip list comes from the PR's BASE commit, never from the PR itself.
           { git -C target show "${merge_base}:.reviewbotignore" 2>/dev/null | head -c 20000 > .review-context/ignore-patterns.txt; } || true
           [[ -f .review-context/ignore-patterns.txt ]] || : > .review-context/ignore-patterns.txt
+          # Optional exact baseline-to-HEAD delta. The executor independently verifies
+          # both SHAs and the complete forward API comparison path set before using it.
+          # Failure leaves the authoritative full PR context intact.
+          rm -f .review-context/revision-range.txt .review-context/revision.diff
+          if [[ "$REVISION_BASE" =~ ^[0-9a-f]{40}$ && "$REVISION_BASE" != "$HEAD_SHA" ]]; then
+            auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+            if git -C target cat-file -e "${REVISION_BASE}^{commit}" 2>/dev/null || \
+              GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+                GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+                git -C target fetch --no-tags --depth=1 origin "$REVISION_BASE"; then
+              if git -C target diff --no-ext-diff --no-textconv --no-renames --unified=3 "$REVISION_BASE" "$HEAD_SHA" > .review-context/revision.diff; then
+                printf '%s %s\n' "$REVISION_BASE" "$HEAD_SHA" > .review-context/revision-range.txt
+              fi
+            fi
+          fi
 
       - name: Materialize safe source snapshot
         if: steps.plan.outputs.run == 'true'
