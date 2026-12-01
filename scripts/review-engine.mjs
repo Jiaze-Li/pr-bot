@@ -3,7 +3,8 @@
 import { createHash } from 'node:crypto';
 import { filePriority } from './review-shards.mjs';
 import {
-  MAX_FINDINGS, MAX_ROUNDS, SCHEMA_VERSION, SEVERITIES, STALL_LIMIT, isBlocking, attemptLimit,
+  BITSET_THRESHOLD, MAX_FINDINGS, SCHEMA_VERSION, SEVERITIES, STALL_LIMIT,
+  decodeBitset, encodeBitset, isBlocking, reviewedCount,
 } from './review-contract.mjs';
 
 // A claimed attempt with no result for this long is a crashed or killed run. Above the workflow's job timeout.
@@ -56,28 +57,19 @@ export function planRun({ pr, requestedHead, read, now = Date.now(), mergeBase, 
     if (!Number.isFinite(startedAt) || now - startedAt < IN_PROGRESS_TIMEOUT_MS) return { action: 'wait_in_progress', reason: 'a review attempt is still running', state };
     state = interrupted(state, now); // the attempt stays spent; nothing is credited
   }
-  if (state.head_sha === pr.head_sha && state.stalled_attempts >= STALL_LIMIT && wasCapacityPreflightStop(state)) {
-    state = { ...state, stalled_attempts: 0 }; // repair the false stall; rerun preflight against the current budget
+  if (state.head_sha === pr.head_sha && state.stalled_attempts >= STALL_LIMIT
+      && (wasCapacityPreflightStop(state) || ['budget', 'capacity', 'round_limit', 'technical_failure'].includes(state.stop_code))) {
+    state = { ...state, stalled_attempts: 0 }; // repair non-stall stops so valid work can resume
   }
   // Same HEAD, other merge-base: the diff is a different one. The round that concluded on the old diff is not a verdict on
-  // this one and is not a third phase either: it is reopened (redone as the CURRENT phase, under the remaining attempts).
+  // this one: it is reopened (redone as the CURRENT phase).
   const rebased = mergeBase !== undefined && state.scope.merge_base_sha !== mergeBase;
   const requirementDrift = requirements !== undefined && state.scope.requirements_sha256 !== undefined && state.scope.requirements_sha256 !== requirements;
   const changedScope = rebased || requirementDrift;
   const scopeUpdate = { ...(rebased ? { rebase: mergeBase } : {}), ...(requirementDrift ? { requirements } : {}) };
   if (changedScope && state.completed_head_sha === pr.head_sha) state = reopened(state);
   if (state.completed_head_sha === pr.head_sha) return { action: 'reuse', reason: 'a complete review already exists for this HEAD', state };
-  if (state.completed_rounds >= MAX_ROUNDS) {
-    return { action: 'budget_stop', stopCode: 'round_limit', reason: `All review rounds are used (${MAX_ROUNDS}/${MAX_ROUNDS}); HEAD ${pr.head_sha.slice(0, 12)} was not reviewed and no further automatic round starts.`, state, ...scopeUpdate };
-  }
-  // A legacy terminal budget/capacity stop may adopt the new policy once, after exact-context preflight.
-  // Already allocated PRs never replenish their budget; other legacy exhausted states remain closed.
-  const legacyCapacity = state.attempt_budget === undefined && state.status === 'STOPPED' && ['budget', 'capacity'].includes(state.stop_code);
-  const budget = attemptLimit(state);
-  if (state.attempts_used >= budget && !legacyCapacity) {
-    return { action: 'budget_stop', stopCode: 'budget', reason: `Model execution budget used up (${budget}/${budget}); HEAD ${pr.head_sha.slice(0, 12)} cannot be reviewed automatically.`, state, ...scopeUpdate };
-  }
-  if (state.head_sha === pr.head_sha && !changedScope && state.stalled_attempts >= STALL_LIMIT) {
+  if (state.head_sha === pr.head_sha && !changedScope && state.stalled_attempts >= STALL_LIMIT && state.stop_code !== 'technical_failure') {
     return { action: 'hold', reason: 'repeated attempts on this HEAD made no progress; owner intervention or manual review is required', state };
   }
   return { action: 'run', reason: `review round ${state.completed_rounds + 1} for this HEAD`, state, ...scopeUpdate };
@@ -104,10 +96,14 @@ function interrupted(state, now) {
 // STOPPED without a model call (budget, rounds exhausted, scope too large...). Attempts are untouched.
 export function stoppedState({ prev, repo, prNumber, head, scope, reason, now, stalled = false, stopCode, budget }) {
   const same = prev && prev.head_sha === head;
+  const keep = same && scope && sameScope(scope, prev.scope);
   return {
     schema_version: SCHEMA_VERSION, repo, pr_number: Number(prNumber), head_sha: head, status: 'STOPPED', reason: clamp(reason, 800), ...(stopCode ? { stop_code: stopCode } : {}),
     ...baseFrom(prev, budget), stalled_attempts: stalled ? STALL_LIMIT : (same ? prev.stalled_attempts : 0),
-    scope: scope ?? prev.scope, reviewed_files: same && scope && sameScope(scope, prev.scope) ? [...prev.reviewed_files] : [],
+    scope: scope ?? prev.scope,
+    reviewed_files: keep ? [...(prev.reviewed_files ?? [])] : [],
+    ...(keep && prev.coverage_bitset !== undefined ? { coverage_bitset: prev.coverage_bitset } : {}),
+    ...(keep && prev.partial_spans ? { partial_spans: prev.partial_spans } : {}),
     findings: (prev?.findings ?? []).map((f) => ({ ...f })), updated_at: iso(now),
   };
 }
@@ -118,18 +114,19 @@ export function claimAttempt({ prev, repo, prNumber, head, scope, now, spend = t
   // Legacy state without a requirements digest cannot supply coverage, but upgrading it must not forgive actual stalls.
   const keepStall = keep || (prev?.head_sha === head && prev.scope.requirements_sha256 === undefined && prev.scope.merge_base_sha === scope.merge_base_sha && prev.scope.files_sha256 === scope.files_sha256);
   const attempts = (prev?.attempts_used ?? 0) + (spend ? 1 : 0);
-  if (prev?.attempt_budget !== undefined && budget !== undefined && prev.attempt_budget !== budget) throw new Error('attempt allocation is immutable');
-  if (attempts > (budget ?? attemptLimit(prev))) throw new Error('review attempt exceeds lifetime allocation');
   const state = {
     schema_version: SCHEMA_VERSION, repo, pr_number: Number(prNumber), head_sha: head, status: 'IN_PROGRESS', reason: '',
     ...baseFrom(prev, budget), attempts_used: attempts, stalled_attempts: keepStall ? prev.stalled_attempts : 0,
-    scope, reviewed_files: keep ? [...prev.reviewed_files] : [],
+    scope,
+    reviewed_files: keep ? [...(prev.reviewed_files ?? [])] : [],
+    ...(keep && prev.coverage_bitset !== undefined ? { coverage_bitset: prev.coverage_bitset } : {}),
+    ...(keep && prev.partial_spans ? { partial_spans: JSON.parse(JSON.stringify(prev.partial_spans)) } : {}),
     // Blocking findings need fresh evidence on a new HEAD/scope. Preserve historical P3s as suggestions,
     // not a verification assignment; their checked HEAD remains honest.
     findings: (prev?.findings ?? []).map((f) => (f.severity === 'P3' ? { ...f, ...(!keep && f.checked_head_sha === head ? { checked_head_sha: null } : {}) } : f.checked_head_sha === head && keep ? { ...f } : { ...f, verification: 'OPEN', ...(f.checked_head_sha === head ? { checked_head_sha: null } : {}) })),
     updated_at: iso(now), claimed_at: iso(now),
   };
-  state.reason = `Review round ${state.completed_rounds + 1} of ${MAX_ROUNDS} in progress: attempt ${attempts}/${attemptLimit(state)}, ${state.reviewed_files.length}/${scope.total_files} file(s) reviewed.`;
+  state.reason = `Review round ${state.completed_rounds + 1} in progress: attempt ${attempts}, ${reviewedCount(state)}/${scope.total_files} file(s) reviewed.`;
   return state;
 }
 
@@ -160,9 +157,61 @@ export function discardAttempt(state, newHead, now) {
   return stopRun({ ...state, stalled_attempts: state.stalled_attempts + 1 }, `HEAD moved to ${String(newHead ?? 'unknown').slice(0, 12)} during the attempt; its result was discarded and the attempt stays spent.`, now, 'scope_changed');
 }
 
+export function getCoveredFiles(state, scopeFiles) {
+  if (typeof state?.coverage_bitset === 'string' && Array.isArray(scopeFiles)) {
+    const sorted = [...scopeFiles].sort();
+    const decoded = decodeBitset(state.coverage_bitset, sorted.length);
+    if (decoded) return new Set([...decoded].map((i) => sorted[i]));
+  }
+  return new Set(state?.reviewed_files ?? []);
+}
+
 export function isCovered(state, scopeFiles) {
-  const reviewed = new Set(state.reviewed_files);
+  const reviewed = getCoveredFiles(state, scopeFiles);
   return scopeFiles.every((file) => reviewed.has(file));
+}
+
+export function mergeSpans(spans) {
+  if (!spans?.length) return [];
+  const sorted = [...spans].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const merged = [[sorted[0][0], sorted[0][1]]];
+  for (let i = 1; i < sorted.length; i += 1) {
+    const [from, to] = sorted[i];
+    const last = merged[merged.length - 1];
+    if (from <= last[1] + 1) last[1] = Math.max(last[1], to);
+    else merged.push([from, to]);
+  }
+  return merged;
+}
+
+const countSpanLines = (spans) => mergeSpans(spans).reduce((sum, [a, b]) => sum + (b - a + 1), 0);
+
+// Deterministic line-range segmentation for oversized per-file diff blocks.
+export function planFileSegments(chunk, maxSegmentBytes) {
+  const lines = String(chunk.text ?? '').split('\n');
+  if (lines.at(-1) === '') lines.pop();
+  const segments = [];
+  let segStart = chunk.startLine;
+  let segBytes = 0;
+  for (let i = 0; i < lines.length; i += 1) {
+    const lineBytes = Buffer.byteLength(`${lines[i]}\n`, 'utf8');
+    const lineNo = chunk.startLine + i;
+    if (segBytes > 0 && segBytes + lineBytes > maxSegmentBytes) {
+      segments.push({ from: segStart, to: lineNo - 1, bytes: segBytes });
+      segStart = lineNo;
+      segBytes = 0;
+    }
+    segBytes += lineBytes;
+  }
+  if (segBytes > 0 || segments.length === 0) {
+    segments.push({ from: segStart, to: chunk.endLine, bytes: segBytes });
+  }
+  return segments;
+}
+
+export function nextUncoveredSegment(chunk, coveredSpans, maxSegmentBytes) {
+  const segments = planFileSegments(chunk, maxSegmentBytes);
+  return segments.find((seg) => !spansCover(coveredSpans ?? [], seg.from, seg.to)) ?? null;
 }
 
 // ---------------------------------------------------------------- one model result -> state
@@ -230,8 +279,8 @@ export function creditedFiles({ assigned, coverage, needsRead = new Map(), reads
 }
 
 // Folds one valid batch result into the state. Findings are only ever added or escalated; nothing a batch omits is
-// removed or downgraded. -> { state, credited, overflow }
-export function applyBatch({ state, assigned, output, needsRead, reads, now }) {
+// removed or downgraded. -> { state, credited, overflow, progress }
+export function applyBatch({ state, assigned, output, needsRead, reads, now, scopeFiles = null, segment = null }) {
   const head = state.head_sha;
   const findings = state.findings.map((f) => ({ ...f }));
   for (const f of findings) {
@@ -261,7 +310,27 @@ export function applyBatch({ state, assigned, output, needsRead, reads, now }) {
     findings.push(entry);
   }
   const credited = creditedFiles({ assigned, coverage: output.coverage, needsRead, reads });
-  const reviewed = [...new Set([...state.reviewed_files, ...credited])].sort();
+  const prevCovered = getCoveredFiles(state, scopeFiles);
+  const nextCovered = new Set(prevCovered);
+  const sortedScope = Array.isArray(scopeFiles) ? [...scopeFiles].sort() : null;
+  const partialSpans = state.partial_spans ? JSON.parse(JSON.stringify(state.partial_spans)) : {};
+  let segmentAdvanced = false;
+
+  if (segment && credited.includes(segment.file)) {
+    const idx = sortedScope ? String(sortedScope.indexOf(segment.file)) : '0';
+    const beforeSpans = partialSpans[idx] ?? [];
+    const afterSpans = mergeSpans([...beforeSpans, [segment.from, segment.to]]);
+    if (countSpanLines(afterSpans) > countSpanLines(beforeSpans)) segmentAdvanced = true;
+    if (spansCover(afterSpans, segment.totalFrom, segment.totalTo)) {
+      delete partialSpans[idx];
+      nextCovered.add(segment.file);
+    } else {
+      partialSpans[idx] = afterSpans;
+    }
+  } else {
+    for (const file of credited) nextCovered.add(file);
+  }
+
   // Resolving a pending blocker on this HEAD is useful even without additional coverage. Only a first,
   // evidence-backed definitive verification counts; repeated verdicts, contradictions and P3 do not.
   const verifiedBlocker = state.findings.some((before) => {
@@ -270,12 +339,27 @@ export function applyBatch({ state, assigned, output, needsRead, reads, now }) {
     const after = findings.find((f) => f.id === before.id);
     return ['FIXED', 'STILL_OPEN'].includes(verdict) && after?.checked_head_sha === head && after.verification === verdict;
   });
-  const progress = credited.some((p) => !state.reviewed_files.includes(p)) || verifiedBlocker;
+  const fileAdvanced = [...nextCovered].some((p) => !prevCovered.has(p));
+  const progress = fileAdvanced || segmentAdvanced || verifiedBlocker;
+  const useBitset = sortedScope && sortedScope.length > BITSET_THRESHOLD;
   const next = {
-    ...state, findings, reviewed_files: reviewed, stalled_attempts: progress ? 0 : state.stalled_attempts + 1,
-    updated_at: iso(now), claimed_at: iso(now),
+    ...state,
+    findings,
+    reviewed_files: useBitset ? [] : [...nextCovered].sort(),
+    stalled_attempts: progress ? 0 : state.stalled_attempts + 1,
+    updated_at: iso(now),
+    claimed_at: iso(now),
   };
-  next.reason = `Review round ${state.completed_rounds + 1} of ${MAX_ROUNDS} in progress: attempt ${state.attempts_used}/${attemptLimit(state)}, ${reviewed.length}/${state.scope.total_files} file(s) reviewed.`;
+  if (useBitset) {
+    const indices = [...nextCovered].map((p) => sortedScope.indexOf(p)).filter((i) => i >= 0);
+    next.coverage_bitset = encodeBitset(indices, sortedScope.length);
+  } else {
+    delete next.coverage_bitset;
+  }
+  if (Object.keys(partialSpans).length > 0) next.partial_spans = partialSpans;
+  else delete next.partial_spans;
+
+  next.reason = `Review round ${state.completed_rounds + 1} in progress: attempt ${state.attempts_used}, ${nextCovered.size}/${state.scope.total_files} file(s) reviewed.`;
   return { state: next, credited, overflow, progress };
 }
 
@@ -286,14 +370,16 @@ export function overflowState(state, now) {
 // Coverage is complete: turn the accumulated progress into this round's conclusion, counted in the SAME state.
 export function concludeRound(state, now, revision = null) {
   const head = state.head_sha;
-  if (state.scope.requirements_sha256 && !revision && state.reviewed_files.length !== state.scope.total_files) throw new Error('cannot conclude without full current coverage or validated revision proof');
-  if (revision && (!state.scope.requirements_sha256 || !state.completed_baseline || revision.revision_from_sha !== state.completed_baseline.head_sha || !revision.reviewed_paths.every(p => state.reviewed_files.includes(p)))) throw new Error('invalid revision proof');
+  const covered = reviewedCount(state);
+  const hasPartial = state.partial_spans && Object.keys(state.partial_spans).length > 0;
+  if (state.scope.requirements_sha256 && !revision && (covered !== state.scope.total_files || hasPartial)) throw new Error('cannot conclude without full current coverage or validated revision proof');
+  if (revision && (!state.scope.requirements_sha256 || !state.completed_baseline || revision.revision_from_sha !== state.completed_baseline.head_sha)) throw new Error('invalid revision proof');
   // An earlier blocker nobody verified on this HEAD is not fixed: omission is UNCERTAIN.
   const findings = state.findings.map((f) => (f.severity !== 'P3' && f.verification !== 'FIXED' && f.checked_head_sha !== head
     ? { ...f, verification: 'UNCERTAIN', checked_head_sha: head } : { ...f }));
   const round = state.completed_rounds + 1;
   const blocking = findings.filter(isBlocking);
-  const { claimed_at, continuation_pending, stop_code, ...rest } = state; // eslint-disable-line no-unused-vars
+  const { claimed_at, continuation_pending, stop_code, coverage_bitset, partial_spans, ...rest } = state; // eslint-disable-line no-unused-vars
   const next = { ...rest, findings, completed_rounds: round, completed_head_sha: head, reviewed_files: [], stalled_attempts: 0, updated_at: iso(now) };
   if (state.scope.requirements_sha256) next.completed_baseline = { ...state.scope, head_sha: head, review_kind: revision ? 'revision' : 'full', ...(revision ?? {}) };
   const coverage = revision ? `revision reviewed ${revision.reviewed_paths.length} of ${state.scope.total_files} files directly; prior coverage retained after impact verification` : `all ${state.scope.total_files} reviewable file(s) were covered`;
@@ -301,14 +387,9 @@ export function concludeRound(state, now, revision = null) {
   if (!blocking.length) {
     next.status = 'READY';
     next.reason = `Round ${round} complete: ${coverage} and there is no unresolved P0-P2 finding (P3 items are suggestions).${skipped}`;
-  } else if (round < MAX_ROUNDS) {
-    next.status = 'CHANGES_REQUESTED';
-    next.reason = `Round ${round} complete: ${blocking.length} blocking finding(s) (P0-P2). Fix them together, run local checks, then push once for review round ${round + 1} of ${MAX_ROUNDS}.${skipped}`;
   } else {
-    const open = blocking.filter((f) => f.verification !== 'OPEN').length;
-    next.status = 'STOPPED';
-    next.stop_code = 'round_limit';
-    next.reason = `Final round complete: ${blocking.length} blocking finding(s) remain (${open} still open or uncertain); no further automatic review.${skipped}`;
+    next.status = 'CHANGES_REQUESTED';
+    next.reason = `Round ${round} complete: ${blocking.length} blocking finding(s) (P0-P2). Fix them together, run local checks, then push once for review round ${round + 1}.${skipped}`;
   }
   return next;
 }

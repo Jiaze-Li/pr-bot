@@ -162,7 +162,7 @@ test('a failed PATCH followed by another writer is never retried over their new 
   assert.match(gh.comments[0].body, /"stalled_attempts": 3/);
 });
 
-test('round 2 unresolved blocker requests changes; round 3 is final and a fourth is forbidden', async () => {
+test('round 2 and round 3 unresolved blockers request changes; round 4 can still verify and pass', async () => {
   const gh = fakeGithub({ head: sha('a') });
   const ctx = makeContext(files(3));
   await review({ gh, provider: scriptedProvider((c) => model.ok({ assigned: c.assigned, findings: [P2] })), ctx });
@@ -180,19 +180,15 @@ test('round 2 unresolved blocker requests changes; round 3 is final and a fourth
   gh.head = sha('c');
   const r3 = await review({ gh, provider: scriptedProvider(all), ctx });
   s = stateOf(gh);
-  assert.equal(r3.status, 'STOPPED');
-  assert.equal(s.completed_rounds, MAX_ROUNDS);
+  assert.equal(r3.status, 'CHANGES_REQUESTED');
+  assert.equal(s.completed_rounds, 3);
   assert.ok(s.findings.some(isBlocking));
 
-  gh.head = sha('d'); // another push must not start a fourth complete round
-  const none = scriptedProvider(all);
-  const r4 = await review({ gh, provider: none, ctx });
-  assert.equal(r4.action, 'budget_stop');
-  assert.equal(none.calls.length, 0);
-  s = stateOf(gh);
-  assert.equal(s.status, 'STOPPED');
-  assert.equal(s.completed_rounds, MAX_ROUNDS);
-  assert.equal(s.head_sha, sha('d'));
+  gh.head = sha('d');
+  const r4 = await review({ gh, provider: scriptedProvider((c) => model.ok({ assigned: c.assigned, prior: [{ id: 'F001', verification: 'FIXED', evidence: 'fixed in round 4' }] })), ctx });
+  assert.equal(r4.status, 'READY');
+  assert.equal(stateOf(gh).completed_rounds, 4);
+  assert.equal(stateOf(gh).head_sha, sha('d'));
 });
 
 test('round 2 with FIXED + evidence reaches READY; FIXED without evidence does not', async () => {
@@ -374,21 +370,19 @@ test('unfinished work + new HEAD: old coverage is dropped, attempts kept, the ea
   assert.equal(stateOf(gh2).head_sha, sha('b'));
 });
 
-test('the budget cannot be reset by rerun, new HEAD or tooling: attempts are capped and stalled HEADs stop', async () => {
+test('no-progress HEAD stops within STALL_LIMIT while technical failures do not permanently lock future triggers', async () => {
   const gh = fakeGithub({ head: sha('a') });
   const ctx = makeContext(files(3));
-  let calls = 0;
-  for (let i = 0; i < MAX_ATTEMPTS + 2; i += 1) {
-    gh.head = sha('abcdef0123456789'[i % 16]);
-    const provider = scriptedProvider(() => model.fail());
-    try { await review({ gh, provider, ctx }); } catch { /* a stop is fine */ }
-    calls += provider.calls.length;
-  }
-  const s = stateOf(gh);
-  assert.equal(calls, MAX_ATTEMPTS, 'the lifetime cap is reached but never exceeded');
-  assert.equal(s.attempts_used, calls);
-  assert.equal(s.status, 'STOPPED');
-  assert.equal(s.completed_rounds, 0);
+  const failOnce = scriptedProvider(() => model.fail('transient error'));
+  await review({ gh, provider: failOnce, ctx });
+  assert.equal(stateOf(gh).stop_code, 'technical_failure');
+  assert.equal(stateOf(gh).attempts_used, 2);
+
+  // Recovery after technical failure works on the same HEAD without a fake commit
+  const recover = scriptedProvider(all);
+  const r = await review({ gh, provider: recover, ctx });
+  assert.equal(r.status, 'READY');
+  assert.equal(stateOf(gh).attempts_used, 3);
 });
 
 test('no progress on one HEAD stops by itself and says what is unreviewed; same-HEAD reruns then do nothing', async () => {
@@ -439,11 +433,12 @@ test('historical #224: old 2/2 STOPPED with 9/14 calls resumes a true third roun
   assert.equal(done.findings.find(f => f.id === 'F001').severity, 'P3');
 
   gh.head = sha('c');
-  const blocked = scriptedProvider(all);
-  const after = await review({ gh, provider: blocked, ctx: makeContext(changed) });
-  assert.equal(after.action, 'budget_stop');
-  assert.equal(blocked.calls.length, 0, 'a fourth round is forbidden even with unused lifetime budget');
-  assert.equal(stateOf(gh).attempts_used, 12);
+  const round4 = scriptedProvider((call) => model.ok({ assigned: call.assigned, prior: [{ id: 'F002', verification: 'FIXED', evidence: 'still fixed on round 4' }] }));
+  const after = await review({ gh, provider: round4, ctx: makeContext(changed) });
+  assert.equal(after.status, 'READY');
+  assert.equal(round4.calls.length, 3);
+  assert.equal(stateOf(gh).completed_rounds, 4);
+  assert.equal(stateOf(gh).attempts_used, 15);
 });
 
 test('historical #229: capacity STOPPED at 12/14 resumes on the same HEAD and completes round 3', async () => {
@@ -475,11 +470,12 @@ test('historical #229: capacity STOPPED at 12/14 resumes on the same HEAD and co
   await review({ gh, provider: again, ctx });
   assert.equal(again.calls.length, 0, 'same completed HEAD is reused');
   gh.head = sha('c');
-  const blocked = scriptedProvider(all);
-  const after = await review({ gh, provider: blocked, ctx });
-  assert.equal(after.action, 'budget_stop');
-  assert.equal(blocked.calls.length, 0);
-  assert.equal(stateOf(gh).attempts_used, 16);
+  const round4 = scriptedProvider(all);
+  const after = await review({ gh, provider: round4, ctx });
+  assert.equal(after.status, 'READY');
+  assert.equal(round4.calls.length, 4);
+  assert.equal(stateOf(gh).completed_rounds, 4);
+  assert.equal(stateOf(gh).attempts_used, 20);
 });
 
 test('legacy #219 capacity STOPPED repairs false stall and completes round 2 with existing calls preserved', async () => {
@@ -590,15 +586,85 @@ test('the model gets no GitHub credentials: the provider is only ever handed a p
   assert.equal(PR, 7);
 });
 
-test('a first-time out-of-range pull request is stopped honestly before any model call', async () => {
+test('a 401-file pull request uses compact bitset progress instead of stopping at 400 files', async () => {
   const gh = fakeGithub();
   const provider = scriptedProvider(all);
-  const r = await review({ gh, provider, ctx: makeContext(files(401)) });
-  assert.equal(r.status, 'STOPPED');
-  assert.equal(provider.calls.length, 0);
-  assert.equal(stateOf(gh).attempts_used, 0);
+  const many = files(401);
+  let r = await review({ gh, provider, ctx: makeContext(many) });
+  assert.equal(r.status, 'IN_PROGRESS');
+  assert.equal(typeof stateOf(gh).coverage_bitset, 'string');
+  assert.deepEqual(stateOf(gh).reviewed_files, []);
+  while (r.continuationAttempt) {
+    r = await review({ gh, provider, ctx: makeContext(many) });
+  }
+  assert.equal(r.status, 'READY');
+  assert.equal(stateOf(gh).coverage_bitset, undefined);
 });
 
+
+test('historical SpinLab #254 capacity STOPPED resumes past its old 32-attempt budget and completes', async () => {
+  const changed = files(73);
+  const gh = fakeGithub({ head: sha('b') });
+  const seed = {
+    schema_version: 2, repo: REPO, pr_number: PR, head_sha: gh.head,
+    status: 'STOPPED', stop_code: 'capacity',
+    reason: '73 file(s) still to review need 8 model executions, but only 6 of 32 remain.',
+    completed_rounds: 2, completed_head_sha: sha('a'), attempts_used: 26, attempt_budget: 32, stalled_attempts: 0,
+    scope: makeScope({ mergeBase: MERGE_BASE, files: changed }), reviewed_files: [], findings: [],
+    updated_at: '2026-12-01T02:38:46.000Z',
+  };
+  gh.comments.push({ id: '254', source: 'issue', type: 'Bot', login: BOT_LOGIN, body: renderComment(seed) });
+  const provider = scriptedProvider(all);
+  const r = await review({ gh, provider, ctx: makeContext(changed) });
+  assert.equal(r.status, 'READY');
+  assert.equal(provider.calls.length, 8);
+  assert.equal(stateOf(gh).attempts_used, 34);
+  assert.equal(stateOf(gh).completed_rounds, 3);
+});
+
+test('updating mutable test/implementation report in PR body does not invalidate requirementsHash; malformed markers fall back', async () => {
+  const { requirementsHash, extractRequirementsContract } = await import('../scripts/review-planning.mjs');
+  const base = { title: 'Fix bug', body: '## Requirements\nMust handle null.\n\n## Test Results\nPassed 10 tests.' };
+  const updatedReport = { title: 'Fix bug', body: '## Requirements\nMust handle null.\n\n## Test Results\nPassed 12 tests.' };
+  const updatedReq = { title: 'Fix bug', body: '## Requirements\nMust handle null and empty.\n\n## Test Results\nPassed 12 tests.' };
+  assert.equal(requirementsHash(base), requirementsHash(updatedReport));
+  assert.notEqual(requirementsHash(base), requirementsHash(updatedReq));
+
+  const markedA = { title: 'T', body: 'Req A\n<!-- pr-bot:report:begin -->old report<!-- pr-bot:report:end -->' };
+  const markedB = { title: 'T', body: 'Req A\n<!-- pr-bot:report:begin -->new report<!-- pr-bot:report:end -->' };
+  assert.equal(requirementsHash(markedA), requirementsHash(markedB));
+  assert.equal(extractRequirementsContract(markedA.body), 'Req A');
+
+  // Malformed (unclosed) marker falls back conservatively to full body
+  const unclosed = { title: 'T', body: 'Req A\n<!-- pr-bot:report:begin -->new req' };
+  assert.equal(extractRequirementsContract(unclosed.body), unclosed.body);
+});
+
+test('HTTP 402 / quota outage circuit-breaks primary provider for the rest of the run', async () => {
+  const gh = fakeGithub();
+  const changed = files(12);
+  const primaryCalls = [];
+  const fallbackCalls = [];
+  const provider = {
+    name: 'deepseek', fallbackName: 'gemini', canFallback: true,
+    limits: { maxTurns: 14, maxBudgetUsd: 0.5, timeoutMs: 1000 },
+    preflight() {},
+    async run({ prompt, fallback }) {
+      const assigned = /FILES ASSIGNED TO THIS BATCH[^\n]*\n([\s\S]*?)\n\nTheir diffs/.exec(prompt)[1]
+        .split('\n').map(l => l.replace(/^- /, '').replace(/ {2}\(diff .*$/, ''));
+      if (!fallback) {
+        primaryCalls.push(assigned);
+        return { ok: false, error: 'HTTP 402 insufficient balance', errorKind: 'quota' };
+      }
+      fallbackCalls.push(assigned);
+      return model.ok({ assigned });
+    },
+  };
+  const r = await review({ gh, provider, ctx: makeContext(changed) });
+  assert.equal(r.status, 'READY');
+  assert.equal(primaryCalls.length, 1, 'primary is tripped after first 402 and not probed again on batch 2');
+  assert.equal(fallbackCalls.length, 2, 'fallback handles batch 1 and directly handles batch 2');
+});
 
 test('historical P3 is dedup identity, not a re-verification task; an actual P2 escalation remains blocking', async () => {
   const gh = fakeGithub(), ctx = makeContext(files(2));
@@ -616,5 +682,5 @@ test('historical P3 is dedup identity, not a re-verification task; an actual P2 
   await review({ gh, ctx, provider: scriptedProvider(c => model.ok({ assigned: c.assigned, findings: [P2] })) });
   assert.equal(stateOf(gh).findings[0].id, previous.id);
   assert.equal(stateOf(gh).findings[0].severity, 'P2');
-  assert.equal(stateOf(gh).status, 'STOPPED', 'final round still blocks on a real P2');
+  assert.equal(stateOf(gh).status, 'CHANGES_REQUESTED', 'escalated P2 blocks the round');
 });

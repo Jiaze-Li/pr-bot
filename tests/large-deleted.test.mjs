@@ -209,16 +209,22 @@ test('capacity follows the call budget: reads per batch are bounded, and a file 
   assert.equal(maxReadCalls(14), 10);
 });
 
-test('a file too large to read through in one attempt stops the PR before any model call, saying so', async () => {
+test('an oversized single file completes via segmented reads across multiple attempts without stopping', async () => {
   const gh = fakeGithub();
   const store = contextFiles([GONE], { bigDeleted: [GONE] });
-  const huge = `diff --git a/${GONE} b/${GONE}\ndeleted file mode 100644\n--- a/${GONE}\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-${'z'.repeat(2_500_000)}\n`;
-  const provider = scriptedProvider(() => model.ok({ assigned: [GONE] }));
+  const hugeLines = Array.from({ length: 50 }, (_, i) => `-${'z'.repeat(50_000)}_${i}`).join('\n');
+  const huge = `diff --git a/${GONE} b/${GONE}\ndeleted file mode 100644\n--- a/${GONE}\n+++ /dev/null\n@@ -1,50 +0,0 @@\n${hugeLines}\n`;
+  const provider = scriptedProvider((c) => {
+    const m = /segment lines (\d+)-(\d+)/.exec(c.prompt);
+    const reads = m ? [{ key: 'ctx:pr.diff', total: 60, spans: [[Number(m[1]), Number(m[2])]] }] : [];
+    return model.ok({ assigned: c.assigned, reads });
+  });
   const r = await review({ gh, provider, ctx: () => loadContext({ contextRoot: 'unused', readFile: (n) => (n === 'pr.diff' ? huge : store[n] ?? '') }) });
-  assert.equal(r.status, 'STOPPED');
-  assert.equal(provider.calls.length, 0);
-  assert.equal(stateOf(gh).attempts_used, 0);
-  assert.match(stateOf(gh).reason, /too large to read through/);
+  assert.equal(r.status, 'READY');
+  assert.ok(provider.calls.length >= 2, `expected multiple segmented calls, got ${provider.calls.length}`);
+  assert.equal(stateOf(gh).attempts_used, provider.calls.length);
+  assert.deepEqual(stateOf(gh).reviewed_files, []);
+  assert.equal(stateOf(gh).partial_spans, undefined);
 });
 
 const names = (n) => Array.from({ length: n }, (_, i) => `src/f${String(i).padStart(2, '0')}.js`);
@@ -292,22 +298,20 @@ test('base drift after BOTH rounds: the final phase is redone under the remainin
   assert.equal(stateOf(gh).completed_rounds, 2);
   assert.equal(stateOf(gh).scope.merge_base_sha, sha('7'));
 
-  // no attempts left
+  // even after MAX_ATTEMPTS calls, base drift still redoes the round without a budget lock
   gh.comments[0].body = renderComment({ ...exhausted, attempts_used: MAX_ATTEMPTS });
   gh.mergeBase = sha('6');
-  const none = scriptedProvider(ok);
-  const r = await review({ gh, provider: none, ctx: makeContext(names(2), { mergeBase: sha('6') }) });
-  assert.equal(none.calls.length, 0);
-  assert.equal(r.status, 'STOPPED');
+  const again = scriptedProvider((c) => model.ok({ assigned: c.assigned, prior: [{ id: 'F001', verification: 'FIXED', evidence: 'verified on new merge-base' }] }));
+  const r = await review({ gh, provider: again, ctx: makeContext(names(2), { mergeBase: sha('6') }) });
+  assert.equal(again.calls.length, 1);
+  assert.equal(r.status, 'READY');
   const s = reread(gh);
   assert.equal(s.kind, 'ok', s.reason);
-  assert.equal(s.state.status, 'STOPPED');
-  assert.equal(s.state.scope.merge_base_sha, sha('6'), 'the STOPPED names the current baseline');
-  assert.notEqual(s.state.completed_head_sha, s.state.head_sha, 'and does not pose as a completed review of it');
-  assert.match(s.state.reason, /budget used up/);
+  assert.equal(s.state.scope.merge_base_sha, sha('6'));
+  assert.equal(s.state.attempts_used, MAX_ATTEMPTS + 1);
 });
 
-test('whole-PR preflight: 26 and 60 files fit; capacity over the lifetime budget stops before model calls', async () => {
+test('whole-PR workload: 26, 60 and 91 files all complete without a lifetime capacity lock', async () => {
   for (const n of [26, 60]) {
     const gh = fakeGithub();
     const p = scriptedProvider(ok);
@@ -315,17 +319,17 @@ test('whole-PR preflight: 26 and 60 files fit; capacity over the lifetime budget
     assert.equal(r.status, 'READY', `${n} files`);
     assert.equal(p.calls.length, Math.ceil(n / 10));
   }
-  // 91 independent 60 KB diffs require 91 model executions, above the absolute adaptive ceiling.
   const gh = fakeGithub();
   const p = scriptedProvider(ok);
   const large = names(91);
-  const r = await review({ gh, provider: p, ctx: makeContext(large, { bigDiff: large }) });
-  assert.equal(r.status, 'STOPPED');
-  assert.equal(p.calls.length, 0);
-  assert.equal(stateOf(gh).attempts_used, 0);
-  assert.equal(stateOf(gh).attempt_budget, 90);
-  assert.match(stateOf(gh).reason, /need 91 model executions under the current bounded batch plan.*only 90 of 90 remain/);
-  assert.equal(stateOf(gh).stalled_attempts, 0);
+  // 8 attempts per slice: run multiple slices to finish all 91 files
+  let r = await review({ gh, provider: p, ctx: makeContext(large, { bigDiff: large }) });
+  while (r.continuationAttempt) {
+    r = await review({ gh, provider: p, ctx: makeContext(large, { bigDiff: large }) });
+  }
+  assert.equal(r.status, 'READY');
+  assert.equal(p.calls.length, 91);
+  assert.equal(stateOf(gh).attempts_used, 91);
 });
 
 test('preflight counts what is left: progress already credited and attempts already spent are taken into account', async () => {

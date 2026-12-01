@@ -93,11 +93,11 @@ test('contradictory states are invalid: READY with a blocker, READY off the conc
   assert.ok(!validateState({ ...done, completed_head_sha: sha('b') }).ok);
   assert.ok(!validateState({ ...done, status: 'CHANGES_REQUESTED' }).ok);
   assert.ok(validateState({ ...done, completed_rounds: 3 }).ok, 'third round READY is valid');
-  assert.ok(!validateState({ ...done, completed_rounds: 4 }).ok);
+  assert.ok(validateState({ ...done, completed_rounds: 4 }).ok, 'fourth round READY is valid');
   assert.ok(validateState({ ...done, status: 'CHANGES_REQUESTED', completed_rounds: 2, findings: [finding] }).ok, 'round two may request another fix');
-  assert.ok(!validateState({ ...done, status: 'CHANGES_REQUESTED', completed_rounds: 3, findings: [finding] }).ok, 'the third round is final');
+  assert.ok(validateState({ ...done, status: 'CHANGES_REQUESTED', completed_rounds: 3, findings: [finding] }).ok, 'round three may also request another fix');
   assert.ok(validateState({ ...done, attempts_used: MAX_ATTEMPTS }).ok);
-  assert.ok(!validateState({ ...done, attempts_used: MAX_ATTEMPTS + 1 }).ok);
+  assert.ok(validateState({ ...done, attempts_used: MAX_ATTEMPTS + 1 }).ok);
   assert.ok(!validateState({ ...done, completed_rounds: 0 }).ok);
 });
 
@@ -117,4 +117,14 @@ test('the rendered comment stays under the GitHub limit with a full set of findi
   const body = renderComment(state);
   assert.ok(body.length < 65536);
   assert.equal(parseComment(body).value.findings.length, 40);
+});
+
+test('measured capacity: 40 maximal findings plus a 50,000-file bitset fit in one comment', async () => {
+  const { renderComment, encodeBitset, MAX_TRACKED_FILES } = await import('../scripts/review-contract.mjs');
+  const n = 50000, h = 'a'.repeat(40);
+  const findings = Array.from({ length: 40 }, (_, i) => ({ id: `F${i}`, severity: 'P2', title: 't'.repeat(150), path: 'p/'.repeat(30), failure_path: 'x'.repeat(200), verification: 'OPEN', checked_head_sha: h }));
+  const state = { schema_version: 2, repo: 'a/b', pr_number: 1, head_sha: h, status: 'IN_PROGRESS', reason: 'r', completed_rounds: 0, completed_head_sha: null, attempts_used: 1, stalled_attempts: 0,
+    scope: { merge_base_sha: h, files_sha256: 'b'.repeat(64), total_files: n, skipped_files: 0 }, reviewed_files: [], coverage_bitset: encodeBitset([...Array(n).keys()], n), findings, updated_at: 'x' };
+  assert.ok(renderComment(state).length < 60000);
+  assert.ok(MAX_TRACKED_FILES <= 100000);
 });

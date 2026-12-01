@@ -120,17 +120,8 @@ test('an ordinary event may consume the checkpoint; a queued duplicate cannot co
   assert.equal(provider.calls.length, 0);
 });
 
-test('hard budget and two unproductive attempts take precedence over slice exhaustion', async () => {
+test('two unproductive attempts take precedence over slice exhaustion', async () => {
   const gh = fakeGithub(), names = files(81), ctx = makeContext(names);
-  const seed = { schema_version: 2, repo: REPO, pr_number: PR, head_sha: gh.head, status: 'STOPPED', reason: 'historical', completed_rounds: 0, completed_head_sha: null, attempts_used: MAX_ATTEMPTS - 8, attempt_budget: MAX_ATTEMPTS, stalled_attempts: 0, scope: { ...makeScope({ mergeBase: MERGE_BASE, files: names }), requirements_sha256: requirementsHash(await gh.getPr()) }, reviewed_files: names.slice(0,1), findings: [], updated_at: new Date(0).toISOString() };
-  gh.comments.push({ id: '1', source: 'issue', login: BOT_LOGIN, type: 'Bot', body: renderComment(seed) });
-  // 80 files, exactly 8 full batches needed initially; force a partial batch so lifetime cap wins.
-  const p = scriptedProvider(c => c.n === 8 ? model.ok({ assigned: c.assigned, reviewed: c.assigned.slice(0,1), unreviewed: c.assigned.slice(1), complete: false }) : all(c));
-  const r = await run({ gh, ctx, provider: p });
-  assert.equal(r.status, 'STOPPED');
-  assert.equal(r.continuationAttempt, undefined);
-  assert.equal(stateOf(gh).stop_code, 'budget');
-  assert.equal(stateOf(gh).attempts_used, MAX_ATTEMPTS);
   for (const type of ['execution', 'coverage']) {
     const nextGh = fakeGithub();
     const q = scriptedProvider(c => c.n <= 6 ? all(c) : type === 'execution' ? model.fail() : model.ok({ assigned: c.assigned, reviewed: [], unreviewed: c.assigned, complete: false, findings: [p3] }));

@@ -129,8 +129,7 @@ test('a produced review is never re-rolled: findings, an empty result or an uncr
   assert.equal(uncredited.primaryCalls.length, 2);
 });
 
-test('a failing fallback is also spent and cannot exceed the 30-execution lifetime budget', async () => {
-  // 28 attempts already spent: the primary becomes attempt 29, the fallback attempt 30, and that is the end.
+test('a failing fallback is also spent and stops on consecutive technical failures', async () => {
   const changed = files(1);
   const seed = {
     schema_version: 2, repo: REPO, pr_number: PR, head_sha: sha('a'), status: 'STOPPED',
@@ -146,9 +145,9 @@ test('a failing fallback is also spent and cannot exceed the 30-execution lifeti
   });
   assert.equal(primaryCalls.length, 1);
   assert.equal(fallbackCalls.length, 1);
-  assert.equal(stateOf(gh).attempts_used, MAX_ATTEMPTS, 'the budget is exactly used, never exceeded');
+  assert.equal(stateOf(gh).attempts_used, MAX_ATTEMPTS);
   assert.equal(result.status, 'STOPPED');
-  assert.match(stateOf(gh).reason, /Model execution budget used up/);
+  assert.equal(stateOf(gh).stop_code, 'technical_failure');
 });
 
 test('the fallback fits inside the budget when it is the last allowed execution, and succeeds there', async () => {

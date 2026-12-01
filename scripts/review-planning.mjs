@@ -1,8 +1,6 @@
 import { createHash } from 'node:crypto';
+import { MAX_ATTEMPTS, MAX_ADAPTIVE_ATTEMPTS, decodeBitset } from './review-contract.mjs';
 
-// Allocation is deterministic, recorded once, and never refreshed by a push.
-// A legacy PR may adopt the new allocation once; its already-spent calls survive.
-import { MAX_ATTEMPTS, MAX_ADAPTIVE_ATTEMPTS } from './review-contract.mjs';
 export const MIN_ATTEMPTS = MAX_ATTEMPTS;
 export const HARD_ATTEMPT_CAP = MAX_ADAPTIVE_ATTEMPTS;
 export function allocateAttempts(initialBatches) {
@@ -10,9 +8,36 @@ export function allocateAttempts(initialBatches) {
   return Math.min(HARD_ATTEMPT_CAP, Math.max(MIN_ATTEMPTS, 4 * initialBatches));
 }
 
-// Bind evidence to the same requirements the reviewer was given, not just to a file list.
+const REPORT_BEGIN = '<!-- pr-bot:report:begin -->';
+const REPORT_END = '<!-- pr-bot:report:end -->';
+const TRAILING_REPORT_RE = /\n##\s+(?:Implementation Report|Test Results|Test Report|Verification Report|实施报告|测试结果|验证报告)\s*\n[\s\S]*$/i;
+
+// Separate formal requirement contract from mutable implementation/test reports.
+// Conservatively falls back to the full body on malformed markers or empty contract.
+export function extractRequirementsContract(body) {
+  const raw = String(body ?? '');
+  const beginCount = raw.split(REPORT_BEGIN).length - 1;
+  const endCount = raw.split(REPORT_END).length - 1;
+  if (beginCount > 0 || endCount > 0) {
+    if (beginCount !== 1 || endCount !== 1) return raw;
+    const start = raw.indexOf(REPORT_BEGIN);
+    const end = raw.indexOf(REPORT_END);
+    if (end < start) return raw;
+    const stripped = `${raw.slice(0, start)}${raw.slice(end + REPORT_END.length)}`.trim();
+    return stripped.length ? stripped : raw;
+  }
+  const match = TRAILING_REPORT_RE.exec(raw);
+  if (match && !/\n##\s+/.test(match[0].slice(1).replace(/^##[^\n]*\n/, ''))) {
+    const stripped = raw.slice(0, match.index).trim();
+    if (stripped.length) return stripped;
+  }
+  return raw;
+}
+
+// Bind evidence to the formal requirements contract the reviewer is given, not mutable reports.
 export function requirementsHash(pr) {
-  return createHash('sha256').update(JSON.stringify([pr.title ?? '', pr.body ?? ''])).digest('hex');
+  const contract = extractRequirementsContract(pr?.body ?? '');
+  return createHash('sha256').update(JSON.stringify([pr?.title ?? '', contract])).digest('hex');
 }
 
 // A comparison is usable only for a complete, forward, non-structural change.
@@ -56,9 +81,18 @@ export function revisionDeltaChunks({ plan, delta, head, limit }) {
   return new Map(chunks.map(c => [c.path, c]));
 }
 
-export function revisionProof({ plan, state, output, reads, onReject = () => {} }) {
+export function revisionProof({ plan, state, output, reads, scopeFiles = null, onReject = () => {} }) {
   const reject = reason => { onReject(reason); return null; };
-  if (!plan || plan.mode !== 'revision' || !plan.files.every(p => state.reviewed_files.includes(p))) return reject('candidate_coverage_incomplete');
+  let coveredSet = null;
+  if (typeof state.coverage_bitset === 'string' && Array.isArray(scopeFiles)) {
+    const decoded = decodeBitset(state.coverage_bitset, scopeFiles.length);
+    if (decoded) {
+      const sorted = [...scopeFiles].sort();
+      coveredSet = new Set([...decoded].map(i => sorted[i]));
+    }
+  }
+  const isFileCovered = (p) => (coveredSet ? coveredSet.has(p) : state.reviewed_files.includes(p));
+  if (!plan || plan.mode !== 'revision' || !plan.files.every(isFileCovered)) return reject('candidate_coverage_incomplete');
   if (output?.coverage?.complete !== true || !Array.isArray(output.coverage.unreviewedPaths) || output.coverage.unreviewedPaths.length !== 0) return reject('coverage_not_complete');
   const impact = output?.revision_impact;
   if (impact?.reuse_safe !== true) return reject('reuse_not_affirmed');
