@@ -214,19 +214,22 @@ function chunkLines(chunk) {
   return lines.map((line, i) => Buffer.byteLength(`${chunk.startLine + i}: ${line}\n`, 'utf8'));
 }
 
+// A Read also holds at most MAX_READ_LINES lines (the Gateway limit), whatever their size.
+const MAX_READ_LINES = 2000;
 // Reads a sequence of lines really takes through the Gateway: a Read holds whole lines up to readChunkBytes, a line that does
 // not fit starts the next Read (wasted room), and a line larger than one Read is continued by column over several. Greedy,
 // like the Gateway; the total byte count alone underestimates this (7 lines of 20 KB need 7 Reads, not 5).
 export class ReadPacker {
-  constructor(cap = BATCH_LIMITS.readChunkBytes) { this.cap = cap; this.reads = 0; this.used = 0; }
+  constructor(cap = BATCH_LIMITS.readChunkBytes, maxLines = MAX_READ_LINES) { this.cap = cap; this.maxLines = maxLines; this.reads = 0; this.used = 0; this.lines = 0; }
   // Reads needed if `size` more bytes (one line) were appended, without changing state.
-  with(size) { const p = new ReadPacker(this.cap); p.reads = this.reads; p.used = this.used; p.add(size); return p.reads; }
+  with(size) { const p = new ReadPacker(this.cap, this.maxLines); p.reads = this.reads; p.used = this.used; p.lines = this.lines; p.add(size); return p.reads; }
   add(size) {
     if (this.reads === 0) this.reads = 1;
     if (size <= this.cap) {
-      if (this.used + size > this.cap) { this.reads += 1; this.used = size; } else this.used += size;
+      if (this.used + size > this.cap || this.lines + 1 > this.maxLines) { this.reads += 1; this.used = size; this.lines = 1; } else { this.used += size; this.lines += 1; }
     } else {
       if (this.used > 0) this.reads += 1;
+      this.lines = 1;
       const extra = Math.ceil(size / this.cap) - 1;
       this.reads += extra;
       this.used = size - extra * this.cap;

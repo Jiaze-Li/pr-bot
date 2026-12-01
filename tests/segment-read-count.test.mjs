@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { MODEL_READ_BYTES, maxReadCalls, maxSegmentBytes, nextUncoveredSegment, planFileSegments, segmentReadCalls } from '../scripts/review-engine.mjs';
+import { MODEL_READ_BYTES, readCallsForChunk, maxReadCalls, maxSegmentBytes, nextUncoveredSegment, planFileSegments, segmentReadCalls } from '../scripts/review-engine.mjs';
 import { ReadOnlyToolGateway } from '../scripts/tool-gateway.mjs';
 import { createTranscriptSink, visibleReadsFromTranscript } from '../scripts/read-visibility.mjs';
 import { runGemini } from '../scripts/gemini-provider.mjs';
@@ -86,4 +86,17 @@ test('Gemini clipping a tool result to fit its context removes the Gateway foote
   const visible = visibleReadsFromTranscript(sink, { safeRoot: path.join(path.dirname(path.dirname(file)), 'safe-target'), contextRoot: path.dirname(file), cwd: path.dirname(path.dirname(file)) });
   assert.equal(visible.reads.size, 0);
   assert.equal(visible.anomalies.length, 1);
+});
+
+test('many short lines: the 2,000-line Read limit counts, and every segment still fits its Read budget through the real Gateway', async () => {
+  const lines = Array.from({ length: 30_000 }, (_, i) => `+${i % 10}`);
+  const { gw, file } = setup(lines);
+  const chunk = chunkOf(lines);
+  const segs = planFileSegments(chunk, SEG_BYTES, SEG_READS);
+  assert.ok(segs.length > 1, 'bytes alone would have put 30,000 short lines into one or two segments');
+  for (const s of segs) {
+    const taken = await readsTaken(gw, file, s.from, s.to);
+    assert.ok(taken <= SEG_READS, `lines ${s.from}-${s.to} took ${taken} Reads, budget ${SEG_READS}`);
+  }
+  assert.ok(readCallsForChunk(chunk) >= Math.ceil(30_000 / 2000), 'the whole-file estimate respects the line limit too');
 });
