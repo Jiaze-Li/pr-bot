@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MERGE_BASE, PR, REPO, fakeGithub, makeContext, model, review, scriptedProvider, sha } from './helpers/harness.mjs';
+import { MERGE_BASE, assignedFrom, fakeGithub, makeContext, model, review, scriptedProvider, sha } from './helpers/harness.mjs';
 
 const files = (n) => Array.from({ length: n }, (_, i) => `src/f${String(i).padStart(2, '0')}.js`);
 const stateOf = (gh) => gh.state_().state;
@@ -146,4 +146,46 @@ test('a blocker that still needs verification keeps the run serial', async () =>
   for (let n = 1; n <= 6; n++) { await settle(); if (second.calls.length >= n) await second.release(n).catch(() => {}); }
   await r2;
   assert.equal(second.maxActive(), 1);
+});
+
+test('the 8-call run limit binds every launch: two free slots at 7 calls start only one more', async () => {
+  const gh = fakeGithub({ head: sha('a') });
+  const doc = 'docs/brief.md';
+  const names = [...files(80), doc];
+  const ctx = makeContext(names);
+  const finding = { ...P2, path: doc, title: 'Conflicting task authorization', failure_path: 'The old contract prohibits the implementation requested by 5C.' };
+  await review({ gh, provider: scriptedProvider((c) => model.ok({ assigned: c.assigned, findings: [finding] })), ctx: makeContext([doc, ...files(5)]) });
+  assert.equal(stateOf(gh).findings.length, 1);
+  gh.head = sha('b');
+  // While the historical blocker is unverified every batch runs alone (7 serial calls); the 7th verifies it, leaving both slots free at 7 calls.
+  const provider = scriptedProvider((c) => model.ok({ assigned: c.assigned,
+    prior: [{ id: 'F001', verification: c.n < 7 ? 'UNCERTAIN' : 'FIXED', evidence: c.n < 7 ? '' : 'docs/brief.md:3 now explicitly authorizes code.' }] }));
+  const r = await review({ gh, provider, ctx, env: { ...PAR, HEAD_SHA: sha('b') } });
+  assert.equal(provider.calls.length, 8, 'never more than the run limit');
+  assert.equal(r.status, 'IN_PROGRESS');
+  assert.equal(stateOf(gh).continuation_pending, true);
+});
+
+test('two failed batches are both retried on the fallback provider; neither is overwritten or lost', async () => {
+  const gh = fakeGithub();
+  const calls = [];
+  const gates = new Map();
+  const provider = {
+    calls, canFallback: true, fallbackName: 'backup', name: 'main', limits: { maxTurns: 14, maxBudgetUsd: 0.5, timeoutMs: 1000 }, contextRoot: 'unused', preflight() {},
+    async run({ prompt, fallback }) {
+      const assigned = assignedFrom(prompt);
+      const n = calls.push({ assigned, fallback });
+      if (!fallback) { await new Promise((resolve) => gates.set(n, resolve)); return model.fail('primary down'); }
+      return model.ok({ assigned });
+    },
+  };
+  const run = review({ gh, provider, ctx: makeContext(files(20)), env: PAR });
+  await settle();
+  gates.get(1)(); gates.get(2)();
+  const r = await run;
+  const primary = calls.filter((c) => !c.fallback).map((c) => c.assigned.join());
+  const backup = calls.filter((c) => c.fallback).map((c) => c.assigned.join());
+  assert.equal(r.status, 'READY');
+  assert.deepEqual([...backup].sort(), [...primary].sort(), 'each failed batch is retried exactly once on the fallback');
+  assert.equal(new Set(calls.filter((c) => c.fallback).flatMap((c) => c.assigned)).size, 20);
 });

@@ -563,7 +563,8 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
   let batchNo = 0;
   const unavailableProviders = new Set();
   // A failed execution retries the SAME batch with the fallback provider. Each execution is recorded as an attempt.
-  let pendingFallback = null;
+  // Failed batches wait here (a queue: two slots can fail in the same stretch) and are retried before any new work is planned.
+  const pendingFallbacks = [];
 
   if (scopeFiles.length === 0) { // nothing reviewable: the round concludes without a model call
     const claimed = claimAttempt({ prev: current, repo: target, prNumber, head, scope, now: now(), spend: false });
@@ -602,7 +603,7 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
     if (stopping && inflight.size === 0) {
       const base = current && current.status === 'IN_PROGRESS' ? current : claimAttempt({ prev: current, repo: target, prNumber, head, scope, now: now(), spend: false });
       const coverage = `${remaining.length} of ${scope.total_files} file(s) not yet reviewed (${reviewed.size} done).`;
-      if (!hardStop && sliceReason && (productiveAttempts > 0 || schedulingAttempts > 0) && keepScope && !pendingFallback) {
+      if (!hardStop && sliceReason && (productiveAttempts > 0 || schedulingAttempts > 0) && keepScope && pendingFallbacks.length === 0) {
         const checkpoint = pauseRun(base, `${sliceReason}; ${coverage} Automatically continuing with the saved progress.`, now());
         return finish(checkpoint, { continuationAttempt: attemptsUsed });
       }
@@ -611,15 +612,18 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
     }
 
     // ---- launch: claim durably, then start the model call without waiting for it
-    while (!stopping && inflight.size < slots) {
+    // The run limits bind every launch, not just the first of an iteration: two slots must not step past them.
+    while (!stopping && inflight.size < slots && modelCalls < RUN_LIMITS.maxAttempts && now() - startedAt <= RUN_LIMITS.maxWallMs) {
       const overlapping = inflight.size > 0;
       const busy = busyFiles();
       const launchable = workable.filter((file) => !busy.has(file));
-      if (overlapping && (pendingFallback || revision || shrink > 0 || launchable.length === 0 || [...inflight].some((e) => !e.parallelSafe)
-        || current.findings.some(needsVerification))) break; // no proof of independence: stay serial
-      if (!overlapping && launchable.length === 0 && !pendingFallback) break;
+      const retry = pendingFallbacks[0] ?? null;
+      const inflightSafe = [...inflight].every((e) => e.parallelSafe);
+      if (overlapping && (retry ? !(retry.parallelSafe && inflightSafe)
+        : (revision || shrink > 0 || launchable.length === 0 || !inflightSafe || current.findings.some(needsVerification)))) break; // no proof of independence: stay serial
+      if (!overlapping && !retry && launchable.length === 0) break;
       let planned = null;
-      if (overlapping) { // an oversized (segmented) file is never run beside another batch
+      if (overlapping && !retry) { // an oversized (segmented) file is never run beside another batch
         const assigned = nextBatch({ remaining: launchable, ...batchOptions, shrink });
         if (assigned.length === 1 && readsOf(assigned[0]) > turnReads) break;
         planned = assigned;
@@ -639,8 +643,7 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
       current = claimed;
       await project(github, claimed, log);
 
-      let batch = pendingFallback;
-      pendingFallback = null;
+      let batch = pendingFallbacks.shift() ?? null;
       if (!batch) {
         batchNo += 1;
         const assigned = planned ?? nextBatch({ remaining: launchable, ...batchOptions, shrink });
@@ -733,7 +736,7 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
       consecutiveUnproductive += 1;
       lastFailureKind = 'technical_failure';
       await store.write(current);
-      pendingFallback = { ...batch, isFallback: true };
+      pendingFallbacks.push({ ...batch, isFallback: true });
       continue;
     }
     if (!parsed.ok) {
