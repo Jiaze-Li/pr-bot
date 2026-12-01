@@ -156,7 +156,28 @@ export function contiguousRuns(numbers) {
   }
   return runs;
 }
-export function visibleReadsFromTranscript(sink, { safeRoot, contextRoot }) {
+// Mirrors ReadOnlyToolGateway Read path semantics (scripts/tool-gateway.mjs): an absolute path is normalised, a relative one is
+// resolved against the gateway cwd first and, only if that is outside the read roots or missing, against safeRoot (Glob/Grep
+// output is safeRoot-relative). realpath is used when the file exists; otherwise the lexical path (offline reconstruction).
+const realOrLexical = (p) => { try { return fs.realpathSync.native(p); } catch { return p; } };
+const insideRoot = (root, file) => file === root || file.startsWith(`${root}${path.sep}`);
+export function readKeyFor(rawPath, { cwd, safeRoot, contextRoot }) {
+  if (typeof rawPath !== 'string' || !rawPath || rawPath.includes('\0')) return null;
+  const roots = [['safe', safeRoot && realOrLexical(safeRoot)], ['ctx', contextRoot && realOrLexical(contextRoot)]].filter(([, r]) => r);
+  const locate = (file) => {
+    for (const [prefix, root] of roots) if (insideRoot(root, file)) return `${prefix}:${path.relative(root, file).split(path.sep).join('/')}`;
+    return null;
+  };
+  const first = path.isAbsolute(rawPath) ? path.normalize(rawPath) : path.resolve(cwd ?? (safeRoot ? path.dirname(safeRoot) : process.cwd()), rawPath);
+  const hit = locate(realOrLexical(first));
+  if (hit) return hit;
+  if (safeRoot && !path.isAbsolute(rawPath)) {
+    const fallback = realOrLexical(path.resolve(safeRoot, rawPath));
+    if (insideRoot(roots.find(([p]) => p === 'safe')[1], fallback)) return locate(fallback);
+  }
+  return null;
+}
+export function visibleReadsFromTranscript(sink, { safeRoot, contextRoot, cwd }) {
   const reads = new Map();
   const transcript = [];
   const anomalies = [];
@@ -164,12 +185,7 @@ export function visibleReadsFromTranscript(sink, { safeRoot, contextRoot }) {
     const call = sink.calls.get(result.id) ?? { name: 'unknown', input: {} };
     const entry = { tool: call.name.replace(/^mcp__gateway__/, ''), input: call.input, result_bytes: result.bytes, is_error: result.is_error, preview: result.text.slice(0, 160) };
     if (entry.tool === 'Read' && typeof call.input?.file_path === 'string') {
-      const file = path.resolve(call.input.file_path);
-      let key = null;
-      for (const [prefix, root] of [['safe', safeRoot], ['ctx', contextRoot]]) {
-        const rel = root ? path.relative(root, file) : '..';
-        if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) { key = `${prefix}:${rel.split(path.sep).join('/')}`; break; }
-      }
+      const key = readKeyFor(call.input.file_path, { cwd, safeRoot, contextRoot });
       const lines = result.text.split('\n').map((l) => numbered.exec(l)?.[1]).filter(Boolean).map(Number);
       const runs = contiguousRuns(lines);
       const header = /\[lines=(\d+)\]/.exec(result.text);
@@ -258,7 +274,7 @@ export async function runRound2Arm({ arm, work, out, manifest = loadRound2(), en
     catch (error) { outcome = { ok: false, errorKind: 'exception', error: String(error?.message ?? error).slice(0, 300), meta: {} }; }
     const parsed = outcome.ok ? parseBatchOutput(outcome.structured) : { ok: false, error: outcome.error ?? 'no result' };
     const sink = outcome.instrumentation?.sink ?? { calls: new Map(), results: [] };
-    const visible = visibleReadsFromTranscript(sink, { safeRoot, contextRoot });
+    const visible = visibleReadsFromTranscript(sink, { safeRoot, contextRoot, cwd: absWork });
     anomalyCount += visible.anomalies.length;
     // Credit follows what the model could see: for Claude the transcript-derived reads replace the gateway log.
     const readsForCredit = spec.provider === 'claude' ? visible.reads : (outcome.reads ?? new Map());

@@ -1,0 +1,638 @@
+{
+  "provenance": "Derived offline from the unmodified raw records (transcript Read inputs and visible_runs). Original model_visible_reads fields were empty because of a path-resolution defect in round2.mjs at 9dac20e and are left as recorded. No model call. Lines not recorded as visible are not inferred; DeepSeek arm E is not reconstructed (its loop inlines every tool result, recorded as such).",
+  "layout": {
+    "cwd": "/work",
+    "safeRoot": "/work/safe-target",
+    "contextRoot": "/work/.review-context"
+  },
+  "old_evidence_visibility": [
+    {
+      "gt": "GT-01",
+      "arm": "F",
+      "workload": "W1",
+      "cited_lines": [
+        6308,
+        6320
+      ],
+      "lines_inside_a_model_visible_read": [],
+      "lines_not_visible_by_read": [
+        6308,
+        6320
+      ]
+    },
+    {
+      "gt": "GT-01",
+      "arm": "G",
+      "workload": "W1",
+      "cited_lines": [
+        6308,
+        6320
+      ],
+      "lines_inside_a_model_visible_read": [
+        6308,
+        6320
+      ],
+      "lines_not_visible_by_read": []
+    },
+    {
+      "gt": "GT-03",
+      "arm": "F",
+      "workload": "W4",
+      "cited_lines": [
+        6520,
+        6521,
+        6522,
+        6523,
+        6524,
+        6525
+      ],
+      "lines_inside_a_model_visible_read": [],
+      "lines_not_visible_by_read": [
+        6520,
+        6521,
+        6522,
+        6523,
+        6524,
+        6525
+      ]
+    },
+    {
+      "gt": "GT-03",
+      "arm": "G",
+      "workload": "W4",
+      "cited_lines": [
+        6520,
+        6521,
+        6522,
+        6523,
+        6524,
+        6525
+      ],
+      "lines_inside_a_model_visible_read": [
+        6520,
+        6521,
+        6522,
+        6523,
+        6524,
+        6525
+      ],
+      "lines_not_visible_by_read": []
+    },
+    {
+      "gt": "GT-06",
+      "arm": "F",
+      "workload": "W2",
+      "cited_lines": [
+        4930,
+        5271
+      ],
+      "lines_inside_a_model_visible_read": [],
+      "lines_not_visible_by_read": [
+        4930,
+        5271
+      ]
+    },
+    {
+      "gt": "GT-06",
+      "arm": "G",
+      "workload": "W2",
+      "cited_lines": [
+        4930,
+        5271
+      ],
+      "lines_inside_a_model_visible_read": [],
+      "lines_not_visible_by_read": [
+        4930,
+        5271
+      ]
+    }
+  ],
+  "records": [
+    {
+      "arm": "F",
+      "workload": "W1",
+      "model_visible_reads": [],
+      "unattributed_reads": [],
+      "unknown_reads": [],
+      "cross_check": {
+        "gateway_log_keys": [],
+        "visible_keys": [],
+        "in_gateway_not_visible": [],
+        "visible_not_in_gateway": []
+      }
+    },
+    {
+      "arm": "F",
+      "workload": "W2",
+      "model_visible_reads": [],
+      "unattributed_reads": [],
+      "unknown_reads": [],
+      "cross_check": {
+        "gateway_log_keys": [],
+        "visible_keys": [],
+        "in_gateway_not_visible": [],
+        "visible_not_in_gateway": []
+      }
+    },
+    {
+      "arm": "F",
+      "workload": "W3",
+      "model_visible_reads": [],
+      "unattributed_reads": [],
+      "unknown_reads": [],
+      "cross_check": {
+        "gateway_log_keys": [],
+        "visible_keys": [],
+        "in_gateway_not_visible": [],
+        "visible_not_in_gateway": []
+      }
+    },
+    {
+      "arm": "F",
+      "workload": "W4",
+      "model_visible_reads": [],
+      "unattributed_reads": [],
+      "unknown_reads": [],
+      "cross_check": {
+        "gateway_log_keys": [],
+        "visible_keys": [],
+        "in_gateway_not_visible": [],
+        "visible_not_in_gateway": []
+      }
+    },
+    {
+      "arm": "G",
+      "workload": "W1",
+      "model_visible_reads": [
+        {
+          "key": "safe:base-version/transport/ppms/app.py",
+          "total": 10282,
+          "spans": [
+            [
+              6175,
+              6249
+            ],
+            [
+              6263,
+              6472
+            ],
+            [
+              1535,
+              1554
+            ]
+          ],
+          "merged_runs": [
+            [
+              1535,
+              1554
+            ],
+            [
+              6175,
+              6249
+            ],
+            [
+              6263,
+              6472
+            ]
+          ]
+        },
+        {
+          "key": "safe:transport/ppms/ui/panel.py",
+          "total": 4989,
+          "spans": [
+            [
+              4525,
+              4569
+            ],
+            [
+              4755,
+              4804
+            ],
+            [
+              4480,
+              4649
+            ],
+            [
+              4738,
+              4761
+            ]
+          ],
+          "merged_runs": [
+            [
+              4480,
+              4649
+            ],
+            [
+              4738,
+              4804
+            ]
+          ]
+        },
+        {
+          "key": "safe:Other-files/test_ppms_run_save_zero.py",
+          "total": 716,
+          "spans": [
+            [
+              1,
+              135
+            ]
+          ],
+          "merged_runs": [
+            [
+              1,
+              135
+            ]
+          ]
+        },
+        {
+          "key": "safe:Other-files/test_ppms_sr830_tc.py",
+          "total": 920,
+          "spans": [
+            [
+              120,
+              229
+            ]
+          ],
+          "merged_runs": [
+            [
+              120,
+              229
+            ]
+          ]
+        },
+        {
+          "key": "safe:Other-files/test_plot_redraw_performance.py",
+          "total": 145,
+          "spans": [
+            [
+              84,
+              123
+            ]
+          ],
+          "merged_runs": [
+            [
+              84,
+              123
+            ]
+          ]
+        },
+        {
+          "key": "safe:Other-files/test_angle_plot_xlim.py",
+          "total": 101,
+          "spans": [
+            [
+              52,
+              101
+            ]
+          ],
+          "merged_runs": [
+            [
+              52,
+              101
+            ]
+          ]
+        }
+      ],
+      "unattributed_reads": [],
+      "unknown_reads": [],
+      "cross_check": {
+        "gateway_log_keys": [
+          "safe:Other-files/test_angle_plot_xlim.py",
+          "safe:Other-files/test_plot_redraw_performance.py",
+          "safe:Other-files/test_ppms_run_save_zero.py",
+          "safe:Other-files/test_ppms_sr830_tc.py",
+          "safe:base-version/transport/ppms/app.py",
+          "safe:transport/ppms/ui/panel.py"
+        ],
+        "visible_keys": [
+          "safe:Other-files/test_angle_plot_xlim.py",
+          "safe:Other-files/test_plot_redraw_performance.py",
+          "safe:Other-files/test_ppms_run_save_zero.py",
+          "safe:Other-files/test_ppms_sr830_tc.py",
+          "safe:base-version/transport/ppms/app.py",
+          "safe:transport/ppms/ui/panel.py"
+        ],
+        "in_gateway_not_visible": [],
+        "visible_not_in_gateway": []
+      }
+    },
+    {
+      "arm": "G",
+      "workload": "W2",
+      "model_visible_reads": [
+        {
+          "key": "safe:transport/ppms/engine/runner.py",
+          "total": 2303,
+          "spans": [
+            [
+              2060,
+              2099
+            ]
+          ],
+          "merged_runs": [
+            [
+              2060,
+              2099
+            ]
+          ]
+        },
+        {
+          "key": "safe:transport/core/scan_lifecycle.py",
+          "total": 106,
+          "spans": [
+            [
+              1,
+              106
+            ]
+          ],
+          "merged_runs": [
+            [
+              1,
+              106
+            ]
+          ]
+        },
+        {
+          "key": "safe:base-version/transport/ppms/app.py",
+          "total": 10282,
+          "spans": [
+            [
+              9495,
+              9569
+            ],
+            [
+              6738,
+              6832
+            ]
+          ],
+          "merged_runs": [
+            [
+              6738,
+              6832
+            ],
+            [
+              9495,
+              9569
+            ]
+          ]
+        },
+        {
+          "key": "safe:transport/ppms/ui/panel.py",
+          "total": 4989,
+          "spans": [
+            [
+              4950,
+              4989
+            ]
+          ],
+          "merged_runs": [
+            [
+              4950,
+              4989
+            ]
+          ]
+        }
+      ],
+      "unattributed_reads": [],
+      "unknown_reads": [],
+      "cross_check": {
+        "gateway_log_keys": [
+          "safe:base-version/transport/ppms/app.py",
+          "safe:transport/core/scan_lifecycle.py",
+          "safe:transport/ppms/engine/runner.py",
+          "safe:transport/ppms/ui/panel.py"
+        ],
+        "visible_keys": [
+          "safe:base-version/transport/ppms/app.py",
+          "safe:transport/core/scan_lifecycle.py",
+          "safe:transport/ppms/engine/runner.py",
+          "safe:transport/ppms/ui/panel.py"
+        ],
+        "in_gateway_not_visible": [],
+        "visible_not_in_gateway": []
+      }
+    },
+    {
+      "arm": "G",
+      "workload": "W3",
+      "model_visible_reads": [
+        {
+          "key": "safe:transport/ppms/ui/panel.py",
+          "total": 4989,
+          "spans": [
+            [
+              4095,
+              4119
+            ]
+          ],
+          "merged_runs": [
+            [
+              4095,
+              4119
+            ]
+          ]
+        },
+        {
+          "key": "safe:transport/ppms/controllers/sr830.py",
+          "total": 83,
+          "spans": [
+            [
+              30,
+              69
+            ]
+          ],
+          "merged_runs": [
+            [
+              30,
+              69
+            ]
+          ]
+        },
+        {
+          "key": "safe:Other-files/ci/remote_test_guard.py",
+          "total": 37,
+          "spans": [
+            [
+              1,
+              37
+            ]
+          ],
+          "merged_runs": [
+            [
+              1,
+              37
+            ]
+          ]
+        },
+        {
+          "key": "safe:transport/ppms/app.py",
+          "total": 30,
+          "spans": [
+            [
+              1,
+              30
+            ]
+          ],
+          "merged_runs": [
+            [
+              1,
+              30
+            ]
+          ]
+        },
+        {
+          "key": "safe:Other-files/ci/ppms_checks.py",
+          "total": 242,
+          "spans": [
+            [
+              15,
+              74
+            ]
+          ],
+          "merged_runs": [
+            [
+              15,
+              74
+            ]
+          ]
+        }
+      ],
+      "unattributed_reads": [],
+      "unknown_reads": [],
+      "cross_check": {
+        "gateway_log_keys": [
+          "safe:Other-files/ci/ppms_checks.py",
+          "safe:Other-files/ci/remote_test_guard.py",
+          "safe:transport/ppms/app.py",
+          "safe:transport/ppms/controllers/sr830.py",
+          "safe:transport/ppms/ui/panel.py"
+        ],
+        "visible_keys": [
+          "safe:Other-files/ci/ppms_checks.py",
+          "safe:Other-files/ci/remote_test_guard.py",
+          "safe:transport/ppms/app.py",
+          "safe:transport/ppms/controllers/sr830.py",
+          "safe:transport/ppms/ui/panel.py"
+        ],
+        "in_gateway_not_visible": [],
+        "visible_not_in_gateway": []
+      }
+    },
+    {
+      "arm": "G",
+      "workload": "W4",
+      "model_visible_reads": [
+        {
+          "key": "safe:transport/ppms/ui/panel.py",
+          "total": 4989,
+          "spans": [
+            [
+              1440,
+              1579
+            ],
+            [
+              4600,
+              4659
+            ],
+            [
+              125,
+              194
+            ],
+            [
+              4266,
+              4305
+            ]
+          ],
+          "merged_runs": [
+            [
+              125,
+              194
+            ],
+            [
+              1440,
+              1579
+            ],
+            [
+              4266,
+              4305
+            ],
+            [
+              4600,
+              4659
+            ]
+          ]
+        },
+        {
+          "key": "safe:transport/ppms/engine/macro.py",
+          "total": 244,
+          "spans": [
+            [
+              1,
+              244
+            ]
+          ],
+          "merged_runs": [
+            [
+              1,
+              244
+            ]
+          ]
+        },
+        {
+          "key": "safe:base-version/transport/ppms/app.py",
+          "total": 10282,
+          "spans": [
+            [
+              6600,
+              6789
+            ],
+            [
+              6520,
+              6601
+            ]
+          ],
+          "merged_runs": [
+            [
+              6520,
+              6789
+            ]
+          ]
+        },
+        {
+          "key": "safe:transport/ppms/engine/motor.py",
+          "total": 330,
+          "spans": [
+            [
+              1,
+              330
+            ]
+          ],
+          "merged_runs": [
+            [
+              1,
+              330
+            ]
+          ]
+        }
+      ],
+      "unattributed_reads": [],
+      "unknown_reads": [],
+      "cross_check": {
+        "gateway_log_keys": [
+          "safe:base-version/transport/ppms/app.py",
+          "safe:transport/ppms/engine/macro.py",
+          "safe:transport/ppms/engine/motor.py",
+          "safe:transport/ppms/ui/panel.py"
+        ],
+        "visible_keys": [
+          "safe:base-version/transport/ppms/app.py",
+          "safe:transport/ppms/engine/macro.py",
+          "safe:transport/ppms/engine/motor.py",
+          "safe:transport/ppms/ui/panel.py"
+        ],
+        "in_gateway_not_visible": [],
+        "visible_not_in_gateway": []
+      }
+    }
+  ]
+}

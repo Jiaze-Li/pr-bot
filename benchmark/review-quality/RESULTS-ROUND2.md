@@ -1,5 +1,7 @@
 # Round 2 results (diagnostic, 12 executions)
 
+> **Closure note:** the matrix, costs and raw records below are unchanged. Two analysis statements (GT-06 old-code visibility; "model-visible reads" for Sonnet High, which were recorded empty by a harness path bug) and the turn-budget comparison are corrected in [CLOSURE.md](CLOSURE.md); corrected derived reads are in `results-round2/derived/`.
+
 One manual dispatch, run [46642267118](https://github.com/Jiaze-Li/pr-bot/actions/runs/46642267118), pr-bot `d77fffe` (current `main` incl. #139 plus this branch), pinned case and hashes unchanged. 4 workloads x 3 arms = 12 executions, production limits, no fallback, no retry, no stop rule triggered, no Claude tool-result anomaly (0 of 8). Raw outputs, prompts, tool-call logs and Claude transcripts are in `results-round2/`; adjudication in `results-round2/adjudication.json`. Targeted probes, one pass per cell: not a rate, not a repository-wide recall.
 
 ## Per-target matrix (8 targets: 6 P0-P2 workload defects incl. GT-01, GT-06, GT-08, GT-03, GT-04, GT-07, plus P3 GT-09, GT-10)
