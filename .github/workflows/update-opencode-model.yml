@@ -1,0 +1,47 @@
+name: Check OpenCode Go Flash updates
+
+on:
+  schedule:
+    - cron: '37 2 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Check the catalog without creating a PR
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: opencode-go-model-updater
+  cancel-in-progress: false
+
+jobs:
+  update:
+    # Only trusted main can publish. Never run this privileged job on a PR.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Check workspace model catalog (no inference)
+        id: plan
+        env:
+          OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
+          DEEPSEEK_MODEL: ${{ vars.DEEPSEEK_MODEL }}
+        run: node scripts/update-opencode-model.mjs plan
+      - name: Propose update (never merge)
+        if: steps.plan.outputs.candidate != '' && (github.event_name == 'schedule' || !inputs.dry_run)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/update-opencode-model.mjs publish
