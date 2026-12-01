@@ -1,7 +1,7 @@
 // The timing experiment harness: isolation from GitHub, the hard execution cap, and the analysis, with no network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyze, capExecutions, createIsolatedGithub, renderMarkdown } from '../scripts/perf-trace.mjs';
+import { analyze, capExecutions, compareAnalysis, renderCompareMarkdown, createIsolatedGithub, renderMarkdown } from '../scripts/perf-trace.mjs';
 
 test('the isolated GitHub client reads a pinned snapshot and keeps every write in memory', async () => {
   const github = createIsolatedGithub({ snapshot: { pr: { state: 'open', draft: false, head_sha: 'h', base_sha: 'b', title: 't', body: '' }, mergeBase: 'm' }, botLogin: 'bot[bot]' });
@@ -42,4 +42,18 @@ test('analysis separates API, tool and timeout time and reports unknowns instead
   assert.equal(s.ms_per_output_token, 90);
   assert.equal(s.executions[1].turns, 1);
   assert.match(renderMarkdown(s, { repo: 'o/r', pr: 1, head: 'abcdef012345', executionsStarted: 2, maxExecutions: 3 }), /timeout_before_headers/);
+});
+
+test('comparison reports end-to-end, per-batch timing, concurrency, tokens and failures per run', () => {
+  const ex = (index, s, e, extra = {}) => ({ index, start_ms: 1000 + s, end_ms: 1000 + e, wall_ms: e - s, ok: true, error_kind: null, meta: { input_tokens: 10, output_tokens: 5, thoughts_tokens: 2 }, ...extra });
+  const c = compareAnalysis([
+    { label: '1', parallelism: 1, started_at: 1000, end_to_end_ms: 40_000, executions: [ex(1, 0, 10_000), ex(2, 10_000, 20_000), ex(3, 20_000, 30_000), ex(4, 30_000, 40_000)], status: 'IN_PROGRESS', credited_files: 40, findings_added: 2 },
+    { label: '2', parallelism: 2, started_at: 1000, end_to_end_ms: 25_000, executions: [ex(1, 0, 10_000), ex(2, 0, 20_000, { ok: false, error_kind: 'timeout' }), ex(3, 10_000, 20_000), ex(4, 20_000, 25_000)], status: 'IN_PROGRESS', credited_files: 30, findings_added: 2 },
+  ]);
+  assert.equal(c.runs[0].max_concurrency, 1);
+  assert.equal(c.runs[1].max_concurrency, 2);
+  assert.deepEqual(c.runs[1].error_kinds, { timeout: 1 });
+  assert.equal(c.speedup, 1.6);
+  assert.equal(c.runs[1].tokens.input, 40);
+  assert.match(renderCompareMarkdown(c, { repo: 'o/r', pr: 1, head: 'abcdef012345', executionsStarted: 8, maxExecutions: 16 }), /speedup 1.6x/);
 });

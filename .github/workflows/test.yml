@@ -16,6 +16,11 @@ on:
         required: false
         default: false
         type: boolean
+      perf_compare:
+        description: With perf_trace, run the fixed 4-batch serial-vs-two-slot comparison instead (ABBA, at most 16 real executions in total)
+        required: false
+        default: false
+        type: boolean
       perf_repo:
         description: perf_trace target owner/repo
         required: false
@@ -61,12 +66,13 @@ jobs:
       # Manual opt-in only. Isolated: the PR is read once, nothing is written to it, its state comment and status are untouched.
       - name: Timing experiment (manual opt-in, at most 3 model executions)
         if: github.event_name == 'workflow_dispatch' && inputs.perf_trace
-        timeout-minutes: 40
+        timeout-minutes: 180
         env:
           PERF_REPO: ${{ inputs.perf_repo }}
           PERF_PR: ${{ inputs.perf_pr }}
           PERF_HEAD: ${{ inputs.perf_head }}
-          PERF_MAX_EXECUTIONS: '3'
+          PERF_MAX_EXECUTIONS: ${{ inputs.perf_compare && '16' || '3' }}
+          PERF_COMPARE: ${{ inputs.perf_compare && '1' || '0' }}
           PERF_OUT: perf-out
           GH_TOKEN: ${{ github.token }}
           OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
@@ -89,6 +95,8 @@ jobs:
             perf-out/summary.json
             perf-out/summary.md
             perf-out/diagnostics.log
+            perf-out/compare.json
+            perf-out/compare.md
           if-no-files-found: ignore
       - name: Syntax-check review service scripts
         run: |

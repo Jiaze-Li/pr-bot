@@ -70,7 +70,7 @@ export function capExecutions(provider, maxExecutions, onExecution) {
           const index = started;
           const t0 = Date.now();
           const outcome = await provider.run(args);
-          onExecution({ index, wall_ms: Date.now() - t0, ok: Boolean(outcome?.ok), error_kind: outcome?.ok ? null : String(outcome?.errorKind ?? 'unknown'), meta: outcome?.meta ?? {} });
+          onExecution({ index, start_ms: t0, end_ms: Date.now(), wall_ms: Date.now() - t0, ok: Boolean(outcome?.ok), error_kind: outcome?.ok ? null : String(outcome?.errorKind ?? 'unknown'), meta: outcome?.meta ?? {} });
           return outcome;
         },
       },
@@ -124,6 +124,38 @@ export function analyze(executions, { wallMs = null } = {}) {
   };
 }
 
+// Controlled serial-vs-parallel comparison. Pure: input is the per-run records collected by runCompare.
+export function compareAnalysis(runs) {
+  const shaped = runs.map((r) => {
+    const t0 = r.started_at;
+    const batches = r.executions.map((e) => ({ batch: e.index, start_s: Math.round((e.start_ms - t0) / 100) / 10, end_s: Math.round((e.end_ms - t0) / 100) / 10, wall_ms: e.wall_ms, ok: e.ok, error_kind: e.error_kind,
+      input_tokens: e.meta?.input_tokens ?? null, output_tokens: e.meta?.output_tokens ?? null, reasoning_tokens: e.meta?.thoughts_tokens ?? null }));
+    const events = r.executions.flatMap((e) => [[e.start_ms, 1], [e.end_ms, -1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    let active = 0; let max = 0;
+    for (const [, d] of events) { active += d; max = Math.max(max, active); }
+    return { label: r.label, parallelism: r.parallelism, end_to_end_ms: r.end_to_end_ms, max_concurrency: max, executions: r.executions.length,
+      credited_files: r.credited_files, findings_added: r.findings_added, status: r.status, failed: r.executions.filter((e) => !e.ok).length,
+      error_kinds: Object.fromEntries(r.executions.filter((e) => !e.ok).reduce((m, e) => m.set(e.error_kind, (m.get(e.error_kind) ?? 0) + 1), new Map())),
+      tokens: { input: sum(r.executions.map((e) => e.meta?.input_tokens)), output: sum(r.executions.map((e) => e.meta?.output_tokens)), reasoning: sum(r.executions.map((e) => e.meta?.thoughts_tokens)) },
+      batch_sum_ms: sum(r.executions.map((e) => e.wall_ms)), batches };
+  });
+  const mean = (xs) => (xs.length ? Math.round(sum(xs) / xs.length) : null);
+  const of = (n) => shaped.filter((r) => r.parallelism === n);
+  const serial = mean(of(1).map((r) => r.end_to_end_ms));
+  const parallel = mean(of(2).map((r) => r.end_to_end_ms));
+  return { runs: shaped, serial_mean_ms: serial, parallel_mean_ms: parallel, speedup: serial && parallel ? Math.round((serial / parallel) * 100) / 100 : null,
+    serial_ms: of(1).map((r) => r.end_to_end_ms), parallel_ms: of(2).map((r) => r.end_to_end_ms) };
+}
+
+export function renderCompareMarkdown(c, meta) {
+  const sec = (ms) => (ms === null || ms === undefined ? 'unknown' : `${(ms / 1000).toFixed(1)}s`);
+  return [`### Serial vs two-slot parallel: ${meta.repo}#${meta.pr} @ ${meta.head.slice(0, 8)}`,
+    `Real executions used: ${meta.executionsStarted}/${meta.maxExecutions}. Serial end-to-end ${c.serial_ms.map(sec).join(', ')} (mean ${sec(c.serial_mean_ms)}); parallel ${c.parallel_ms.map(sec).join(', ')} (mean ${sec(c.parallel_mean_ms)}); speedup ${c.speedup ?? 'unknown'}x.`,
+    '', '| run | slots | end-to-end | max concurrency | credited files | findings added | failed | in/out/reasoning tokens | batch start-end (s) |', '|---|---|---|---|---|---|---|---|---|',
+    ...c.runs.map((r) => `| ${r.label} | ${r.parallelism} | ${sec(r.end_to_end_ms)} | ${r.max_concurrency} | ${r.credited_files} | ${r.findings_added} | ${r.failed}${Object.keys(r.error_kinds).length ? ` (${JSON.stringify(r.error_kinds)})` : ''} | ${r.tokens.input}/${r.tokens.output}/${r.tokens.reasoning} | ${r.batches.map((b) => `${b.batch}: ${b.start_s}-${b.end_s}${b.ok ? '' : ' FAIL'}`).join('; ')} |`),
+  ].join('\n');
+}
+
 function median(xs) {
   if (!xs.length) return null;
   const s = [...xs].sort((a, b) => a - b);
@@ -146,6 +178,39 @@ export function renderMarkdown(summary, meta) {
   return lines.join('\n');
 }
 
+// ABBA schedule of a FIXED workload: every run is capped at `batches` real executions (the same first batches of the same
+// pinned PR), no fallback provider, nothing written outside memory. Total real executions are capped globally.
+async function runCompare({ env, baseEnv, snapshot, ctx, out, repo, pr, head, mergeBase }) {
+  const batches = Number(env.PERF_BATCHES ?? 4);
+  const schedule = (env.PERF_SCHEDULE ?? '1,2,2,1').split(',').map(Number);
+  const totalCap = Number(env.PERF_TOTAL_CAP ?? 16);
+  if (!schedule.every((n) => n === 1 || n === 2) || !Number.isInteger(batches) || batches < 1 || batches > 4 || schedule.length * batches > totalCap || totalCap > 16) throw new Error('invalid compare plan: at most 16 executions in total');
+  let used = 0;
+  const records = [];
+  for (const [i, parallelism] of schedule.entries()) {
+    const runEnv = { ...baseEnv, REVIEW_PARALLELISM: String(parallelism) };
+    const github = createIsolatedGithub({ snapshot, botLogin: BOT_LOGIN });
+    const provider = await createProvider({ env: runEnv });
+    const executions = [];
+    const capped = capExecutions(provider, Math.min(batches, totalCap - used), (e) => executions.push(e));
+    const logs = [];
+    const started_at = Date.now();
+    const outcome = await runReview({ env: runEnv, github, provider: capped.wrapped, loadCtx: () => loadContext({ contextRoot: ctx }), log: (l) => logs.push(String(l)) });
+    const end_to_end_ms = Date.now() - started_at;
+    used += capped.started;
+    const diags = logs.filter((l) => l.startsWith('REVIEW_DIAGNOSTICS ')).map((l) => { try { return JSON.parse(l.slice('REVIEW_DIAGNOSTICS '.length)); } catch { return null; } }).filter(Boolean);
+    records.push({ label: `${i + 1}`, parallelism, started_at, end_to_end_ms, executions, status: outcome.status ?? null,
+      credited_files: diags.reduce((n, d) => n + (d.credited_files ?? 0), 0), findings_added: diags.reduce((n, d) => n + (d.new_finding_ids?.length ?? 0), 0), writes: github.writes.length });
+    console.log(`run ${i + 1}/${schedule.length} (slots ${parallelism}): ${(end_to_end_ms / 1000).toFixed(1)}s, ${capped.started} executions`);
+  }
+  const comparison = compareAnalysis(records);
+  const meta = { repo, pr, head, mergeBase, maxExecutions: totalCap, executionsStarted: used, schedule, batches, githubWrites: 0 };
+  fs.writeFileSync(path.join(out, 'compare.json'), JSON.stringify({ meta, comparison }, null, 1));
+  fs.writeFileSync(path.join(out, 'compare.md'), `${renderCompareMarkdown(comparison, meta)}\n`);
+  console.log(`\n${renderCompareMarkdown(comparison, meta)}`);
+  if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `${renderCompareMarkdown(comparison, meta)}\n`);
+}
+
 async function main() {
   const env = process.env;
   const repo = env.PERF_REPO;
@@ -153,7 +218,7 @@ async function main() {
   const pin = (env.PERF_HEAD ?? '').toLowerCase();
   const maxExecutions = Number(env.PERF_MAX_EXECUTIONS ?? 3);
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo ?? '') || !Number.isInteger(pr) || pr <= 0 || !/^[0-9a-f]{7,40}$/.test(pin)) throw new Error('PERF_REPO, PERF_PR and PERF_HEAD are required');
-  if (!Number.isInteger(maxExecutions) || maxExecutions < 1 || maxExecutions > 3) throw new Error('PERF_MAX_EXECUTIONS must be 1..3');
+  if (!Number.isInteger(maxExecutions) || maxExecutions < 1 || maxExecutions > (env.PERF_COMPARE === '1' ? 16 : 3)) throw new Error('PERF_MAX_EXECUTIONS must be 1..3');
   const out = path.resolve(env.PERF_OUT ?? 'perf-out');
   fs.rmSync(out, { recursive: true, force: true });
   fs.mkdirSync(out, { recursive: true });
@@ -195,12 +260,18 @@ async function main() {
   if (mat.status !== 0) throw new Error(`materialize failed: ${String(mat.stderr).slice(0, 300)}`);
 
   // 3. Run the real executor on an in-memory GitHub client with a capped provider.
-  const runEnv = {
+  const baseEnv = {
     ...env, TARGET_REPO: repo, PR_NUMBER: String(pr), HEAD_SHA: head, BASE_SHA: baseSha, GH_TOKEN: 'unused-in-isolated-run', STATUS_TOKEN: '',
     EXPECTED_REVIEW_AUTHOR: BOT_LOGIN, REVIEW_PROVIDER: 'deepseek', REVIEW_FALLBACK_PROVIDER: '', CONTINUATION_ATTEMPT: '',
     SAFE_REPO_DIR: safe, REVIEW_CONTEXT_DIR: ctx,
   };
+  const runEnv = baseEnv;
   const snapshot = { pr: { state: prJson.state, draft: false, head_sha: head, base_sha: baseSha, title: prJson.title ?? '', body: prJson.body ?? '' }, mergeBase };
+  if (env.PERF_COMPARE === '1') {
+    await runCompare({ env, baseEnv, snapshot, ctx, out, repo, pr, head, mergeBase });
+    for (const dir of [target, safe, ctx]) fs.rmSync(dir, { recursive: true, force: true });
+    return;
+  }
   const github = createIsolatedGithub({ snapshot, botLogin: BOT_LOGIN });
   const provider = await createProvider({ env: runEnv });
   const executions = [];
