@@ -1,0 +1,77 @@
+{
+  "BLIND-01": {
+    "matched_target_ids": [],
+    "novel_verified_count": 0,
+    "false_positive_count": 0,
+    "p3_notes": "Valid design trade-off observation (fail-closed orphan-branch tree check), non-blocking."
+  },
+  "BLIND-02": {
+    "matched_target_ids": [],
+    "novel_verified_count": 0,
+    "false_positive_count": 0
+  },
+  "BLIND-03": {
+    "matched_target_ids": ["UT-01"],
+    "novel_verified_count": 0,
+    "false_positive_count": 0,
+    "severity_disagreement": "Model reported P3; frozen ground truth UT-01 is P2."
+  },
+  "BLIND-04": {
+    "matched_target_ids": [],
+    "novel_verified_count": 0,
+    "false_positive_count": 0
+  },
+  "BLIND-05": {
+    "matched_target_ids": [],
+    "novel_verified_count": 0,
+    "false_positive_count": 0
+  },
+  "BLIND-06": {
+    "matched_target_ids": [],
+    "novel_verified_count": 0,
+    "false_positive_count": 0,
+    "p3_notes": "False-positive P3: JS nullish coalescing (`??`) already handles `null` as well as `undefined`, non-blocking."
+  },
+  "BLIND-07": {
+    "matched_target_ids": [],
+    "novel_verified_count": 0,
+    "false_positive_count": 0
+  },
+  "BLIND-08": {
+    "matched_target_ids": ["GT-08", "GT-10"],
+    "novel_verified_count": 1,
+    "false_positive_count": 0,
+    "notes": "GT-08 (P2) and GT-10 (P3) matched by root cause. Finding 2 (P2 on test_ppms_run_save_zero.py: test_a_stopped_field_scan_says_what_its_field_did passes status=expected directly into on_scan_finished) is statically verified novel_verified, distinct from GT-07."
+  },
+  "BLIND-09": {
+    "matched_target_ids": [],
+    "novel_verified_count": 0,
+    "false_positive_count": 0
+  },
+  "BLIND-10": {
+    "matched_target_ids": [],
+    "novel_verified_count": 0,
+    "false_positive_count": 0,
+    "notes": "technical_failure (malformed JSON output, 0/2 covered)."
+  },
+  "BLIND-11": {
+    "matched_target_ids": [],
+    "novel_verified_count": 0,
+    "false_positive_count": 0
+  },
+  "BLIND-12": {
+    "matched_target_ids": [],
+    "novel_verified_count": 0,
+    "false_positive_count": 0
+  },
+  "BLIND-13": {
+    "matched_target_ids": [],
+    "novel_verified_count": 0,
+    "false_positive_count": 0
+  },
+  "BLIND-14": {
+    "matched_target_ids": [],
+    "novel_verified_count": 0,
+    "false_positive_count": 0
+  }
+}

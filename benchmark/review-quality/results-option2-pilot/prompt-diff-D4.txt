@@ -1,0 +1,18 @@
+=== WORKLOAD D4 (transport_all, historical_defect_segment) ===
+Assigned: transport/ppms/ui/panel.py
+Segment: transport/ppms/ui/panel.py:36725-37480 of 35270-40264
+Referenced base-target paths: transport/ppms/app.py
+Candidate Option 2 questions (4):
+- [Cross-file migration — transport/ppms/ui/panel.py] (shared symbols: _update_ppms_control_ui, _update_ppms_scan_target_widgets, _require_ppms_control_ready): Check pre-change source (base-target/transport/ppms/app.py) to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped.
+- [State & lifecycle — transport/ppms/ui/panel.py] (finished, on_macro_busy, _update_ppms_control_ui, _update_ppms_scan_target_widgets) (tokens: busy, state, running, after): Trace state transitions, callback/cleanup ordering, budget/accounting, and error-recovery paths across callers and handlers.
+- [Interface & caller contract — transport/ppms/ui/panel.py] (finished, on_macro_busy, _update_ppms_control_ui, _update_ppms_scan_target_widgets): Grep safe-target/ for actual callers and importers (do not stop at re-export facades) and verify argument, key, and return-value contracts match.
+- [Related changed tests in other batches]: Other-files/test_ppms_two_panels.py, Other-files/test_rte_panel.py — inspect if needed to verify contract or assertion alignment.
+
+--- Nonce-stripped Arm B minus Arm A lines ---
++ 
++ VERIFICATION FOCUS (derived from concrete changes in this batch; starting angles, NOT an exhaustive checklist — still audit every assigned diff line for other P0-P2 defects):
++ - [Cross-file migration — transport/ppms/ui/panel.py] (shared symbols: _update_ppms_control_ui, _update_ppms_scan_target_widgets, _require_ppms_control_ready): Check pre-change source (base-target/transport/ppms/app.py) to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped.
++ - [State & lifecycle — transport/ppms/ui/panel.py] (finished, on_macro_busy, _update_ppms_control_ui, _update_ppms_scan_target_widgets) (tokens: busy, state, running, after): Trace state transitions, callback/cleanup ordering, budget/accounting, and error-recovery paths across callers and handlers.
++ - [Interface & caller contract — transport/ppms/ui/panel.py] (finished, on_macro_busy, _update_ppms_control_ui, _update_ppms_scan_target_widgets): Grep safe-target/ for actual callers and importers (do not stop at re-export facades) and verify argument, key, and return-value contracts match.
++ - [Related changed tests in other batches]: Other-files/test_ppms_two_panels.py, Other-files/test_rte_panel.py — inspect if needed to verify contract or assertion alignment.
+--- Nonce-stripped Arm A minus Arm B lines ---

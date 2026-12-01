@@ -1,0 +1,18 @@
+=== WORKLOAD U1 (pr_bot_119, unseen_defect) ===
+Assigned: scripts/deepseek-provider.mjs, scripts/provider-common.mjs
+Segment: none
+Referenced base-target paths: (none)
+Candidate Option 2 questions (4):
+- [State & lifecycle — scripts/deepseek-provider.mjs] (deepseekBaseUrl, deepseekModel, deepseekEffort, schemaInstruction) (tokens: budget, after, usage, thoughts_tokens): Trace state transitions, callback/cleanup ordering, budget/accounting, and error-recovery paths across callers and handlers.
+- [State & lifecycle — scripts/provider-common.mjs] (num, intOrNull, failure, validateAgainstSchema) (tokens: budget, thoughts_tokens, cost, usage): Trace state transitions, callback/cleanup ordering, budget/accounting, and error-recovery paths across callers and handlers.
+- [Interface & caller contract — scripts/deepseek-provider.mjs] (deepseekBaseUrl, deepseekModel, deepseekEffort, schemaInstruction): Grep safe-target/ for actual callers and importers (do not stop at re-export facades) and verify argument, key, and return-value contracts match.
+- [Interface & caller contract — scripts/provider-common.mjs] (num, intOrNull, failure, validateAgainstSchema): Grep safe-target/ for actual callers and importers (do not stop at re-export facades) and verify argument, key, and return-value contracts match.
+
+--- Nonce-stripped Arm B minus Arm A lines ---
++ 
++ VERIFICATION FOCUS (derived from concrete changes in this batch; starting angles, NOT an exhaustive checklist — still audit every assigned diff line for other P0-P2 defects):
++ - [State & lifecycle — scripts/deepseek-provider.mjs] (deepseekBaseUrl, deepseekModel, deepseekEffort, schemaInstruction) (tokens: budget, after, usage, thoughts_tokens): Trace state transitions, callback/cleanup ordering, budget/accounting, and error-recovery paths across callers and handlers.
++ - [State & lifecycle — scripts/provider-common.mjs] (num, intOrNull, failure, validateAgainstSchema) (tokens: budget, thoughts_tokens, cost, usage): Trace state transitions, callback/cleanup ordering, budget/accounting, and error-recovery paths across callers and handlers.
++ - [Interface & caller contract — scripts/deepseek-provider.mjs] (deepseekBaseUrl, deepseekModel, deepseekEffort, schemaInstruction): Grep safe-target/ for actual callers and importers (do not stop at re-export facades) and verify argument, key, and return-value contracts match.
++ - [Interface & caller contract — scripts/provider-common.mjs] (num, intOrNull, failure, validateAgainstSchema): Grep safe-target/ for actual callers and importers (do not stop at re-export facades) and verify argument, key, and return-value contracts match.
+--- Nonce-stripped Arm A minus Arm B lines ---

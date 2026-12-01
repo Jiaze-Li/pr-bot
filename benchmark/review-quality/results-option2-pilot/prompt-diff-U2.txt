@@ -1,0 +1,18 @@
+=== WORKLOAD U2 (pr_bot_119, unseen_defect) ===
+Assigned: scripts/gemini-provider.mjs, scripts/model-provider.mjs
+Segment: none
+Referenced base-target paths: (none)
+Candidate Option 2 questions (4):
+- [State & lifecycle — scripts/gemini-provider.mjs] (toGeminiJsonSchema, geminiBaseUrl, geminiModel, geminiEffort) (tokens: budget, usage, thoughts_tokens, cost): Trace state transitions, callback/cleanup ordering, budget/accounting, and error-recovery paths across callers and handlers.
+- [State & lifecycle — scripts/model-provider.mjs] (providerModel, providerCredentialProblem, resolveProviderConfig, providerRunner) (tokens: budget): Trace state transitions, callback/cleanup ordering, budget/accounting, and error-recovery paths across callers and handlers.
+- [Interface & caller contract — scripts/gemini-provider.mjs] (toGeminiJsonSchema, geminiBaseUrl, geminiModel, geminiEffort): Grep safe-target/ for actual callers and importers (do not stop at re-export facades) and verify argument, key, and return-value contracts match.
+- [Interface & caller contract — scripts/model-provider.mjs] (providerModel, providerCredentialProblem, resolveProviderConfig, providerRunner): Grep safe-target/ for actual callers and importers (do not stop at re-export facades) and verify argument, key, and return-value contracts match.
+
+--- Nonce-stripped Arm B minus Arm A lines ---
++ 
++ VERIFICATION FOCUS (derived from concrete changes in this batch; starting angles, NOT an exhaustive checklist — still audit every assigned diff line for other P0-P2 defects):
++ - [State & lifecycle — scripts/gemini-provider.mjs] (toGeminiJsonSchema, geminiBaseUrl, geminiModel, geminiEffort) (tokens: budget, usage, thoughts_tokens, cost): Trace state transitions, callback/cleanup ordering, budget/accounting, and error-recovery paths across callers and handlers.
++ - [State & lifecycle — scripts/model-provider.mjs] (providerModel, providerCredentialProblem, resolveProviderConfig, providerRunner) (tokens: budget): Trace state transitions, callback/cleanup ordering, budget/accounting, and error-recovery paths across callers and handlers.
++ - [Interface & caller contract — scripts/gemini-provider.mjs] (toGeminiJsonSchema, geminiBaseUrl, geminiModel, geminiEffort): Grep safe-target/ for actual callers and importers (do not stop at re-export facades) and verify argument, key, and return-value contracts match.
++ - [Interface & caller contract — scripts/model-provider.mjs] (providerModel, providerCredentialProblem, resolveProviderConfig, providerRunner): Grep safe-target/ for actual callers and importers (do not stop at re-export facades) and verify argument, key, and return-value contracts match.
+--- Nonce-stripped Arm A minus Arm B lines ---

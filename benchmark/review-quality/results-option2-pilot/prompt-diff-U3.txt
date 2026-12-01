@@ -1,0 +1,16 @@
+=== WORKLOAD U3 (pr_bot_137, clean_control) ===
+Assigned: scripts/update-opencode-model.mjs, tests/update-opencode-model.test.mjs
+Segment: none
+Referenced base-target paths: (none)
+Candidate Option 2 questions (3):
+- [State & lifecycle — scripts/update-opencode-model.mjs] (flashVersion, compareFlash, selectUpgrade, replaceDefault) (tokens: cost, after, state, budget): Trace state transitions, callback/cleanup ordering, budget/accounting, and error-recovery paths across callers and handlers.
+- [Test integrity — tests/update-opencode-model.test.mjs] (tests: only the newest stable Flash in the Go catalog is proposed; signals: assert, patch): Verify whether a real defect in the protected behavior would still cause each modified assertion, mock, or patch to fail rather than passing vacuously.
+- [Interface & caller contract — scripts/update-opencode-model.mjs] (flashVersion, compareFlash, selectUpgrade, replaceDefault): Grep safe-target/ for actual callers and importers (do not stop at re-export facades) and verify argument, key, and return-value contracts match.
+
+--- Nonce-stripped Arm B minus Arm A lines ---
++ 
++ VERIFICATION FOCUS (derived from concrete changes in this batch; starting angles, NOT an exhaustive checklist — still audit every assigned diff line for other P0-P2 defects):
++ - [State & lifecycle — scripts/update-opencode-model.mjs] (flashVersion, compareFlash, selectUpgrade, replaceDefault) (tokens: cost, after, state, budget): Trace state transitions, callback/cleanup ordering, budget/accounting, and error-recovery paths across callers and handlers.
++ - [Test integrity — tests/update-opencode-model.test.mjs] (tests: only the newest stable Flash in the Go catalog is proposed; signals: assert, patch): Verify whether a real defect in the protected behavior would still cause each modified assertion, mock, or patch to fail rather than passing vacuously.
++ - [Interface & caller contract — scripts/update-opencode-model.mjs] (flashVersion, compareFlash, selectUpgrade, replaceDefault): Grep safe-target/ for actual callers and importers (do not stop at re-export facades) and verify argument, key, and return-value contracts match.
+--- Nonce-stripped Arm A minus Arm B lines ---

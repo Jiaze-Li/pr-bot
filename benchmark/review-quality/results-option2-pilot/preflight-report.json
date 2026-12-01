@@ -1,0 +1,388 @@
+{
+  "benchmark": "pr-review-quality-pilot-2-option2",
+  "planned_executions": 14,
+  "ceiling_executions": 14,
+  "workloads": [
+    {
+      "id": "D1",
+      "case": "transport_all",
+      "diff_bytes": 55085,
+      "hashes": {
+        "caseId": "transport_all",
+        "mergeBase": "6806f07289a5eaffcfe2f7ab9435760c9caa40ca",
+        "pr_diff_sha256": "f149606305698c473ef5b0ec566f194b365a68cd5b29dfff5d5061fbb6bd8636",
+        "changed_files_sha256": "5745f334b1d28ad64e9350421c1188f945805744b97961067f18f4649af3d16c",
+        "requirements_sha256": "1fd2cb0337007ffaacfbfc848fd31b7a83ce584eefe447d920727dfc54285d26"
+      },
+      "segment": null,
+      "option2_questions": [
+        "- [Cross-file migration — transport/ppms/ui/theme.py] (shared symbols: APP_VERSION, MAIN_WINDOW_TITLE, APPLICATION_ICON_BASENAME): Check pre-change source (base-target/transport/ppms/app.py, base-target/tools/ppms_host.py) to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped.",
+        "- [Test integrity — Other-files/test_ppms_scan_plot_snapshots.py] (tests: test_each_plot_is_saved_under_the_runs_name_after_a_redraw, test_a_name_in_use_is_never_overwritten, test_a_plot_that_is_not_shown_is_reported_and_the_others_still_saved, test_nothing_without_a_point_a_run_folder_a_plot_or_while_closing; signals: mock, patch, assertEqual, assertTrue): Verify whether a real defect in the protected behavior would still cause each modified assertion, mock, or patch to fail rather than passing vacuously.",
+        "- [Test integrity — Other-files/test_plot_redraw_performance.py] (tests: test_resolver_matches_the_single_value_accessor; signals: assertEqual, assertIn, skip): Verify whether a real defect in the protected behavior would still cause each modified assertion, mock, or patch to fail rather than passing vacuously.",
+        "- [Test integrity — Other-files/test_angle_plot_xlim.py] (modified test checks; signals: assertEqual): Verify whether a real defect in the protected behavior would still cause each modified assertion, mock, or patch to fail rather than passing vacuously.",
+        "- [State & lifecycle — transport/ppms/ui/theme.py] (set_lamp, program_directory, _application_asset_path, apply_application_identity) (tokens: state): Trace state transitions, callback/cleanup ordering, budget/accounting, and error-recovery paths across callers and handlers.",
+        "- [Interface & caller contract — transport/ppms/ui/theme.py] (set_lamp, program_directory, _application_asset_path, apply_application_identity): Grep safe-target/ for actual callers and importers (do not stop at re-export facades) and verify argument, key, and return-value contracts match."
+      ],
+      "referenced_base_paths": [
+        "transport/ppms/app.py",
+        "tools/ppms_host.py"
+      ],
+      "only_option2_differs": true
+    },
+    {
+      "id": "D2",
+      "case": "transport_all",
+      "diff_bytes": 49466,
+      "hashes": {
+        "caseId": "transport_all",
+        "mergeBase": "6806f07289a5eaffcfe2f7ab9435760c9caa40ca",
+        "pr_diff_sha256": "f149606305698c473ef5b0ec566f194b365a68cd5b29dfff5d5061fbb6bd8636",
+        "changed_files_sha256": "5745f334b1d28ad64e9350421c1188f945805744b97961067f18f4649af3d16c",
+        "requirements_sha256": "1fd2cb0337007ffaacfbfc848fd31b7a83ce584eefe447d920727dfc54285d26"
+      },
+      "segment": null,
+      "option2_questions": [
+        "- [Cross-file migration — transport/ppms/state.py] (shared symbols: PPMS_DEFAULT_RESOURCES): Check pre-change source (base-target/transport/ppms/app.py) to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped.",
+        "- [Cross-file migration — transport/ppms/engine/macro.py] (shared symbols: poll_scan): Check pre-change source (base-target/transport/ppms/app.py) to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped.",
+        "- [Cross-file migration — transport/ppms/controllers/sr830.py] (shared symbols: LOCKIN_DOWNRANGE_FRACTION, LOCKIN_DOWNRANGE_READINGS, LOCKIN_UPRANGE_FRACTION): Check pre-change source (base-target/transport/ppms/app.py) to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped.",
+        "- [Cross-file migration — transport/ppms/controllers/environment.py] (shared symbols: PPMS_DEFAULT_HOST, PPMS_HOST_CHOICES, PPMS_QDINSTRUMENT_BACKEND): Check pre-change source (base-target/transport/ppms/app.py) to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped.",
+        "- [Cross-file migration — transport/ppms/engine/errors.py] (shared symbols: PPMS_FIELD_NOT_ZEROED_TEXT, PPMSFieldScanError, PPMSMotorScanError): Check pre-change source (base-target/transport/ppms/app.py) to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped.",
+        "- [Cross-file migration — transport/ppms/engine/planning.py] (shared symbols: K6221_MAX_ABS_CURRENT_A, K6221_MIN_COMPLIANCE_V, K6221_MAX_COMPLIANCE_V, PPMS_HARMONIC_ORDERS): Check pre-change source (base-target/transport/ppms/app.py, base-target/tools/ppms_package_glue.py) to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped."
+      ],
+      "referenced_base_paths": [
+        "transport/ppms/app.py",
+        "tools/ppms_package_glue.py"
+      ],
+      "only_option2_differs": true
+    },
+    {
+      "id": "D3",
+      "case": "transport_all",
+      "diff_bytes": 61162,
+      "hashes": {
+        "caseId": "transport_all",
+        "mergeBase": "6806f07289a5eaffcfe2f7ab9435760c9caa40ca",
+        "pr_diff_sha256": "f149606305698c473ef5b0ec566f194b365a68cd5b29dfff5d5061fbb6bd8636",
+        "changed_files_sha256": "5745f334b1d28ad64e9350421c1188f945805744b97961067f18f4649af3d16c",
+        "requirements_sha256": "1fd2cb0337007ffaacfbfc848fd31b7a83ce584eefe447d920727dfc54285d26"
+      },
+      "segment": null,
+      "option2_questions": [
+        "- [Test integrity — Other-files/test_ppms_run_save_zero.py] (modified test checks; signals: mock, patch, assertFalse, assertEqual): Verify whether a real defect in the protected behavior would still cause each modified assertion, mock, or patch to fail rather than passing vacuously.",
+        "- [Test integrity — Other-files/test_sr830_display_xy.py] (tests: test_ppms_sr830_connect_shows_x_and_y, test_a_generic_visa_controller_writes_nothing_itself, test_stfmr_connect_shows_x_and_y, test_the_ppms_and_shv_controller_writes_nothing_itself; signals: mock, patch, assertEqual, assertGreaterEqual): Verify whether a real defect in the protected behavior would still cause each modified assertion, mock, or patch to fail rather than passing vacuously.",
+        "- [Test integrity — Other-files/test_core_modules.py] (modified test checks; signals: assertTrue, hasattr, assertIs, assertEqual): Verify whether a real defect in the protected behavior would still cause each modified assertion, mock, or patch to fail rather than passing vacuously.",
+        "- [Test integrity — Other-files/ci/ppms_checks.py] (modified test checks): Verify whether a real defect in the protected behavior would still cause each modified assertion, mock, or patch to fail rather than passing vacuously.",
+        "- [Test integrity — Other-files/test_ppms_macro.py] (modified test checks; signals: assertRaises, assert_not_called, assertEqual, patch): Verify whether a real defect in the protected behavior would still cause each modified assertion, mock, or patch to fail rather than passing vacuously."
+      ],
+      "referenced_base_paths": [],
+      "only_option2_differs": true
+    },
+    {
+      "id": "D4",
+      "case": "transport_all",
+      "diff_bytes": 33284,
+      "hashes": {
+        "caseId": "transport_all",
+        "mergeBase": "6806f07289a5eaffcfe2f7ab9435760c9caa40ca",
+        "pr_diff_sha256": "f149606305698c473ef5b0ec566f194b365a68cd5b29dfff5d5061fbb6bd8636",
+        "changed_files_sha256": "5745f334b1d28ad64e9350421c1188f945805744b97961067f18f4649af3d16c",
+        "requirements_sha256": "1fd2cb0337007ffaacfbfc848fd31b7a83ce584eefe447d920727dfc54285d26"
+      },
+      "segment": {
+        "file": "transport/ppms/ui/panel.py",
+        "from": 36725,
+        "to": 37480,
+        "totalFrom": 35270,
+        "totalTo": 40264
+      },
+      "option2_questions": [
+        "- [Cross-file migration — transport/ppms/ui/panel.py] (shared symbols: _update_ppms_control_ui, _update_ppms_scan_target_widgets, _require_ppms_control_ready): Check pre-change source (base-target/transport/ppms/app.py) to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped.",
+        "- [State & lifecycle — transport/ppms/ui/panel.py] (finished, on_macro_busy, _update_ppms_control_ui, _update_ppms_scan_target_widgets) (tokens: busy, state, running, after): Trace state transitions, callback/cleanup ordering, budget/accounting, and error-recovery paths across callers and handlers.",
+        "- [Interface & caller contract — transport/ppms/ui/panel.py] (finished, on_macro_busy, _update_ppms_control_ui, _update_ppms_scan_target_widgets): Grep safe-target/ for actual callers and importers (do not stop at re-export facades) and verify argument, key, and return-value contracts match.",
+        "- [Related changed tests in other batches]: Other-files/test_ppms_two_panels.py, Other-files/test_rte_panel.py — inspect if needed to verify contract or assertion alignment."
+      ],
+      "referenced_base_paths": [
+        "transport/ppms/app.py"
+      ],
+      "only_option2_differs": true
+    },
+    {
+      "id": "U1",
+      "case": "pr_bot_119",
+      "diff_bytes": 22720,
+      "hashes": {
+        "caseId": "pr_bot_119",
+        "mergeBase": "21c594b946e68f54dc95a6a2136ee96681576a21",
+        "pr_diff_sha256": "f8b31e2767d6edc76be5db636707496ddec64fe6e9075bbbe1b9862dad7a6c31",
+        "changed_files_sha256": "3cf838d21ed701e02be8e8f9a6419f5438a104ade54287231450a781e8ab9b9c",
+        "requirements_sha256": "734143be4fdb870dfaa198fe4b09cb2d41c848551b1c5285e4222ad32a4b613b"
+      },
+      "segment": null,
+      "option2_questions": [
+        "- [State & lifecycle — scripts/deepseek-provider.mjs] (deepseekBaseUrl, deepseekModel, deepseekEffort, schemaInstruction) (tokens: budget, after, usage, thoughts_tokens): Trace state transitions, callback/cleanup ordering, budget/accounting, and error-recovery paths across callers and handlers.",
+        "- [State & lifecycle — scripts/provider-common.mjs] (num, intOrNull, failure, validateAgainstSchema) (tokens: budget, thoughts_tokens, cost, usage): Trace state transitions, callback/cleanup ordering, budget/accounting, and error-recovery paths across callers and handlers.",
+        "- [Interface & caller contract — scripts/deepseek-provider.mjs] (deepseekBaseUrl, deepseekModel, deepseekEffort, schemaInstruction): Grep safe-target/ for actual callers and importers (do not stop at re-export facades) and verify argument, key, and return-value contracts match.",
+        "- [Interface & caller contract — scripts/provider-common.mjs] (num, intOrNull, failure, validateAgainstSchema): Grep safe-target/ for actual callers and importers (do not stop at re-export facades) and verify argument, key, and return-value contracts match."
+      ],
+      "referenced_base_paths": [],
+      "only_option2_differs": true
+    },
+    {
+      "id": "U2",
+      "case": "pr_bot_119",
+      "diff_bytes": 17037,
+      "hashes": {
+        "caseId": "pr_bot_119",
+        "mergeBase": "21c594b946e68f54dc95a6a2136ee96681576a21",
+        "pr_diff_sha256": "f8b31e2767d6edc76be5db636707496ddec64fe6e9075bbbe1b9862dad7a6c31",
+        "changed_files_sha256": "3cf838d21ed701e02be8e8f9a6419f5438a104ade54287231450a781e8ab9b9c",
+        "requirements_sha256": "734143be4fdb870dfaa198fe4b09cb2d41c848551b1c5285e4222ad32a4b613b"
+      },
+      "segment": null,
+      "option2_questions": [
+        "- [State & lifecycle — scripts/gemini-provider.mjs] (toGeminiJsonSchema, geminiBaseUrl, geminiModel, geminiEffort) (tokens: budget, usage, thoughts_tokens, cost): Trace state transitions, callback/cleanup ordering, budget/accounting, and error-recovery paths across callers and handlers.",
+        "- [State & lifecycle — scripts/model-provider.mjs] (providerModel, providerCredentialProblem, resolveProviderConfig, providerRunner) (tokens: budget): Trace state transitions, callback/cleanup ordering, budget/accounting, and error-recovery paths across callers and handlers.",
+        "- [Interface & caller contract — scripts/gemini-provider.mjs] (toGeminiJsonSchema, geminiBaseUrl, geminiModel, geminiEffort): Grep safe-target/ for actual callers and importers (do not stop at re-export facades) and verify argument, key, and return-value contracts match.",
+        "- [Interface & caller contract — scripts/model-provider.mjs] (providerModel, providerCredentialProblem, resolveProviderConfig, providerRunner): Grep safe-target/ for actual callers and importers (do not stop at re-export facades) and verify argument, key, and return-value contracts match."
+      ],
+      "referenced_base_paths": [],
+      "only_option2_differs": true
+    },
+    {
+      "id": "U3",
+      "case": "pr_bot_137",
+      "diff_bytes": 18523,
+      "hashes": {
+        "caseId": "pr_bot_137",
+        "mergeBase": "ea9f13a2e932878b795dbae26d8e1fca02787981",
+        "pr_diff_sha256": "3665ac399fa79c55b6554f9488adf71a73a1674c40b56244529fc2f62f07f682",
+        "changed_files_sha256": "be83ae90380a8c058308ab915fe28f0a68fa8183bc3a59b390a5424922a7f7bd",
+        "requirements_sha256": "5669c567902c51ce2876e2455ef2230b07bf57b4bc99b99b9ac735429df12fe4"
+      },
+      "segment": null,
+      "option2_questions": [
+        "- [State & lifecycle — scripts/update-opencode-model.mjs] (flashVersion, compareFlash, selectUpgrade, replaceDefault) (tokens: cost, after, state, budget): Trace state transitions, callback/cleanup ordering, budget/accounting, and error-recovery paths across callers and handlers.",
+        "- [Test integrity — tests/update-opencode-model.test.mjs] (tests: only the newest stable Flash in the Go catalog is proposed; signals: assert, patch): Verify whether a real defect in the protected behavior would still cause each modified assertion, mock, or patch to fail rather than passing vacuously.",
+        "- [Interface & caller contract — scripts/update-opencode-model.mjs] (flashVersion, compareFlash, selectUpgrade, replaceDefault): Grep safe-target/ for actual callers and importers (do not stop at re-export facades) and verify argument, key, and return-value contracts match."
+      ],
+      "referenced_base_paths": [],
+      "only_option2_differs": true
+    }
+  ],
+  "planned_runs": [
+    {
+      "arm": "A",
+      "arm_label": "baseline_142",
+      "workload": "D1",
+      "case": "transport_all",
+      "assigned": [
+        "transport/ppms/ui/theme.py",
+        "Other-files/test_ppms_scan_plot_snapshots.py",
+        "Other-files/test_plot_redraw_performance.py",
+        "Other-files/test_angle_plot_xlim.py"
+      ],
+      "segment": null,
+      "diff_bytes": 55085,
+      "question_count": 0
+    },
+    {
+      "arm": "A",
+      "arm_label": "baseline_142",
+      "workload": "D2",
+      "case": "transport_all",
+      "assigned": [
+        "transport/ppms/state.py",
+        "transport/ppms/engine/macro.py",
+        "transport/ppms/controllers/sr830.py",
+        "transport/ppms/controllers/environment.py",
+        "transport/ppms/engine/errors.py",
+        "transport/ppms/engine/planning.py",
+        "transport/ppms/controllers/__init__.py",
+        "transport/ppms/engine/__init__.py"
+      ],
+      "segment": null,
+      "diff_bytes": 49466,
+      "question_count": 0
+    },
+    {
+      "arm": "A",
+      "arm_label": "baseline_142",
+      "workload": "D3",
+      "case": "transport_all",
+      "assigned": [
+        "Other-files/test_ppms_run_save_zero.py",
+        "Other-files/test_sr830_display_xy.py",
+        "Other-files/test_core_modules.py",
+        "Other-files/ci/ppms_checks.py",
+        "Other-files/test_ppms_macro.py"
+      ],
+      "segment": null,
+      "diff_bytes": 61162,
+      "question_count": 0
+    },
+    {
+      "arm": "A",
+      "arm_label": "baseline_142",
+      "workload": "D4",
+      "case": "transport_all",
+      "assigned": [
+        "transport/ppms/ui/panel.py"
+      ],
+      "segment": {
+        "file": "transport/ppms/ui/panel.py",
+        "from": 36725,
+        "to": 37480,
+        "totalFrom": 35270,
+        "totalTo": 40264
+      },
+      "diff_bytes": 33284,
+      "question_count": 0
+    },
+    {
+      "arm": "A",
+      "arm_label": "baseline_142",
+      "workload": "U1",
+      "case": "pr_bot_119",
+      "assigned": [
+        "scripts/deepseek-provider.mjs",
+        "scripts/provider-common.mjs"
+      ],
+      "segment": null,
+      "diff_bytes": 22720,
+      "question_count": 0
+    },
+    {
+      "arm": "A",
+      "arm_label": "baseline_142",
+      "workload": "U2",
+      "case": "pr_bot_119",
+      "assigned": [
+        "scripts/gemini-provider.mjs",
+        "scripts/model-provider.mjs"
+      ],
+      "segment": null,
+      "diff_bytes": 17037,
+      "question_count": 0
+    },
+    {
+      "arm": "A",
+      "arm_label": "baseline_142",
+      "workload": "U3",
+      "case": "pr_bot_137",
+      "assigned": [
+        "scripts/update-opencode-model.mjs",
+        "tests/update-opencode-model.test.mjs"
+      ],
+      "segment": null,
+      "diff_bytes": 18523,
+      "question_count": 0
+    },
+    {
+      "arm": "B",
+      "arm_label": "option2_focus",
+      "workload": "D1",
+      "case": "transport_all",
+      "assigned": [
+        "transport/ppms/ui/theme.py",
+        "Other-files/test_ppms_scan_plot_snapshots.py",
+        "Other-files/test_plot_redraw_performance.py",
+        "Other-files/test_angle_plot_xlim.py"
+      ],
+      "segment": null,
+      "diff_bytes": 55085,
+      "question_count": 6
+    },
+    {
+      "arm": "B",
+      "arm_label": "option2_focus",
+      "workload": "D2",
+      "case": "transport_all",
+      "assigned": [
+        "transport/ppms/state.py",
+        "transport/ppms/engine/macro.py",
+        "transport/ppms/controllers/sr830.py",
+        "transport/ppms/controllers/environment.py",
+        "transport/ppms/engine/errors.py",
+        "transport/ppms/engine/planning.py",
+        "transport/ppms/controllers/__init__.py",
+        "transport/ppms/engine/__init__.py"
+      ],
+      "segment": null,
+      "diff_bytes": 49466,
+      "question_count": 6
+    },
+    {
+      "arm": "B",
+      "arm_label": "option2_focus",
+      "workload": "D3",
+      "case": "transport_all",
+      "assigned": [
+        "Other-files/test_ppms_run_save_zero.py",
+        "Other-files/test_sr830_display_xy.py",
+        "Other-files/test_core_modules.py",
+        "Other-files/ci/ppms_checks.py",
+        "Other-files/test_ppms_macro.py"
+      ],
+      "segment": null,
+      "diff_bytes": 61162,
+      "question_count": 5
+    },
+    {
+      "arm": "B",
+      "arm_label": "option2_focus",
+      "workload": "D4",
+      "case": "transport_all",
+      "assigned": [
+        "transport/ppms/ui/panel.py"
+      ],
+      "segment": {
+        "file": "transport/ppms/ui/panel.py",
+        "from": 36725,
+        "to": 37480,
+        "totalFrom": 35270,
+        "totalTo": 40264
+      },
+      "diff_bytes": 33284,
+      "question_count": 4
+    },
+    {
+      "arm": "B",
+      "arm_label": "option2_focus",
+      "workload": "U1",
+      "case": "pr_bot_119",
+      "assigned": [
+        "scripts/deepseek-provider.mjs",
+        "scripts/provider-common.mjs"
+      ],
+      "segment": null,
+      "diff_bytes": 22720,
+      "question_count": 4
+    },
+    {
+      "arm": "B",
+      "arm_label": "option2_focus",
+      "workload": "U2",
+      "case": "pr_bot_119",
+      "assigned": [
+        "scripts/gemini-provider.mjs",
+        "scripts/model-provider.mjs"
+      ],
+      "segment": null,
+      "diff_bytes": 17037,
+      "question_count": 4
+    },
+    {
+      "arm": "B",
+      "arm_label": "option2_focus",
+      "workload": "U3",
+      "case": "pr_bot_137",
+      "assigned": [
+        "scripts/update-opencode-model.mjs",
+        "tests/update-opencode-model.test.mjs"
+      ],
+      "segment": null,
+      "diff_bytes": 18523,
+      "question_count": 3
+    }
+  ]
+}

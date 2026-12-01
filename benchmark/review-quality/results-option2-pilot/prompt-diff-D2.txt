@@ -1,0 +1,22 @@
+=== WORKLOAD D2 (transport_all, historical_defect) ===
+Assigned: transport/ppms/state.py, transport/ppms/engine/macro.py, transport/ppms/controllers/sr830.py, transport/ppms/controllers/environment.py, transport/ppms/engine/errors.py, transport/ppms/engine/planning.py, transport/ppms/controllers/__init__.py, transport/ppms/engine/__init__.py
+Segment: none
+Referenced base-target paths: transport/ppms/app.py, tools/ppms_package_glue.py
+Candidate Option 2 questions (6):
+- [Cross-file migration — transport/ppms/state.py] (shared symbols: PPMS_DEFAULT_RESOURCES): Check pre-change source (base-target/transport/ppms/app.py) to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped.
+- [Cross-file migration — transport/ppms/engine/macro.py] (shared symbols: poll_scan): Check pre-change source (base-target/transport/ppms/app.py) to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped.
+- [Cross-file migration — transport/ppms/controllers/sr830.py] (shared symbols: LOCKIN_DOWNRANGE_FRACTION, LOCKIN_DOWNRANGE_READINGS, LOCKIN_UPRANGE_FRACTION): Check pre-change source (base-target/transport/ppms/app.py) to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped.
+- [Cross-file migration — transport/ppms/controllers/environment.py] (shared symbols: PPMS_DEFAULT_HOST, PPMS_HOST_CHOICES, PPMS_QDINSTRUMENT_BACKEND): Check pre-change source (base-target/transport/ppms/app.py) to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped.
+- [Cross-file migration — transport/ppms/engine/errors.py] (shared symbols: PPMS_FIELD_NOT_ZEROED_TEXT, PPMSFieldScanError, PPMSMotorScanError): Check pre-change source (base-target/transport/ppms/app.py) to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped.
+- [Cross-file migration — transport/ppms/engine/planning.py] (shared symbols: K6221_MAX_ABS_CURRENT_A, K6221_MIN_COMPLIANCE_V, K6221_MAX_COMPLIANCE_V, PPMS_HARMONIC_ORDERS): Check pre-change source (base-target/transport/ppms/app.py, base-target/tools/ppms_package_glue.py) to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped.
+
+--- Nonce-stripped Arm B minus Arm A lines ---
++ 
++ VERIFICATION FOCUS (derived from concrete changes in this batch; starting angles, NOT an exhaustive checklist — still audit every assigned diff line for other P0-P2 defects):
++ - [Cross-file migration — transport/ppms/state.py] (shared symbols: PPMS_DEFAULT_RESOURCES): Check pre-change source (base-target/transport/ppms/app.py) to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped.
++ - [Cross-file migration — transport/ppms/engine/macro.py] (shared symbols: poll_scan): Check pre-change source (base-target/transport/ppms/app.py) to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped.
++ - [Cross-file migration — transport/ppms/controllers/sr830.py] (shared symbols: LOCKIN_DOWNRANGE_FRACTION, LOCKIN_DOWNRANGE_READINGS, LOCKIN_UPRANGE_FRACTION): Check pre-change source (base-target/transport/ppms/app.py) to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped.
++ - [Cross-file migration — transport/ppms/controllers/environment.py] (shared symbols: PPMS_DEFAULT_HOST, PPMS_HOST_CHOICES, PPMS_QDINSTRUMENT_BACKEND): Check pre-change source (base-target/transport/ppms/app.py) to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped.
++ - [Cross-file migration — transport/ppms/engine/errors.py] (shared symbols: PPMS_FIELD_NOT_ZEROED_TEXT, PPMSFieldScanError, PPMSMotorScanError): Check pre-change source (base-target/transport/ppms/app.py) to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped.
++ - [Cross-file migration — transport/ppms/engine/planning.py] (shared symbols: K6221_MAX_ABS_CURRENT_A, K6221_MIN_COMPLIANCE_V, K6221_MAX_COMPLIANCE_V, PPMS_HARMONIC_ORDERS): Check pre-change source (base-target/transport/ppms/app.py, base-target/tools/ppms_package_glue.py) to verify moved/extracted constants, defaults, side effects, and error-handling invariants were not dropped.
+--- Nonce-stripped Arm A minus Arm B lines ---

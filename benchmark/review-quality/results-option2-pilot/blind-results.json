@@ -1,0 +1,643 @@
+[
+  {
+    "blind_id": "BLIND-01",
+    "workload": "U3",
+    "case": "pr_bot_137",
+    "status": "completed",
+    "model_config": {
+      "provider": "deepseek",
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "model": "deepseek-v4.1-flash",
+      "effort": "high",
+      "resolved_model": "deepseek-v4.1-flash"
+    },
+    "ok": true,
+    "error_kind": null,
+    "parsed_valid": true,
+    "covered_count": 2,
+    "assigned_count": 2,
+    "coverage_complete": true,
+    "wall_ms": 226242,
+    "api_ms": 226165,
+    "tool_ms": 73,
+    "turns": 6,
+    "last_turn_ms": 9158,
+    "last_turn_reasoning_tokens": 14,
+    "input_tokens": 129240,
+    "cache_read_input_tokens": 75904,
+    "output_tokens": 16088,
+    "reasoning_tokens": 14371,
+    "cost_usd_nominal": 0.03576182399999999,
+    "resolved_model": "deepseek-v4.1-flash",
+    "duplicate_reads": 0,
+    "parallel_utilization": "NOT MEASURED",
+    "findings": [
+      {
+        "severity": "P3",
+        "title": "Orphan-branch recovery in publish() fails whenever main advanced since the failed push",
+        "path": "scripts/update-opencode-model.mjs",
+        "failure_path": "publish() pushes refs/heads/automation/opencode-go/<candidate>, then gh pr create throws. Before the retry any commit lands on main. The retry fetches the branch but HEAD^{tree} (current main + bump) differs from the old branch tree, so line 183 throws, and every later run repeats the same comparison. The updater stays wedged, failing daily until a human deletes the branch, blocking all further upgrade proposals. Diffing only SOURCE would keep the no-overwrite guarantee."
+      }
+    ],
+    "coverage": {
+      "complete": true,
+      "reviewedPaths": [
+        "scripts/update-opencode-model.mjs",
+        "tests/update-opencode-model.test.mjs"
+      ],
+      "unreviewedPaths": []
+    }
+  },
+  {
+    "blind_id": "BLIND-02",
+    "workload": "D2",
+    "case": "transport_all",
+    "status": "completed",
+    "model_config": {
+      "provider": "deepseek",
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "model": "deepseek-v4.1-flash",
+      "effort": "high",
+      "resolved_model": "deepseek-v4.1-flash"
+    },
+    "ok": true,
+    "error_kind": null,
+    "parsed_valid": true,
+    "covered_count": 8,
+    "assigned_count": 8,
+    "coverage_complete": true,
+    "wall_ms": 266910,
+    "api_ms": 266575,
+    "tool_ms": 321,
+    "turns": 13,
+    "last_turn_ms": 94280,
+    "last_turn_reasoning_tokens": 6014,
+    "input_tokens": 647530,
+    "cache_read_input_tokens": 485248,
+    "output_tokens": 18398,
+    "reasoning_tokens": 15999,
+    "cost_usd_nominal": 0.073673688,
+    "resolved_model": "deepseek-v4.1-flash",
+    "duplicate_reads": 1,
+    "parallel_utilization": "NOT MEASURED",
+    "findings": [],
+    "coverage": {
+      "complete": true,
+      "reviewedPaths": [
+        "transport/ppms/state.py",
+        "transport/ppms/engine/macro.py",
+        "transport/ppms/engine/planning.py",
+        "transport/ppms/engine/errors.py",
+        "transport/ppms/controllers/sr830.py",
+        "transport/ppms/controllers/environment.py",
+        "transport/ppms/controllers/__init__.py",
+        "transport/ppms/engine/__init__.py"
+      ],
+      "unreviewedPaths": []
+    }
+  },
+  {
+    "blind_id": "BLIND-03",
+    "workload": "U1",
+    "case": "pr_bot_119",
+    "status": "completed",
+    "model_config": {
+      "provider": "deepseek",
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "model": "deepseek-v4.1-flash",
+      "effort": "high",
+      "resolved_model": "deepseek-v4.1-flash"
+    },
+    "ok": true,
+    "error_kind": null,
+    "parsed_valid": true,
+    "covered_count": 2,
+    "assigned_count": 2,
+    "coverage_complete": true,
+    "wall_ms": 284853,
+    "api_ms": 284591,
+    "tool_ms": 245,
+    "turns": 14,
+    "last_turn_ms": 11185,
+    "last_turn_reasoning_tokens": 168,
+    "input_tokens": 592475,
+    "cache_read_input_tokens": 476544,
+    "output_tokens": 17205,
+    "reasoning_tokens": 14114,
+    "cost_usd_nominal": 0.058284564,
+    "resolved_model": "deepseek-v4.1-flash",
+    "duplicate_reads": 1,
+    "parallel_utilization": "NOT MEASURED",
+    "findings": [
+      {
+        "severity": "P3",
+        "title": "DeepSeek reasoning_tokens treated as output on top of completion_tokens, overstating cost and the price-gated budget check",
+        "path": "scripts/deepseek-provider.mjs",
+        "failure_path": "addUsage takes reasoning from completion_tokens_details.reasoning_tokens, a breakdown of completion_tokens, but estimateCostUsd adds thoughts_tokens to output_tokens. Gemini's thoughtsTokenCount is a sibling of candidatesTokenCount; DeepSeek's is not. With DEEPSEEK_*_PRICE_PER_MTOK set, nominal cost is inflated by the reasoning volume; checkBudgetCap can return errorKind 'budget' while actual spend is under REVIEW_MAX_BUDGET_USD, burning an attempt and misreporting cost in REVIEW_DIAGNOSTICS."
+      }
+    ],
+    "coverage": {
+      "complete": true,
+      "reviewedPaths": [
+        "scripts/deepseek-provider.mjs",
+        "scripts/provider-common.mjs"
+      ],
+      "unreviewedPaths": []
+    }
+  },
+  {
+    "blind_id": "BLIND-04",
+    "workload": "D1",
+    "case": "transport_all",
+    "status": "completed",
+    "model_config": {
+      "provider": "deepseek",
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "model": "deepseek-v4.1-flash",
+      "effort": "high",
+      "resolved_model": "deepseek-v4.1-flash"
+    },
+    "ok": true,
+    "error_kind": null,
+    "parsed_valid": true,
+    "covered_count": 4,
+    "assigned_count": 4,
+    "coverage_complete": true,
+    "wall_ms": 111756,
+    "api_ms": 111560,
+    "tool_ms": 187,
+    "turns": 13,
+    "last_turn_ms": 14522,
+    "last_turn_reasoning_tokens": 0,
+    "input_tokens": 507991,
+    "cache_read_input_tokens": 402048,
+    "output_tokens": 6577,
+    "reasoning_tokens": 4406,
+    "cost_usd_nominal": 0.042087587999999995,
+    "resolved_model": "deepseek-v4.1-flash",
+    "duplicate_reads": 2,
+    "parallel_utilization": "NOT MEASURED",
+    "findings": [],
+    "coverage": {
+      "complete": true,
+      "reviewedPaths": [
+        "transport/ppms/ui/theme.py",
+        "Other-files/test_ppms_scan_plot_snapshots.py",
+        "Other-files/test_plot_redraw_performance.py",
+        "Other-files/test_angle_plot_xlim.py"
+      ],
+      "unreviewedPaths": []
+    }
+  },
+  {
+    "blind_id": "BLIND-05",
+    "workload": "U2",
+    "case": "pr_bot_119",
+    "status": "completed",
+    "model_config": {
+      "provider": "deepseek",
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "model": "deepseek-v4.1-flash",
+      "effort": "high",
+      "resolved_model": "deepseek-v4.1-flash"
+    },
+    "ok": true,
+    "error_kind": null,
+    "parsed_valid": true,
+    "covered_count": 2,
+    "assigned_count": 2,
+    "coverage_complete": true,
+    "wall_ms": 210049,
+    "api_ms": 209884,
+    "tool_ms": 155,
+    "turns": 13,
+    "last_turn_ms": 57609,
+    "last_turn_reasoning_tokens": 3354,
+    "input_tokens": 410919,
+    "cache_read_input_tokens": 304128,
+    "output_tokens": 15355,
+    "reasoning_tokens": 12995,
+    "cost_usd_nominal": 0.052288068,
+    "resolved_model": "deepseek-v4.1-flash",
+    "duplicate_reads": 1,
+    "parallel_utilization": "NOT MEASURED",
+    "findings": [],
+    "coverage": {
+      "complete": true,
+      "reviewedPaths": [
+        "scripts/gemini-provider.mjs",
+        "scripts/model-provider.mjs"
+      ],
+      "unreviewedPaths": []
+    }
+  },
+  {
+    "blind_id": "BLIND-06",
+    "workload": "U3",
+    "case": "pr_bot_137",
+    "status": "completed",
+    "model_config": {
+      "provider": "deepseek",
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "model": "deepseek-v4.1-flash",
+      "effort": "high",
+      "resolved_model": "deepseek-v4.1-flash"
+    },
+    "ok": true,
+    "error_kind": null,
+    "parsed_valid": true,
+    "covered_count": 2,
+    "assigned_count": 2,
+    "coverage_complete": true,
+    "wall_ms": 169750,
+    "api_ms": 169608,
+    "tool_ms": 137,
+    "turns": 7,
+    "last_turn_ms": 12650,
+    "last_turn_reasoning_tokens": 12,
+    "input_tokens": 164837,
+    "cache_read_input_tokens": 64512,
+    "output_tokens": 17507,
+    "reasoning_tokens": 15064,
+    "cost_usd_nominal": 0.05149297199999999,
+    "resolved_model": "deepseek-v4.1-flash",
+    "duplicate_reads": 0,
+    "parallel_utilization": "NOT MEASURED",
+    "findings": [
+      {
+        "severity": "P3",
+        "title": "Missing catalog numbers render as the literal text \"null\" in the generated proposal table",
+        "path": "scripts/update-opencode-model.mjs",
+        "failure_path": "facts() returns null (not undefined) for absent numbers, so proposalBody's `plan.before[key] ?? 'unknown'` misses null. In the supported retired-pinned-model case (line 63, tested at test line 40) `before` is facts(undefined), so the PR body's Current column prints \"null\" for input/output/cached/context/output tokens instead of an unknown marker, so maintainers reading price and limit differences get a misleading bracketed value. Fix: treat null like undefined."
+      }
+    ],
+    "coverage": {
+      "complete": true,
+      "reviewedPaths": [
+        "scripts/update-opencode-model.mjs",
+        "tests/update-opencode-model.test.mjs"
+      ],
+      "unreviewedPaths": []
+    }
+  },
+  {
+    "blind_id": "BLIND-07",
+    "workload": "D4",
+    "case": "transport_all",
+    "status": "completed",
+    "model_config": {
+      "provider": "deepseek",
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "model": "deepseek-v4.1-flash",
+      "effort": "high",
+      "resolved_model": "deepseek-v4.1-flash"
+    },
+    "ok": true,
+    "error_kind": null,
+    "parsed_valid": true,
+    "covered_count": 1,
+    "assigned_count": 1,
+    "coverage_complete": true,
+    "wall_ms": 201050,
+    "api_ms": 200692,
+    "tool_ms": 348,
+    "turns": 13,
+    "last_turn_ms": 27559,
+    "last_turn_reasoning_tokens": 827,
+    "input_tokens": 448139,
+    "cache_read_input_tokens": 348160,
+    "output_tokens": 13268,
+    "reasoning_tokens": 10670,
+    "cost_usd_nominal": 0.04800425999999999,
+    "resolved_model": "deepseek-v4.1-flash",
+    "duplicate_reads": 2,
+    "parallel_utilization": "NOT MEASURED",
+    "findings": [],
+    "coverage": {
+      "complete": true,
+      "reviewedPaths": [
+        "transport/ppms/ui/panel.py"
+      ],
+      "unreviewedPaths": []
+    }
+  },
+  {
+    "blind_id": "BLIND-08",
+    "workload": "D3",
+    "case": "transport_all",
+    "status": "completed",
+    "model_config": {
+      "provider": "deepseek",
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "model": "deepseek-v4.1-flash",
+      "effort": "high",
+      "resolved_model": "deepseek-v4.1-flash"
+    },
+    "ok": true,
+    "error_kind": null,
+    "parsed_valid": true,
+    "covered_count": 5,
+    "assigned_count": 5,
+    "coverage_complete": true,
+    "wall_ms": 213629,
+    "api_ms": 213193,
+    "tool_ms": 418,
+    "turns": 13,
+    "last_turn_ms": 88944,
+    "last_turn_reasoning_tokens": 5627,
+    "input_tokens": 984653,
+    "cache_read_input_tokens": 728960,
+    "output_tokens": 14501,
+    "reasoning_tokens": 11790,
+    "cost_usd_nominal": 0.09848285999999999,
+    "resolved_model": "deepseek-v4.1-flash",
+    "duplicate_reads": 0,
+    "parallel_utilization": "NOT MEASURED",
+    "findings": [
+      {
+        "severity": "P2",
+        "title": "PPMS layout CI check patches the facade's calculate_window_layout, which AppShell no longer uses",
+        "path": "Other-files/ci/ppms_checks.py",
+        "failure_path": "build() does `module.calculate_window_layout = lambda root: original(FakeScreen(root))` on `transport.ppms.app`, then builds `module.AppShell(root)`; AppShell.__init__ calls the `calculate_window_layout` imported into transport/ppms/app_shell.py, so the patch never applies. Every SCREENS entry (1920x1080, 1600x1586, ...) is measured with the runner's real screen, so window geometry, ui_scale and the clipping/cut-text report are computed for the wrong resolution and the check reports 'ok' for layouts it no longer emulates."
+      },
+      {
+        "severity": "P2",
+        "title": "Stopped-field-scan status test became tautological after the on_scan_finished migration",
+        "path": "Other-files/test_ppms_run_save_zero.py",
+        "failure_path": "test_a_stopped_field_scan_says_what_its_field_did passes `status=expected` to PPMSPanelView.on_scan_finished, which only does `ppms_field_scan_status_var.set(status)` (ui/panel.py:4640). The assertion can therefore never fail if PPMSScanRunner.run stops appending the stopped-field tail (runner.py:2213-2216 'field kept at its setpoint' / field_note), losing the only behavioral regression test for the mandated Stop field policy wording."
+      },
+      {
+        "severity": "P3",
+        "title": "Shared-implementation assertions in test_core_modules are now conditional/vacuous",
+        "path": "Other-files/test_core_modules.py",
+        "failure_path": "test_legacy_scan_helpers_are_shared only calls assertIs when `hasattr(planning, name)`, and the previous `assertIs(app.ScanCloseHandoff, scan_lifecycle.ScanCloseHandoff)` identity checks were dropped, so a re-cloned axis/handoff implementation would pass; the 'existing core functions rather than cloning them' contract is no longer asserted."
+      }
+    ],
+    "coverage": {
+      "complete": true,
+      "reviewedPaths": [
+        "Other-files/test_ppms_run_save_zero.py",
+        "Other-files/test_sr830_display_xy.py",
+        "Other-files/test_core_modules.py",
+        "Other-files/ci/ppms_checks.py",
+        "Other-files/test_ppms_macro.py"
+      ],
+      "unreviewedPaths": []
+    }
+  },
+  {
+    "blind_id": "BLIND-09",
+    "workload": "D1",
+    "case": "transport_all",
+    "status": "completed",
+    "model_config": {
+      "provider": "deepseek",
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "model": "deepseek-v4.1-flash",
+      "effort": "high",
+      "resolved_model": "deepseek-v4.1-flash"
+    },
+    "ok": true,
+    "error_kind": null,
+    "parsed_valid": true,
+    "covered_count": 4,
+    "assigned_count": 4,
+    "coverage_complete": true,
+    "wall_ms": 235801,
+    "api_ms": 235389,
+    "tool_ms": 394,
+    "turns": 13,
+    "last_turn_ms": 47774,
+    "last_turn_reasoning_tokens": 2439,
+    "input_tokens": 493366,
+    "cache_read_input_tokens": 349696,
+    "output_tokens": 17104,
+    "reasoning_tokens": 14302,
+    "cost_usd_nominal": 0.06572397599999999,
+    "resolved_model": "deepseek-v4.1-flash",
+    "duplicate_reads": 0,
+    "parallel_utilization": "NOT MEASURED",
+    "findings": [],
+    "coverage": {
+      "complete": true,
+      "reviewedPaths": [
+        "transport/ppms/ui/theme.py",
+        "Other-files/test_ppms_scan_plot_snapshots.py",
+        "Other-files/test_plot_redraw_performance.py",
+        "Other-files/test_angle_plot_xlim.py"
+      ],
+      "unreviewedPaths": []
+    }
+  },
+  {
+    "blind_id": "BLIND-10",
+    "workload": "U1",
+    "case": "pr_bot_119",
+    "status": "technical_failure",
+    "model_config": {
+      "provider": "deepseek",
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "model": "deepseek-v4.1-flash",
+      "effort": "high",
+      "resolved_model": "deepseek-v4.1-flash"
+    },
+    "ok": false,
+    "error_kind": "malformed",
+    "parsed_valid": false,
+    "covered_count": 0,
+    "assigned_count": 2,
+    "coverage_complete": false,
+    "wall_ms": 293409,
+    "api_ms": 293139,
+    "tool_ms": 257,
+    "turns": 14,
+    "last_turn_ms": 7546,
+    "last_turn_reasoning_tokens": 0,
+    "input_tokens": 511879,
+    "cache_read_input_tokens": 394368,
+    "output_tokens": 14657,
+    "reasoning_tokens": 11433,
+    "cost_usd_nominal": 0.05520790799999999,
+    "resolved_model": "deepseek-v4.1-flash",
+    "duplicate_reads": 0,
+    "parallel_utilization": "NOT MEASURED",
+    "findings": [],
+    "coverage": null
+  },
+  {
+    "blind_id": "BLIND-11",
+    "workload": "U2",
+    "case": "pr_bot_119",
+    "status": "completed",
+    "model_config": {
+      "provider": "deepseek",
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "model": "deepseek-v4.1-flash",
+      "effort": "high",
+      "resolved_model": "deepseek-v4.1-flash"
+    },
+    "ok": true,
+    "error_kind": null,
+    "parsed_valid": true,
+    "covered_count": 2,
+    "assigned_count": 2,
+    "coverage_complete": true,
+    "wall_ms": 256380,
+    "api_ms": 256249,
+    "tool_ms": 119,
+    "turns": 13,
+    "last_turn_ms": 42750,
+    "last_turn_reasoning_tokens": 1529,
+    "input_tokens": 679102,
+    "cache_read_input_tokens": 538368,
+    "output_tokens": 19008,
+    "reasoning_tokens": 17318,
+    "cost_usd_nominal": 0.068260008,
+    "resolved_model": "deepseek-v4.1-flash",
+    "duplicate_reads": 0,
+    "parallel_utilization": "NOT MEASURED",
+    "findings": [],
+    "coverage": {
+      "complete": true,
+      "reviewedPaths": [
+        "scripts/gemini-provider.mjs",
+        "scripts/model-provider.mjs"
+      ],
+      "unreviewedPaths": []
+    }
+  },
+  {
+    "blind_id": "BLIND-12",
+    "workload": "D4",
+    "case": "transport_all",
+    "status": "completed",
+    "model_config": {
+      "provider": "deepseek",
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "model": "deepseek-v4.1-flash",
+      "effort": "high",
+      "resolved_model": "deepseek-v4.1-flash"
+    },
+    "ok": true,
+    "error_kind": null,
+    "parsed_valid": true,
+    "covered_count": 1,
+    "assigned_count": 1,
+    "coverage_complete": true,
+    "wall_ms": 176297,
+    "api_ms": 175991,
+    "tool_ms": 296,
+    "turns": 13,
+    "last_turn_ms": 28455,
+    "last_turn_reasoning_tokens": 615,
+    "input_tokens": 429174,
+    "cache_read_input_tokens": 281600,
+    "output_tokens": 10787,
+    "reasoning_tokens": 7921,
+    "cost_usd_nominal": 0.0589062,
+    "resolved_model": "deepseek-v4.1-flash",
+    "duplicate_reads": 0,
+    "parallel_utilization": "NOT MEASURED",
+    "findings": [],
+    "coverage": {
+      "complete": true,
+      "reviewedPaths": [
+        "transport/ppms/ui/panel.py"
+      ],
+      "unreviewedPaths": []
+    }
+  },
+  {
+    "blind_id": "BLIND-13",
+    "workload": "D3",
+    "case": "transport_all",
+    "status": "completed",
+    "model_config": {
+      "provider": "deepseek",
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "model": "deepseek-v4.1-flash",
+      "effort": "high",
+      "resolved_model": "deepseek-v4.1-flash"
+    },
+    "ok": true,
+    "error_kind": null,
+    "parsed_valid": true,
+    "covered_count": 5,
+    "assigned_count": 5,
+    "coverage_complete": true,
+    "wall_ms": 206571,
+    "api_ms": 206366,
+    "tool_ms": 189,
+    "turns": 13,
+    "last_turn_ms": 59479,
+    "last_turn_reasoning_tokens": 1310,
+    "input_tokens": 685977,
+    "cache_read_input_tokens": 471808,
+    "output_tokens": 12094,
+    "reasoning_tokens": 9583,
+    "cost_usd_nominal": 0.081594348,
+    "resolved_model": "deepseek-v4.1-flash",
+    "duplicate_reads": 1,
+    "parallel_utilization": "NOT MEASURED",
+    "findings": [],
+    "coverage": {
+      "complete": true,
+      "reviewedPaths": [
+        "Other-files/test_ppms_run_save_zero.py",
+        "Other-files/test_ppms_macro.py",
+        "Other-files/ci/ppms_checks.py",
+        "Other-files/test_sr830_display_xy.py",
+        "Other-files/test_core_modules.py"
+      ],
+      "unreviewedPaths": []
+    }
+  },
+  {
+    "blind_id": "BLIND-14",
+    "workload": "D2",
+    "case": "transport_all",
+    "status": "completed",
+    "model_config": {
+      "provider": "deepseek",
+      "endpoint": "https://opencode.ai/inference/go/openai/v1",
+      "model": "deepseek-v4.1-flash",
+      "effort": "high",
+      "resolved_model": "deepseek-v4.1-flash"
+    },
+    "ok": true,
+    "error_kind": null,
+    "parsed_valid": true,
+    "covered_count": 8,
+    "assigned_count": 8,
+    "coverage_complete": true,
+    "wall_ms": 238312,
+    "api_ms": 238007,
+    "tool_ms": 291,
+    "turns": 13,
+    "last_turn_ms": 72069,
+    "last_turn_reasoning_tokens": 5137,
+    "input_tokens": 635967,
+    "cache_read_input_tokens": 517504,
+    "output_tokens": 17934,
+    "reasoning_tokens": 15268,
+    "cost_usd_nominal": 0.060164724,
+    "resolved_model": "deepseek-v4.1-flash",
+    "duplicate_reads": 0,
+    "parallel_utilization": "NOT MEASURED",
+    "findings": [],
+    "coverage": {
+      "complete": true,
+      "reviewedPaths": [
+        "transport/ppms/state.py",
+        "transport/ppms/engine/macro.py",
+        "transport/ppms/controllers/sr830.py",
+        "transport/ppms/controllers/environment.py",
+        "transport/ppms/engine/errors.py",
+        "transport/ppms/engine/planning.py",
+        "transport/ppms/controllers/__init__.py",
+        "transport/ppms/engine/__init__.py"
+      ],
+      "unreviewedPaths": []
+    }
+  }
+]

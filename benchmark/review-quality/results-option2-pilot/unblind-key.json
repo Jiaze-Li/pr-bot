@@ -1,0 +1,100 @@
+[
+  {
+    "blind_id": "BLIND-01",
+    "original_index": 6,
+    "arm": "A",
+    "arm_label": "baseline_142",
+    "workload": "U3"
+  },
+  {
+    "blind_id": "BLIND-02",
+    "original_index": 1,
+    "arm": "A",
+    "arm_label": "baseline_142",
+    "workload": "D2"
+  },
+  {
+    "blind_id": "BLIND-03",
+    "original_index": 4,
+    "arm": "A",
+    "arm_label": "baseline_142",
+    "workload": "U1"
+  },
+  {
+    "blind_id": "BLIND-04",
+    "original_index": 7,
+    "arm": "B",
+    "arm_label": "option2_focus",
+    "workload": "D1"
+  },
+  {
+    "blind_id": "BLIND-05",
+    "original_index": 12,
+    "arm": "B",
+    "arm_label": "option2_focus",
+    "workload": "U2"
+  },
+  {
+    "blind_id": "BLIND-06",
+    "original_index": 13,
+    "arm": "B",
+    "arm_label": "option2_focus",
+    "workload": "U3"
+  },
+  {
+    "blind_id": "BLIND-07",
+    "original_index": 3,
+    "arm": "A",
+    "arm_label": "baseline_142",
+    "workload": "D4"
+  },
+  {
+    "blind_id": "BLIND-08",
+    "original_index": 9,
+    "arm": "B",
+    "arm_label": "option2_focus",
+    "workload": "D3"
+  },
+  {
+    "blind_id": "BLIND-09",
+    "original_index": 0,
+    "arm": "A",
+    "arm_label": "baseline_142",
+    "workload": "D1"
+  },
+  {
+    "blind_id": "BLIND-10",
+    "original_index": 11,
+    "arm": "B",
+    "arm_label": "option2_focus",
+    "workload": "U1"
+  },
+  {
+    "blind_id": "BLIND-11",
+    "original_index": 5,
+    "arm": "A",
+    "arm_label": "baseline_142",
+    "workload": "U2"
+  },
+  {
+    "blind_id": "BLIND-12",
+    "original_index": 10,
+    "arm": "B",
+    "arm_label": "option2_focus",
+    "workload": "D4"
+  },
+  {
+    "blind_id": "BLIND-13",
+    "original_index": 2,
+    "arm": "A",
+    "arm_label": "baseline_142",
+    "workload": "D3"
+  },
+  {
+    "blind_id": "BLIND-14",
+    "original_index": 8,
+    "arm": "B",
+    "arm_label": "option2_focus",
+    "workload": "D2"
+  }
+]

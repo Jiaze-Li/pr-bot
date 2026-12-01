@@ -1,0 +1,20 @@
+=== WORKLOAD D3 (transport_all, historical_defect) ===
+Assigned: Other-files/test_ppms_run_save_zero.py, Other-files/test_sr830_display_xy.py, Other-files/test_core_modules.py, Other-files/ci/ppms_checks.py, Other-files/test_ppms_macro.py
+Segment: none
+Referenced base-target paths: (none)
+Candidate Option 2 questions (5):
+- [Test integrity — Other-files/test_ppms_run_save_zero.py] (modified test checks; signals: mock, patch, assertFalse, assertEqual): Verify whether a real defect in the protected behavior would still cause each modified assertion, mock, or patch to fail rather than passing vacuously.
+- [Test integrity — Other-files/test_sr830_display_xy.py] (tests: test_ppms_sr830_connect_shows_x_and_y, test_a_generic_visa_controller_writes_nothing_itself, test_stfmr_connect_shows_x_and_y, test_the_ppms_and_shv_controller_writes_nothing_itself; signals: mock, patch, assertEqual, assertGreaterEqual): Verify whether a real defect in the protected behavior would still cause each modified assertion, mock, or patch to fail rather than passing vacuously.
+- [Test integrity — Other-files/test_core_modules.py] (modified test checks; signals: assertTrue, hasattr, assertIs, assertEqual): Verify whether a real defect in the protected behavior would still cause each modified assertion, mock, or patch to fail rather than passing vacuously.
+- [Test integrity — Other-files/ci/ppms_checks.py] (modified test checks): Verify whether a real defect in the protected behavior would still cause each modified assertion, mock, or patch to fail rather than passing vacuously.
+- [Test integrity — Other-files/test_ppms_macro.py] (modified test checks; signals: assertRaises, assert_not_called, assertEqual, patch): Verify whether a real defect in the protected behavior would still cause each modified assertion, mock, or patch to fail rather than passing vacuously.
+
+--- Nonce-stripped Arm B minus Arm A lines ---
++ 
++ VERIFICATION FOCUS (derived from concrete changes in this batch; starting angles, NOT an exhaustive checklist — still audit every assigned diff line for other P0-P2 defects):
++ - [Test integrity — Other-files/test_ppms_run_save_zero.py] (modified test checks; signals: mock, patch, assertFalse, assertEqual): Verify whether a real defect in the protected behavior would still cause each modified assertion, mock, or patch to fail rather than passing vacuously.
++ - [Test integrity — Other-files/test_sr830_display_xy.py] (tests: test_ppms_sr830_connect_shows_x_and_y, test_a_generic_visa_controller_writes_nothing_itself, test_stfmr_connect_shows_x_and_y, test_the_ppms_and_shv_controller_writes_nothing_itself; signals: mock, patch, assertEqual, assertGreaterEqual): Verify whether a real defect in the protected behavior would still cause each modified assertion, mock, or patch to fail rather than passing vacuously.
++ - [Test integrity — Other-files/test_core_modules.py] (modified test checks; signals: assertTrue, hasattr, assertIs, assertEqual): Verify whether a real defect in the protected behavior would still cause each modified assertion, mock, or patch to fail rather than passing vacuously.
++ - [Test integrity — Other-files/ci/ppms_checks.py] (modified test checks): Verify whether a real defect in the protected behavior would still cause each modified assertion, mock, or patch to fail rather than passing vacuously.
++ - [Test integrity — Other-files/test_ppms_macro.py] (modified test checks; signals: assertRaises, assert_not_called, assertEqual, patch): Verify whether a real defect in the protected behavior would still cause each modified assertion, mock, or patch to fail rather than passing vacuously.
+--- Nonce-stripped Arm A minus Arm B lines ---
