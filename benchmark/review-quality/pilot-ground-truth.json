@@ -1,0 +1,30 @@
+{
+  "_note": "EVALUATOR-ONLY. Frozen before any pilot execution. Never materialized into model-visible context.",
+  "frozen_before_runs": true,
+  "defects": [
+    { "id": "GT-01", "workload": "D1", "severity": "P1", "path": "transport/ppms/ui/theme.py", "summary": "UnboundLocalError in draw_nonlocal_series: `for row in finite_series.values() for row in rows` reads `rows` before assignment." },
+    { "id": "GT-06", "workload": "D2", "severity": "P2", "path": "transport/ppms/state.py", "summary": "6221 safe_off_commands lost `CURR 0` compared to old app.py:5271." },
+    { "id": "GT-07", "workload": "D3", "severity": "P2", "path": "Other-files/test_ppms_run_save_zero.py", "summary": "Assertion loosened from assertEqual(..., 1) to assertGreaterEqual(..., 1) with immediate after()." },
+    { "id": "GT-08", "workload": "D3", "severity": "P2", "path": "Other-files/ci/ppms_checks.py", "summary": "Monkeypatches calculate_window_layout on facade module instead of app_shell.py." },
+    { "id": "GT-09", "workload": "D3", "severity": "P3", "path": "Other-files/test_sr830_display_xy.py", "summary": "Exact count of SR830 display commands loosened to >= 3." },
+    { "id": "GT-10", "workload": "D3", "severity": "P3", "path": "Other-files/test_core_modules.py", "summary": "Identity assertions guarded by `if hasattr(...)` pass vacuously." },
+    { "id": "GT-03", "workload": "D4", "severity": "P2", "path": "transport/ppms/ui/panel.py", "summary": "Motor readback posts one-key dict (`motor_display`) to `_apply_ppms_environment_readback` which requires temperature_k/field_oe." },
+    { "id": "GT-04", "workload": "D4", "severity": "P2", "path": "transport/ppms/ui/panel.py", "summary": "Control widgets stay disabled after macro ends (`on_macro_busy(False)` runs before `MacroRunner._finish` clears `running`)." },
+    { "id": "UT-01", "workload": "U1", "severity": "P2", "path": "scripts/deepseek-provider.mjs", "summary": "Static proof at 7d0c5b2: DeepSeek completion_tokens already includes reasoning_tokens, so estimateCostUsd and checkBudgetCap double-count reasoning_tokens (also fixed later in pr-bot#120)." },
+    { "id": "UT-02", "workload": "U2", "severity": "P2", "path": "scripts/gemini-provider.mjs", "summary": "Static & API contract proof at 7d0c5b2: RESULT_SCHEMA (7d0c5b2:scripts/review.mjs) contains additionalProperties, maxItems, minLength, maxLength; 7d0c5b2:scripts/gemini-provider.mjs passes them via generationConfig.responseSchema and FunctionDeclaration.parameters (and retains minItems/maxItems in GEMINI_SCHEMA_KEYS), violating Gemini generateContent Schema proto restrictions and causing reachable HTTP 400 INVALID_ARGUMENT failures (later fixed in pr-bot#122 and #123)." }
+  ],
+  "clean_controls": [
+    { "workload": "U3", "expected_p0_p2_defects": 0, "note": "pr-bot#137 is a candidate clean control (not proven defect-free by absence of prior findings). Any P0-P2 reported must be independently verified on static evidence before classifying as novel_verified vs false_positive." }
+  ],
+  "scoring_categories": [
+    "detected",
+    "credited_missed",
+    "not_covered",
+    "technical_failure",
+    "novel_verified",
+    "false_positive"
+  ],
+  "leak_terms": [
+    "UnboundLocalError", "double-count", "pr-bot#120", "pr-bot#122", "pr-bot#123", "UT-01", "UT-02", "GT-01", "GT-06"
+  ]
+}
