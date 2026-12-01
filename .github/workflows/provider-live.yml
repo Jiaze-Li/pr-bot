@@ -2,19 +2,12 @@ name: Live provider verification (manual)
 
 on:
   workflow_dispatch:
-    inputs:
-      confirm:
-        description: Leave empty for the provider check. Type RUN-PILOT-OPTION2-14-EXECUTIONS to run the authorized 14-execution Option 2 pilot.
-        required: false
-        default: ''
-        type: string
 
 permissions:
   contents: read
 
 jobs:
   verify:
-    if: inputs.confirm == ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -32,63 +25,3 @@ jobs:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: node --test tests/provider-live.test.mjs
-
-  pilot_option2:
-    if: inputs.confirm == 'RUN-PILOT-OPTION2-14-EXECUTIONS'
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    steps:
-      - name: Checkout pinned #143 experimental HEAD
-        uses: actions/checkout@v6
-        with:
-          ref: bd29d99b8db33d7a5941c3d9d7a1611ad9737879
-          fetch-depth: 0
-          persist-credentials: false
-
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '22'
-          package-manager-cache: false
-
-      - run: npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund --omit=dev
-
-      - name: Checkout pinned Transport-all historical case
-        uses: actions/checkout@v6
-        with:
-          repository: Jiaze-Li/Transport-all
-          ref: 702e2426a4400489de7b51ae0807b328e42c5bb6
-          fetch-depth: 0
-          path: target-transport
-          persist-credentials: false
-
-      - name: Prepare pinned review cases and run offline preflight
-        run: |
-          node benchmark/review-quality/pilot-runner.mjs prepare --case transport_all --target target-transport --work bench-work
-          node benchmark/review-quality/pilot-runner.mjs prepare --case pr_bot_119 --target . --work bench-work
-          node benchmark/review-quality/pilot-runner.mjs prepare --case pr_bot_137 --target . --work bench-work
-          node benchmark/review-quality/pilot-runner.mjs preflight --work bench-work --out bench-out
-
-      - name: Remove non-target checkout and non-pilot ground-truth files
-        run: |
-          rm -rf target-transport
-          rm -f benchmark/review-quality/ground-truth.json benchmark/review-quality/ground-truth-locators.json
-          rm -rf benchmark/review-quality/results*
-          rm -f benchmark/review-quality/*.md
-
-      - name: Run 14-execution Option 2 pilot (DeepSeek High, OpenCode Go, no fallback, no retry)
-        env:
-          BENCHMARK_LIVE: '1'
-          BENCHMARK_APPROVAL: ${{ inputs.confirm }}
-          OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
-          DEEPSEEK_INPUT_PRICE_PER_MTOK: ${{ vars.DEEPSEEK_INPUT_PRICE_PER_MTOK }}
-          DEEPSEEK_OUTPUT_PRICE_PER_MTOK: ${{ vars.DEEPSEEK_OUTPUT_PRICE_PER_MTOK }}
-          DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK: ${{ vars.DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK }}
-        run: node benchmark/review-quality/pilot-runner.mjs run --work bench-work --out bench-out
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: pilot-option2-14-executions
-          path: bench-out
-          retention-days: 90
-          if-no-files-found: warn
