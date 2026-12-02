@@ -1,0 +1,39 @@
+{
+ "arm": "S",
+ "engine": "opencode",
+ "model": "opencode-go/deepseek-v4-pro",
+ "mode": "static",
+ "workload": "W2",
+ "status": "ok",
+ "rc": 0,
+ "wall_s": 713.1,
+ "tools": {
+  "read": 41,
+  "execute": 3,
+  "glob": 3,
+  "grep": 29
+ },
+ "tokens": {
+  "input": 185159,
+  "output": 10653
+ },
+ "result": {
+  "verdict": "BLOCK",
+  "findings": [
+   {
+    "id": "F1",
+    "severity": "P1",
+    "file": "transport/ppms/state.py",
+    "line": 75,
+    "title": "6221 output-off sequence drops the \"CURR 0\" command (regression of the established safety behavior)",
+    "evidence": "new/transport/ppms/state.py:75 configures the PPMS 6221 instrument controller with safe_off_commands=(\"SOUR:WAVE:ABOR\", \"OUTP OFF\"), whereas the pre-change baseline old/transport/ppms/app.py:5271 configured the same controller with (\"SOUR:WAVE:ABOR\", \"CURR 0\", \"OUTP OFF\"). A grep of the entire new tree shows \"CURR 0\" now appears only in Other-files/test_visa_shared_manager.py:429 (a unit test that hard-codes the old 3-command tuple), never in production code; the new runner only ever sends SOUR:CURR:RANG / CURR:COMP and never zeroes the DC current (new/transport/ppms/engine/runner.py:691-711).",
+    "trigger": "Any path that turns the 6221 output off \u2014 SafeVisaIdentityController.safe_output_off() (used on connect via safe_off_on_connect, on disconnect, at every scan end through _zero_6221_after_scan/_stop_transport_source, and by the emergency_outputs_off() close path) \u2014 now issues only \"SOUR:WAVE:ABOR\" then \"OUTP OFF\", omitting the \"CURR 0\" setpoint-zeroing write that the baseline performed.",
+    "consequence": "The 6221's current setpoint is no longer zeroed before the output is switched off, so the instrument is left with its last non-zero current setpoint in a powered-off state (and on reconnect). This weakens the output-off invariant that REQUIREMENTS \u00a74 lists as non-negotiable (\"Preserve the established 6221 output-off/readback\") and can leave a residual setpoint that would drive current on the next output enable; it is not caught by the existing tests because the Fake6221 test double's safe_output_off() only writes two commands."
+   }
+  ],
+  "not_examined": [
+   "Test suites were not run (REQUIREMENTS \u00a76 restricts tests to GitHub Actions); static source/git inspection only. Files outside FILES.txt (engine/runner.py, engine/motor.py, ui/panel.py, app_shell.py, controllers/visa.py, zurich.py, qdinstrument.py) were reviewed only as callers/callees of the change, not line-by-line."
+  ]
+ },
+ "final_text_if_unparsed": null
+}

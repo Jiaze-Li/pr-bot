@@ -1,0 +1,17 @@
+{
+ "arm": "R",
+ "engine": "codex",
+ "model": "default",
+ "mode": "static",
+ "workload": "W1",
+ "status": "no_output",
+ "rc": 1,
+ "wall_s": 4.8,
+ "tools": {},
+ "tokens": {
+  "input": 0,
+  "output": 0
+ },
+ "result": null,
+ "final_text_if_unparsed": ""
+}

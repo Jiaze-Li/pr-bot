@@ -1,0 +1,20 @@
+{
+ "arm": "F",
+ "engine": "opencode",
+ "model": "opencode-go/deepseek-v4.1-flash",
+ "mode": "active",
+ "workload": "W2",
+ "status": "timeout",
+ "rc": -1,
+ "wall_s": 900.0,
+ "tools": {
+  "read": 6,
+  "shell": 112
+ },
+ "tokens": {
+  "input": 223434,
+  "output": 16743
+ },
+ "result": null,
+ "final_text_if_unparsed": "I'll start by examining the materials in the current directory."
+}

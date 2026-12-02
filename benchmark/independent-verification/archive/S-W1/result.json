@@ -1,0 +1,26 @@
+{
+ "arm": "S",
+ "engine": "opencode",
+ "model": "opencode-go/deepseek-v4-pro",
+ "mode": "static",
+ "workload": "W1",
+ "status": "ok",
+ "rc": 0,
+ "wall_s": 575.6,
+ "tools": {
+  "read": 35,
+  "execute": 1,
+  "glob": 4,
+  "grep": 11
+ },
+ "tokens": {
+  "input": 156942,
+  "output": 7204
+ },
+ "result": {
+  "verdict": "PASS",
+  "findings": [],
+  "not_examined": []
+ },
+ "final_text_if_unparsed": null
+}

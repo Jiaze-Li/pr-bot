@@ -10,11 +10,16 @@ run = os.path.join(out, f"{arm}-{wl}"); shutil.rmtree(run, ignore_errors=True)
 work = os.path.join(run, "work"); shutil.copytree(os.path.join(cases, wl), work)
 prompt = open(os.path.join(here, "prompt-static.md")).read()
 if mode == "active": prompt += open(os.path.join(here, "prompt-active-addendum.md")).read()
-perm = [("edit",), ("webfetch",), ("websearch",), ("subagent",)] + ([("shell",)] if mode == "static" else [])
+perm = [("edit",), ("webfetch",), ("websearch",), ("subagent",), ("execute",)] + ([("shell",)] if mode == "static" else [])
 open(os.path.join(work, "opencode.json"), "w").write(json.dumps({"permissions": [{"action": a[0], "resource": "*", "effect": "deny"} for a in perm]}))
 prof = os.path.join(here, "profile.sb")
 if engine == "opencode":
     cmd = ["sandbox-exec", "-f", prof, "opencode", "run", "-m", model, "--format", "json", "--archived", "--title", f"{arm}-{wl}", prompt]
+elif engine == "claude":
+    tl = "Read,Grep,Glob" if mode == "static" else "Read,Grep,Glob,Bash,Write"
+    cmd = ["command_claude", "-p", "--model", model, "--tools", tl, "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence", "--permission-mode", "dontAsk", "--allowedTools", tl, "--output-format", "stream-json", "--verbose", prompt]
+    cmd[0] = shutil.which("claude") or "claude"
+    if mode == "active": cmd = ["sandbox-exec", "-f", prof] + cmd
 else:
     sb = "read-only" if mode == "static" else "workspace-write"
     cmd = ["codex", "exec", "--json", "--skip-git-repo-check", "-s", sb, "-C", work] + (["-m", model] if model != "default" else []) + [prompt]
@@ -37,6 +42,13 @@ for l in raw.splitlines():
         if j.get("type") == "tool_use": tools[part.get("tool")] = tools.get(part.get("tool"), 0) + 1
         if j.get("type") == "step_finish":
             t = part.get("tokens", {}); tokens["input"] += t.get("input", 0); tokens["output"] += t.get("output", 0)
+    elif engine == "claude":
+        if j.get("type") == "assistant":
+            for c in j.get("message", {}).get("content", []):
+                if c.get("type") == "text": texts.append(c["text"])
+                if c.get("type") == "tool_use": tools[c["name"]] = tools.get(c["name"], 0) + 1
+        if j.get("type") == "result":
+            u = j.get("usage", {}); tokens["input"] += u.get("input_tokens", 0) + u.get("cache_read_input_tokens", 0); tokens["output"] += u.get("output_tokens", 0); tokens["cost_usd_nominal"] = j.get("total_cost_usd")
     else:
         it = j.get("item", {})
         if j.get("type") == "item.completed":

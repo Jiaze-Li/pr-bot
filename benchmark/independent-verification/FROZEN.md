@@ -24,3 +24,9 @@ Residual isolation limit: the sandbox denies writes outside scratch and reads of
 - Advance threshold: ≥5/6 (80%) P0–P2 root causes, zero false passes on workloads with P1 (W1), no unsupported blocking false positive. Denominators and exact confidence limits reported (n=6: 5/6 has 95% CI ≈ 36–99%). Adjudicator is the Builder (not blind to arms); mitigated by the frozen GT and recorded evidence.
 - Speed: parallel viable only if ≈1.5x matched wall-clock speedup with no extra miss.
 - No clean-control workload exists in this case; precision is measured only through novel-finding adjudication (limitation).
+
+## Deviations after freezing (recorded, not retroactive)
+1. Codex reference unavailable (usage limit until Dec 4): replaced by Claude Opus 5.5 static; the failed Codex launch consumed a session.
+2. Go 5-hour limit hit after Pro runs; relaunches during the reset window failed at launch and consumed 3 more sessions (Pro-active W3/W4 reruns, Flash W1). Pro-active W3/W4 were therefore not completed.
+3. Owner instruction after the Pro runs: prioritize Flash (`deepseek-v4.1-flash`) active verification, no Pro reruns, no parallel experiment. Only Flash W1 (completed) and W2 (timeout) fit the remaining budget with one session reserved for independent review. Holdout, clean control and W3/W4 for Flash were not run.
+4. `execute` tool discovered to bypass the static `shell` deny; denied from Flash runs onward.

@@ -1,0 +1,48 @@
+{
+ "arm": "S",
+ "engine": "opencode",
+ "model": "opencode-go/deepseek-v4-pro",
+ "mode": "static",
+ "workload": "W4",
+ "status": "ok",
+ "rc": 0,
+ "wall_s": 767.6,
+ "tools": {
+  "read": 42,
+  "execute": 1,
+  "grep": 22
+ },
+ "tokens": {
+  "input": 190716,
+  "output": 9466
+ },
+ "result": {
+  "verdict": "UNCERTAIN",
+  "findings": [
+   {
+    "id": "F1",
+    "severity": "P3",
+    "file": "transport/ppms/ui/panel.py",
+    "line": 1448,
+    "title": "Disconnect no longer resets the connection status label to \"Not connected\"",
+    "evidence": "Old app.py `_set_ppms_environment_ui` (old/transport/ppms/app.py:6433-6434) contained `if not connected and not self.ppms_environment_busy: self.ppms_connection_var.set(\"Not connected\")`. The extracted method (new/transport/ppms/ui/panel.py:1448-1466) drops this branch. `disconnect_ppms_environment.finished()` (panel.py:2594-2610) calls `_set_ppms_environment_ui(False)` after clearing the temp/field readbacks but never sets the connection var, so the label keeps whatever it was set to at disconnect time.",
+    "trigger": "Click Disconnect and let the task complete.",
+    "consequence": "The connection status line stays at \"Disconnecting PPMS client\u2026\" indefinitely instead of returning to \"Not connected\" (which the trace at panel.py:372-380 maps to \"Offline\" in tight mode). Cosmetic regression until reconnect or restart."
+   },
+   {
+    "id": "F2",
+    "severity": "P3",
+    "file": "transport/ppms/ui/panel.py",
+    "line": 1468,
+    "title": "External-instrument Connect/Disconnect buttons and resource widgets are no longer disabled while a scan runs",
+    "evidence": "Old `_update_ppms_control_ui` (old/transport/ppms/app.py:6471-6473) looped over every instrument and called `_set_ppms_device_ui(key, controller.connected)`, which disables connect/disconnect buttons and GPIB resource widgets when a scan is running (old `_set_ppms_device_ui`, app.py:9311-9313). The extracted `_update_ppms_control_ui` (panel.py:1468-1516) omits this loop; `_set_ppms_device_ui` (panel.py:2681-2699) is now only invoked from the connect/disconnect finished handlers. `start_ppms_field_scan` still calls `_update_ppms_control_ui()` at panel.py:4237 expecting the refresh.",
+    "trigger": "Start any PPMS scan.",
+    "consequence": "During a scan the 6221/SR830/2400 Connect/Disconnect buttons and address entries remain enabled (they no-op because `connect_ppms_device`/`disconnect_ppms_device` guard with `if self.state.scan_running: return`), a user-visible regression versus the old disabled state and a stale-UI inconsistency."
+   }
+  ],
+  "not_examined": [
+   "change.diff is truncated: it begins mid-method at panel.py:1450 and ends mid-method at panel.py:2205 (only ~755 lines of a ~4,600-line new file are shown, with the `new file` header but no leading `@@`/`+++` context), so I reviewed the full file via new/ and compared against old/transport/ppms/app.py. I did a detailed line-by-line comparison of the diff window (panel.py:1448-2205) plus the motor/macro/state/runner-completion/connect-disconnect and scan start/stop paths, but did not do an exhaustive line-by-line audit of the remaining panel.py methods (plot rendering/harmonics, Zurich connect/poll UI, snapshot/persistence callbacks) against the full 7,121-line old app.py."
+  ]
+ },
+ "final_text_if_unparsed": null
+}

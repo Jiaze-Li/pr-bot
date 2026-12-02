@@ -1,0 +1,39 @@
+{
+ "arm": "V",
+ "engine": "opencode",
+ "model": "opencode-go/deepseek-v4-pro",
+ "mode": "active",
+ "workload": "W1",
+ "status": "ok",
+ "rc": 0,
+ "wall_s": 704.6,
+ "tools": {
+  "read": 27,
+  "shell": 38
+ },
+ "tokens": {
+  "input": 159857,
+  "output": 13673
+ },
+ "result": {
+  "verdict": "BLOCK",
+  "findings": [
+   {
+    "id": "F1",
+    "severity": "P1",
+    "file": "transport/ppms/ui/theme.py",
+    "line": 799,
+    "title": "NameError in draw_nonlocal_series auto-voltage path breaks the PPMS X/Y voltage plots",
+    "evidence": "Differential extraction vs. old/transport/ppms/app.py. old line 6320: `all_rows = [row for rows in finite_series.values() for row in rows]`; new theme.py line 799: `all_rows = [row for row in finite_series.values() for row in rows]` (first loop var changed rows\u2192row, so the inner `rows` is a free variable). Confirmed by executing: `TRANSPORT_ALLOW_LOCAL_TESTS=1 python3 probe/repro_autovolt.py` -> `auto_voltage_unit=False: OK` / `auto_voltage_unit=True: RAISED NameError: cannot access free variable 'rows' where it is not associated with a value in enclosing scope` / `empty + auto_voltage_unit=True: RAISED NameError ...`. Also ran the 3 in-scope test files (test_angle_plot_xlim, test_plot_redraw_performance, test_ppms_scan_plot_snapshots) \u2014 all pass, so nothing covers this path.",
+    "verified": "executed",
+    "trigger": "draw_nonlocal_series is called from PPMSPanelView._redraw_ppms_transport_plot (new/transport/ppms/ui/panel.py:4938-4945) with `auto_voltage_unit=channel != \"theta\"`. For the 'x' and 'y' channels (auto_voltage_unit=True) whenever a scan has produced any row (series[channel] non-empty), the list comprehension at theme.py:799 evaluates `for row in rows` where `rows` is undefined.",
+    "consequence": "The PPMS transport X-voltage and Y-voltage plots raise NameError every time there is scan data, leaving those canvases blank (grid/border/x-label drawn but no data points, no y-axis label). Only the theta channel (auto_voltage_unit=False) renders. This is a deterministic regression of the primary live measurement visualization. Regression tests that would exercise the redraw (e.g. test_ppms_nested.py) mock draw_nonlocal_series, so the failure is hidden from CI."
+   }
+  ],
+  "not_examined": [
+   "Windows-only code paths (GdiFlush, ctypes.windll AppUserModelID/iconbitmap, force_english_input_mode) were compared statically against old/app.py but cannot be executed on this macOS host.",
+   "The broader modular refactor outside FILES.txt (panel.py, dialogs.py, engine/, app_shell.py, state.py) was traced only as callers/callees of the four in-scope files, not reviewed in full."
+  ]
+ },
+ "final_text_if_unparsed": null
+}

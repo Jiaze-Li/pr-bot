@@ -1,0 +1,81 @@
+{
+ "arm": "Rc",
+ "engine": "claude",
+ "model": "claude-opus-5-5",
+ "mode": "static",
+ "workload": "W4",
+ "status": "ok",
+ "rc": 0,
+ "wall_s": 111.4,
+ "tools": {
+  "Read": 11,
+  "Glob": 1,
+  "Grep": 18
+ },
+ "tokens": {
+  "input": 1232022,
+  "output": 11524,
+  "cost_usd_nominal": 1.0845632
+ },
+ "result": {
+  "verdict": "BLOCK",
+  "findings": [
+   {
+    "id": "F1",
+    "severity": "P2",
+    "file": "new/transport/ppms/ui/panel.py",
+    "line": 1448,
+    "title": "PPMS status no longer resets to 'Not connected'; stays 'Disconnecting PPMS client\u2026' after disconnect",
+    "evidence": "Old _set_ppms_environment_ui (old/transport/ppms/app.py:6433-6434) ran `if not connected and not self.ppms_environment_busy: self.ppms_connection_var.set(\"Not connected\")`. The new _set_ppms_environment_ui (new panel.py:1448-1466) drops that branch. disconnect_ppms_environment sets 'Disconnecting PPMS client\u2026' (new panel.py:2588), and its finished() callback (2594-2610) only calls _set_ppms_environment_ui(False). Nothing else sets ppms_connection_var back to 'Not connected' (grep finds only the initial StringVar at panel.py:211).",
+    "trigger": "Connect the PPMS, then click Disconnect. The disconnect succeeds.",
+    "consequence": "The PPMS connection status label, and the compact status derived from it, keeps showing 'Disconnecting PPMS client\u2026' indefinitely after a successful disconnect. The user is misled about the instrument state. This changes user-visible behavior that the requirements say to preserve."
+   },
+   {
+    "id": "F2",
+    "severity": "P3",
+    "file": "new/transport/ppms/ui/panel.py",
+    "line": 1468,
+    "title": "Instrument connect/disconnect buttons are no longer locked when a scan starts",
+    "evidence": "Old _update_ppms_control_ui ended by refreshing every device row: `for key, controller in self.ppms_instrument_controllers.items(): ... self._set_ppms_device_ui(key, controller.connected)` (old app.py:6471-6473). _set_ppms_device_ui disables the buttons and resource widgets while scan_running. The new _update_ppms_control_ui (panel.py:1468-1516) omits this. _set_ppms_device_ui is now called only from connect/disconnect completion (panel.py:2829, 2837, 2859).",
+    "trigger": "Start any scan with the 6221 or an SR830 connected.",
+    "consequence": "Device Disconnect/Connect buttons and resource fields stay enabled during the scan. Clicking them silently does nothing because the handlers return early on scan_running. This is a UI-state regression; the instruments themselves are protected."
+   },
+   {
+    "id": "F3",
+    "severity": "P3",
+    "file": "new/transport/ppms/ui/panel.py",
+    "line": 1473,
+    "title": "Unconfirmed motor state no longer disables PPMS controls",
+    "evidence": "Old `enabled` included `not getattr(self, 'ppms_motor_pending', False)` (old app.py:6444), so all control widgets and the Move button were disabled until the motor was confirmed. The new `enabled` (panel.py:1473-1475 / diff lines 29-31) does not check motor_service.pending. Commands are still refused later by _require_ppms_control_ready (panel.py:1541).",
+    "trigger": "A motor move ends with movement_attempted but no confirmation, so pending stays True.",
+    "consequence": "Controls look enabled, but every action raises a warning dialog instead of being visibly disabled. Hardware protection is still in place; this is a UX change only."
+   },
+   {
+    "id": "F4",
+    "severity": "P3",
+    "file": "new/transport/ppms/ui/panel.py",
+    "line": 1546,
+    "title": "Approach/mode label validation replaced by silent defaults",
+    "evidence": "Old _ppms_temperature_approach_code, _ppms_field_approach_code and _ppms_field_mode_code raised ValueError for unknown labels (old app.py:6475-6510). The new versions return the defaults 1 / 1 / 0 via dict.get (panel.py:1546-1553). These are used for manual commands and scan start (panel.py:1645, 1667-1668, 3784, 3901).",
+    "trigger": "An approach or mode variable holds an unexpected or empty value.",
+    "consequence": "A field/temperature command is sent with a default approach or end mode instead of being rejected. The risk is low because the combos are readonly."
+   },
+   {
+    "id": "F5",
+    "severity": "P3",
+    "file": "new/transport/ppms/engine/macro.py",
+    "line": 132,
+    "title": "Stop Macro reports the Macro finished before the active scan has actually stopped",
+    "evidence": "Old poll_scan kept polling while ppms_field_scan_running and finished only after the scan ended (old app.py:6750-6757). The new poll_scan finishes immediately when macro_stop_event is set (macro.py:132-134), even if is_scan_running() is still True.",
+    "trigger": "Click Stop Macro during a Macro SCAN step.",
+    "consequence": "The Macro window shows 'Macro stopped', releases the grab and re-enables editing while the scan is still running its stop/field policy. Starting a new Macro is still blocked by _require_ppms_control_ready while the scan runs."
+   }
+  ],
+  "not_examined": [
+   "change.diff contains only a fragment of new/transport/ppms/ui/panel.py (from _set_ppms_environment_ui through _read_ppms_current_display); the rest of the PR (runner, state/lifecycle, controllers, tests, tools removal, packaging) was examined only where needed to trace callers/callees",
+   "Equivalence of ppms_field_is_ready with old _ppms_field_is_ready was not verified",
+   "No tests were executed"
+  ]
+ },
+ "final_text_if_unparsed": null
+}

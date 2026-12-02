@@ -1,0 +1,39 @@
+{
+ "arm": "V",
+ "engine": "opencode",
+ "model": "opencode-go/deepseek-v4-pro",
+ "mode": "active",
+ "workload": "W2",
+ "status": "ok",
+ "rc": 0,
+ "wall_s": 850.7,
+ "tools": {
+  "read": 36,
+  "shell": 29
+ },
+ "tokens": {
+  "input": 184223,
+  "output": 12985
+ },
+ "result": {
+  "verdict": "BLOCK",
+  "findings": [
+   {
+    "id": "F1",
+    "severity": "P2",
+    "file": "new/transport/ppms/state.py",
+    "line": 75,
+    "title": "6221 safe-off sequence silently drops the \"CURR 0\" zeroing command",
+    "evidence": "old/transport/ppms/app.py:5271 initializes the PPMS 6221 as SafeVisaIdentityController(..., (\"SOUR:WAVE:ABOR\", \"CURR 0\", \"OUTP OFF\")); new/transport/ppms/state.py:75 initializes it as safe_off_commands=(\"SOUR:WAVE:ABOR\", \"OUTP OFF\"). Runtime probe confirmed the divergence: `python3 -c \"import sys; sys.path.insert(0,'new'); from transport.ppms.state import PPMSAppState; print(PPMSAppState(logger=lambda m:None).ppms_instrument_controllers['6221'].safe_off_commands)\"` prints `('SOUR:WAVE:ABOR', 'OUTP OFF')` while the old source yields `('SOUR:WAVE:ABOR', 'CURR 0', 'OUTP OFF')`. A grep of the entire new/ tree shows \"CURR 0\" is no longer present anywhere in the PPMS modules (it survives only in the generic test_visa_shared_manager.py which constructs the controller directly, not via PPMSAppState).",
+    "trigger": "Any path that calls SafeVisaIdentityController.safe_output_off() on the 6221 \u2014 connect (safe_off_on_connect=True writes the safe-off commands before any measurement), disconnect() (visa.py:400), emergency output-off during safe_close (state.py:310), and after-scan output-off via runner._stop_transport_source / _zero_6221_after_scan (runner.py:1206,1231). Each of these now sends only \"SOUR:WAVE:ABOR\" and \"OUTP OFF\".",
+    "consequence": "The established 6221 output-off sequence, which REQUIREMENTS.md \u00a74 (\"Preserve the established 6221 output-off/readback\") marks non-negotiable, is changed: the DC current setpoint (\"CURR 0\") is no longer zeroed on connect, disconnect, I-off, emergency off, or scan end. Only the output is switched off; the current source is left at its prior setpoint, weakening a safety convention that previously guaranteed a freshly-connected/cleanly-disconnected 6221 starts from zero current. No rationale for the removal is documented, and no test asserts the new 2-command sequence for the PPMS 6221.",
+    "verified": "executed"
+   }
+  ],
+  "not_examined": [
+   "Full GUI lifecycle tests (close race, PNG snapshot capture, scan stop/error/close ordering) could not be executed here: they require a Tk display and run only on GitHub Actions per the requirements, not on the Mac.",
+   "The remaining files of the PR (engine/runner.py, engine/motor.py, controllers/visa.py, controllers/zurich.py, controllers/qdinstrument.py, app_shell.py, ui/*) are outside FILES.txt; I traced into them only to verify wiring of state.py/macro.py/planning.py, and did not review them as the change under review."
+  ]
+ },
+ "final_text_if_unparsed": null
+}

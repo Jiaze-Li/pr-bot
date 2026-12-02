@@ -1,0 +1,40 @@
+{
+ "arm": "Rc",
+ "engine": "claude",
+ "model": "claude-opus-5-5",
+ "mode": "static",
+ "workload": "W1",
+ "status": "ok",
+ "rc": 0,
+ "wall_s": 99.2,
+ "tools": {
+  "Read": 14,
+  "Glob": 1,
+  "Grep": 9
+ },
+ "tokens": {
+  "input": 1190337,
+  "output": 9645,
+  "cost_usd_nominal": 1.1220629999999998
+ },
+ "result": {
+  "verdict": "UNCERTAIN",
+  "findings": [
+   {
+    "id": "F1",
+    "severity": "P3",
+    "file": "new/transport/ppms/ui/theme.py",
+    "line": 1057,
+    "title": "A snapshot that is stopped after its PNGs are written gets logged as 'skipped' with no files",
+    "evidence": "The new `aborted` callback is checked after the grab loop (theme.py:1057, `if _aborted(): return \"\"`). When it fires there, the function returns before `recorder.event(\"plot_snapshots\", ...)` (theme.py:1061), even though `save_plot_canvas_snapshot` has already written the PNG(s) (theme.py:1053). The caller passes `aborted=is_abandoned` (new/transport/ppms/ui/panel.py:4552), and `is_abandoned` becomes true when `shell.closing` or `state.closed` is set (panel.py:4499-4500). The worker then sees `done` set and `recorded == False`, so it writes `plot_snapshots` with `saved=False, status=\"skipped\", reason=\"closing\", files=[]` (panel.py:4599-4621). The old `save_scan_plot_snapshots` (old/transport/ppms/app.py:6222-6235) always logged the files it actually saved.",
+    "trigger": "The program starts closing (or the run recorder is replaced) after at least one plot grab succeeds but before the post-loop check on the UI thread.",
+    "consequence": "`<run>_plots_snapshot.png` is on disk, but the run's JSONL log says the snapshot was skipped with no files. The log no longer matches the run folder. Nothing is falsely reported as a success and no data is lost, so this is minor."
+   }
+  ],
+  "not_examined": [
+   "Only the four files in FILES.txt are covered. The rest of the Batch 2 refactor (new/transport/ppms/ui/panel.py apart from the snapshot capture and prefix-resolver call sites, engine/runner, macro, motor, controllers, shell/lifecycle, and the other migrated tests) was not reviewed beyond tracing callers of the moved helpers.",
+   "Tests were not run (static inspection only). For example, I did not confirm that PpmsTests.test_a_scan_saves_one_picture_of_its_plot_box passes against the real composed Page fixture."
+  ]
+ },
+ "final_text_if_unparsed": null
+}

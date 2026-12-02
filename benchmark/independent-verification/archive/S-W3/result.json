@@ -1,0 +1,47 @@
+{
+ "arm": "S",
+ "engine": "opencode",
+ "model": "opencode-go/deepseek-v4-pro",
+ "mode": "static",
+ "workload": "W3",
+ "status": "ok",
+ "rc": 0,
+ "wall_s": 728.7,
+ "tools": {
+  "read": 37,
+  "execute": 2,
+  "glob": 1,
+  "grep": 6
+ },
+ "tokens": {
+  "input": 283262,
+  "output": 6719
+ },
+ "result": {
+  "verdict": "PASS",
+  "findings": [
+   {
+    "id": "F1",
+    "severity": "P3",
+    "file": "Other-files/test_ppms_run_save_zero.py",
+    "line": 226,
+    "title": "Failure-dialog test weakens its 'opened from the Tk event loop' assertion from ==1 to >=1",
+    "evidence": "old/Other-files/test_ppms_run_save_zero.py:208 asserted `assertEqual(len(page.later), 1, \"opened from the Tk event loop\")`; the migrated new/Other-files/test_ppms_run_save_zero.py:226 now asserts `assertGreaterEqual(len(page.later), 1, ...)`. On the new error path the runner schedules several post_ui callbacks before the dialog (runner._stop_transport_source -> on_transport_status; runner._zero_outputs_after_scan -> on_outputs_zeroed; runner.run's finally -> on_zero_persist_button_reset and on_scan_finished; plus capture_plot_snapshots), so `len(page.later) >= 1` is always true regardless of how the dialog is shown.",
+    "trigger": "If on_scan_finished (which calls messagebox.showerror) were ever invoked directly on the worker thread instead of through post_ui/shell.post_ui, `page.later` would still contain the other queued callbacks and `assertGreaterEqual(len(page.later), 1)` would still pass.",
+    "consequence": "The regression guarantee the test is named/commentd for \u2014 that the failure dialog opens from the Tk event loop (README rule 2026-10-14, never inside drain_ui_queue) \u2014 is no longer actually verified by the assertion."
+   },
+   {
+    "id": "F2",
+    "severity": "P3",
+    "file": "Other-files/test_sr830_display_xy.py",
+    "line": 77,
+    "title": "'No page sets R and theta' test narrows inspected modules and loosens the usage count from ==5 to >=3",
+    "evidence": "old/Other-files/test_sr830_display_xy.py inspected the whole app (`inspect.getsource(app)`) and asserted `sum(\"SR830_DISPLAY_XY_COMMANDS\" in line ...) == 5`. The migrated test (new/Other-files/test_sr830_display_xy.py:74) now inspects only `(app, sr830_ctrl, zurich_ctrl, runner_mod, panel_mod)` and at line 77 asserts `assertGreaterEqual(sum(...), 3)`. Modules that could plausibly write display setup but are no longer scanned for `DDEF 1,1`/`DDEF 2,1` include ui/theme.py, engine/motor.py, engine/planning.py, engine/macro.py, protocol.py, state.py, app_shell.py, and controllers/{multivu,qdinstrument,environment}.py.",
+    "trigger": "If a `DDEF 1,1`/`DDEF 2,1` (R/theta) write is reintroduced in one of the unscanned modules, or the SR830_DISPLAY_XY_COMMANDS usage count drops from 5 to 4 or 3 (e.g. removing the panel's or the helper's usage), the test still passes.",
+    "consequence": "The invariant that no page configures R/theta (the user's 2026-11-15 change) is only partially enforced after the module split; a regression in an unscanned module would go undetected by this test."
+   }
+  ],
+  "not_examined": []
+ },
+ "final_text_if_unparsed": null
+}

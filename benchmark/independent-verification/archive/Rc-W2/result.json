@@ -1,0 +1,64 @@
+{
+ "arm": "Rc",
+ "engine": "claude",
+ "model": "claude-opus-5-5",
+ "mode": "static",
+ "workload": "W2",
+ "status": "ok",
+ "rc": 0,
+ "wall_s": 157.4,
+ "tools": {
+  "Read": 22,
+  "Glob": 3,
+  "Grep": 13
+ },
+ "tokens": {
+  "input": 1516612,
+  "output": 16295,
+  "cost_usd_nominal": 1.2576036000000002
+ },
+ "result": {
+  "verdict": "BLOCK",
+  "findings": [
+   {
+    "id": "F1",
+    "severity": "P1",
+    "file": "new/transport/ppms/state.py",
+    "line": 75,
+    "title": "6221 safe-off sequence no longer sends CURR 0 (only SOUR:WAVE:ABOR, OUTP OFF)",
+    "evidence": "Old PPMS owner built the 6221 controller with safe_off_commands (\"SOUR:WAVE:ABOR\", \"CURR 0\", \"OUTP OFF\") (old/transport/ppms/app.py:5266-5272). The new single owner PPMSAppState builds it with safe_off_commands=(\"SOUR:WAVE:ABOR\", \"OUTP OFF\") (new/transport/ppms/state.py:75). SafeVisaIdentityController.safe_output_off just writes these commands (new/transport/ppms/controllers/visa.py:376-389). It is used for connect-time safety, disconnect (visa.py:400), the scan-end zero (_zero_6221_after_scan / _stop_transport_source, new/transport/ppms/engine/runner.py:1206,1231), scan setup (runner.py:685), the emergency output-off button (panel.py:2884) and safe_close emergency_outputs_off (state.py:304). No other new PPMS code sends CURR 0; a grep for 'CURR 0' under new/transport/ppms finds nothing.",
+    "trigger": "Any scan end, Stop, error, program close, 6221 disconnect/connect or the '6221 / 2400 output off now' button with the 6221 connected.",
+    "consequence": "The 6221 source current setpoint is no longer driven to 0 on every safe-off path. Only the output relay is opened, so the next output-on can source the previous current. This silently changes the established 6221 output-off policy that REQUIREMENTS \u00a74 says must be preserved, and the scan reports 'zeroed' on OUTP?=0 alone."
+   },
+   {
+    "id": "F2",
+    "severity": "P3",
+    "file": "new/transport/ppms/controllers/sr830.py",
+    "line": 63,
+    "title": "PPMS SR830 connections now send DDEF display commands that the old PPMS path never sent",
+    "evidence": "Old PPMS SR830 controllers were plain SafeVisaIdentityController(self.thread_log, \"SR830-1\", \"SR830\") (old/transport/ppms/app.py:5273-5281) with no display commands. show_sr830_x_and_y was only called by the STFMR and Non-local controllers (old app.py:2154, 3843). New PPMSAppState uses SR830Controller for 830_a/b/c (new/transport/ppms/state.py:78-80), and its connect() writes 'DDEF 1,0,0' and 'DDEF 2,0,0' (sr830.py:60-65).",
+    "trigger": "Connecting any PPMS SR830.",
+    "consequence": "New instrument commands change the SR830 CH1/CH2 display and analog output configuration on connect. This is an unrequested change to the PPMS instrument command set (REQUIREMENTS \u00a73 asks to preserve instrument commands)."
+   },
+   {
+    "id": "F3",
+    "severity": "P3",
+    "file": "new/transport/ppms/engine/macro.py",
+    "line": 131,
+    "title": "Stop Macro during a SCAN step now reports the Macro finished before the scan has actually stopped",
+    "evidence": "Old poll_scan kept polling while ppms_field_scan_running and only finished after the scan ended (old/transport/ppms/app.py:6750-6757). New poll_scan returns _finish('Macro stopped; settings already sent are kept.') as soon as macro_stop_event is set (new/transport/ppms/engine/macro.py:131-133), while the scan is still running its stop/zero wrap-up. running=False then re-enables the editor and buttons, and the Macro window can close (panel.py:2100-2105).",
+    "trigger": "Press Stop Macro while a Macro SCAN line is executing.",
+    "consequence": "The UI says the Macro stopped and unlocks the editor while the cancelled scan is still finishing its output-off/field handling. This differs from the old behaviour of waiting for the active scan to return. Starting a new Macro is still blocked by _require_ppms_control_ready while scan_running is true."
+   }
+  ],
+  "not_examined": [
+   "new/transport/ppms/engine/runner.py (only the close/zero/finalization sections were traced)",
+   "new/transport/ppms/engine/motor.py",
+   "new/transport/ppms/controllers/zurich.py and qdinstrument.py adapter internals",
+   "new/transport/ppms/ui/panel.py beyond the Macro, close and capture_plot_snapshots paths",
+   "plan_ppms_scan_axes equivalence against the old per-mode scan setup in old app.py",
+   "tests and documentation under new/Other-files"
+  ]
+ },
+ "final_text_if_unparsed": null
+}

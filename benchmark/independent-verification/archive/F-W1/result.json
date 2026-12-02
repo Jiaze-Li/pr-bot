@@ -1,0 +1,29 @@
+{
+ "arm": "F",
+ "engine": "opencode",
+ "model": "opencode-go/deepseek-v4.1-flash",
+ "mode": "active",
+ "workload": "W1",
+ "status": "ok",
+ "rc": 0,
+ "wall_s": 801.3,
+ "tools": {
+  "read": 24,
+  "shell": 70,
+  "grep": 3
+ },
+ "tokens": {
+  "input": 190997,
+  "output": 11446
+ },
+ "result": {
+  "verdict": "PASS",
+  "findings": [],
+  "not_examined": [
+   "GUI-only modules excluded from `ci/run_suite.py --no-gui` were not executed (no display/desktop access): `test_folder_dialog`, `test_scan_start_window`, `test_zurich_choice`, and `test_plot_redraw_performance.MarkerDedupeTests` (only its headless `PrefixResolverTests` was run; the marker-dedupe code path is unchanged, it is the same `draw_nonlocal_series` body as before).",
+   "The real `ImageGrab` screen-capture path in `save_plot_canvas_snapshot` (needs a visible mapped window and a screen); tests replace it with a fake grab, as designed for headless CI.",
+   "Packaging/wheel/Windows-exe and live-hardware paths are outside this diff; only source-level and offline-suite verification was done (full no-gui suite in `new/Other-files`: 52 modules, 0 failed)."
+  ]
+ },
+ "final_text_if_unparsed": null
+}

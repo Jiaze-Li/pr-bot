@@ -1,0 +1,17 @@
+{
+ "arm": "V",
+ "engine": "opencode",
+ "model": "opencode-go/deepseek-v4-pro",
+ "mode": "active",
+ "workload": "W3",
+ "status": "no_output",
+ "rc": 1,
+ "wall_s": 1.5,
+ "tools": {},
+ "tokens": {
+  "input": 0,
+  "output": 0
+ },
+ "result": null,
+ "final_text_if_unparsed": ""
+}

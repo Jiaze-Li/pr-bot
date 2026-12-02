@@ -1,0 +1,24 @@
+s1 smoke ok; s2 perm-test
+s3 perm-test2 (shell deny)
+s4 perm-test3 (no --auto)
+s5 perm-test4 (v2 permissions via env)
+s6 R-W1
+s6 R-W1 codex FAILED quota (usage limit until Dec 4)
+s7 Rc-W1 claude opus-5-5
+Rc-W2
+Rc-W3
+Rc-W4
+S-W1
+S-W2
+S-W3
+S-W4
+V-W1
+V-W2
+V-W3
+V-W4
+S/V rows done; V-W3 no_output, V-W4 0.8s fail
+V-W3 rerun
+V-W4 rerun
+s21 F-W1 flash active
+s22 F-W1 flash active (retry)
+s23 F-W2 flash active

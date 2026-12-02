@@ -1,0 +1,91 @@
+{
+ "arm": "Rc",
+ "engine": "claude",
+ "model": "claude-opus-5-5",
+ "mode": "static",
+ "workload": "W3",
+ "status": "ok",
+ "rc": 0,
+ "wall_s": 70.7,
+ "tools": {
+  "Read": 7,
+  "Grep": 10,
+  "Glob": 1
+ },
+ "tokens": {
+  "input": 676097,
+  "output": 7335,
+  "cost_usd_nominal": 0.8082738000000002
+ },
+ "result": {
+  "verdict": "BLOCK",
+  "findings": [
+   {
+    "id": "F1",
+    "severity": "P2",
+    "file": "new/transport/ppms/ui/panel.py",
+    "line": 4658,
+    "title": "Scan-end error dialogs now open inside drain_ui_queue instead of being deferred to the Tk event loop",
+    "evidence": "In old/, _report_ppms_scan_finished opened every end-of-scan dialog through _ppms_show_later, which calls root.after(0, show) (old/transport/ppms/app.py:8533-8537, 8688-8694). In new/, the runner sends sink.on_scan_finished through post_ui (new/transport/ppms/engine/runner.py:2248-2259). post_ui puts the callback on ui_queue, and drain_ui_queue runs it (new/transport/ppms/app_shell.py:389-410). on_scan_finished then calls messagebox.showerror directly (new/transport/ppms/ui/panel.py:4658, 4661, 4664). The test file still states the rule that dialogs never open inside drain_ui_queue (README rule, 2026-10-14). The test was changed to hide the regression: Page sets shell.post_ui to root.after (test_ppms_run_save_zero.py diff line 67), and the assertion that exactly one callback was deferred was loosened from assertEqual(len(page.later), 1) to assertGreaterEqual (diff line 180).",
+    "trigger": "Any scan that ends with an error, an unconfirmed 6221 zero, or problems closing the run log, in the real AppShell.",
+    "consequence": "A modal dialog now runs inside drain_ui_queue. This blocks the UI queue tick and re-enters the event loop while drain is in progress. Old code explicitly avoided this, and the regression test that guarded it can no longer fail."
+   },
+   {
+    "id": "F2",
+    "severity": "P2",
+    "file": "Other-files/test_ppms_run_save_zero.py",
+    "line": 389,
+    "title": "Stop/field-note status test is now tautological",
+    "evidence": "In old/, test_a_stopped_field_scan_says_what_its_field_did called _report_ppms_scan_finished('Field', True, None), which built the status itself from scan_field_note and zero_persist_completed (old/transport/ppms/app.py:8659-8669). The new test calls obj.on_scan_finished(status=expected, ...) and then asserts status_var == expected. panel.on_scan_finished just does ppms_field_scan_status_var.set(status) (new/transport/ppms/ui/panel.py:4640). The status logic being tested now lives in PPMSScanRunner.run (new/transport/ppms/engine/runner.py:2205-2225), and this test never calls it. test_a_refused_field_zero_is_in_the_error_and_the_status has the same problem: it passes a hand-written 'Failed: ...; field NOT zeroed' status.",
+    "trigger": "Any regression in how the runner composes the status text: 'field kept at its setpoint', the field-note suffix, 'field zeroed and confirmed Persistent', or the 'field NOT zeroed' suffix.",
+    "consequence": "The Stop/field-policy status contract that the requirements require tests to preserve is no longer checked. These tests cannot fail."
+   },
+   {
+    "id": "F3",
+    "severity": "P3",
+    "file": "Other-files/test_ppms_run_save_zero.py",
+    "line": 183,
+    "title": "Run-log event sequence changed for zero-point failures; the test was updated to accept the new event",
+    "evidence": "In old/, save_scan_plot_snapshots returned without logging when points <= 0 (old/transport/ppms/app.py:6202), so a failed start ended with [..., 'outputs_zeroed', 'run_finished']. new/ panel.capture_plot_snapshots writes a 'plot_snapshots' skipped/no_points event (new/transport/ppms/ui/panel.py:4462-4474). The test expectation was changed to include it.",
+    "trigger": "A scan that fails before any point is saved, for example when the SR830 fails to lock.",
+    "consequence": "The JSONL log semantics change even though the requirements say to preserve the log semantics. It is minor, but the change is not documented."
+   },
+   {
+    "id": "F4",
+    "severity": "P3",
+    "file": "Other-files/test_sr830_display_xy.py",
+    "line": 815,
+    "title": "Display-command usage count assertion loosened from == 5 to >= 3",
+    "evidence": "The old test asserted exactly 5 uses of SR830_DISPLAY_XY_COMMANDS. The new test asserts assertGreaterEqual(..., 3) across five modules.",
+    "trigger": "A connect path that stops sending the X/Y display commands.",
+    "consequence": "Removing one of the remaining call sites would not be detected."
+   },
+   {
+    "id": "F5",
+    "severity": "P3",
+    "file": "Other-files/test_core_modules.py",
+    "line": 909,
+    "title": "Shared-helper identity check is skipped when the helper is not present",
+    "evidence": "The identity check is guarded by `if hasattr(planning, name)`. engine/planning.py imports only ppms_scan_axis (new/transport/ppms/engine/planning.py:21), so build_round_trip_values is never checked. The old assertIs(app.ppms_scan_axis, scan_sequences.ppms_scan_axis) applied to the actual consumer module unconditionally.",
+    "trigger": "A consumer module that defines its own copy of a helper instead of importing the shared one, or that drops the import.",
+    "consequence": "The guarantee that there is only one implementation is weaker."
+   },
+   {
+    "id": "F6",
+    "severity": "P3",
+    "file": "Other-files/test_ppms_macro.py",
+    "line": 1035,
+    "title": "Macro tests build a standalone MacroRunner instead of using the panel's composed one",
+    "evidence": "test_stop_prevents_device_command, test_persistent_wait_checks_mode and MacroScanTests (test_ppms_run_save_zero.py diff lines 701-716) construct MacroRunner with hand-supplied callbacks such as stop_scan_fn=Mock() and is_closed=lambda: False. They do not use panel.macro_runner as wired by the composition root.",
+    "trigger": "Wrong wiring in production, for example stop_scan_fn or is_closed connected to the wrong state.",
+    "consequence": "The requirement to demonstrate key assertions against the real composed paths is not met for Macro start, stop and close."
+   }
+  ],
+  "not_examined": [
+   "Full equivalence of the moved scan loops in new/transport/ppms/engine/runner.py beyond the finalization section",
+   "new/Other-files/ci/remote_test_guard.py behavior (only confirmed the file exists)",
+   "Motor service, Zurich lifecycle/drain and lease code paths in new/ that this test-only diff does not touch"
+  ]
+ },
+ "final_text_if_unparsed": null
+}

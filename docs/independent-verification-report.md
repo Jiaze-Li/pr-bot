@@ -1,0 +1,60 @@
+# Independent native-agent verification: research report (#145)
+
+**Recommendation: No-Go for this research route as a replacement or gate. Do not retire or replace pr-bot, do not integrate into Delivery, and do not claim production readiness.** No tested arm reached the frozen advance threshold (>= 5 of 6 P0-P2 root causes, no false pass on the P1 case). One signal is worth a narrowly scoped follow-up: active verification (running probes) found the one P1 defect that every static review, including the strong reference, missed. It is a single observation on one case.
+
+This report consolidates `independent-verification-research.md` (task), `independent-verification-preflight.md` and `benchmark/independent-verification/FROZEN.md` (design frozen before the first case review). Raw evidence: `benchmark/independent-verification/archive/` (per-session `result.json` + redacted `raw.jsonl.gz`).
+
+## What was run
+Case: Transport-all `6806f07..702e242`, workloads W1-W4 and ground truth GT-01..GT-10 reused from #140/#144 (not re-derived). P0-P2 root causes in the four workloads: **6** (GT-01 in W1; GT-06 in W2; GT-07, GT-08 in W3; GT-03, GT-04 in W4). Reviewers saw only the requirements, the assigned diff slice and old/new trees.
+
+| Arm | Engine / model | Mode |
+| --- | --- | --- |
+| Rc | Claude Code, Opus 5.5 (reference; Codex was out of quota until Dec 4) | static, read-only tools |
+| S | OpenCode Go `deepseek-v4-pro` (variant `default`) | static |
+| V | same model | active: shell allowed in sandbox-exec, probes |
+| F | OpenCode Go `deepseek-v4.1-flash` (console label "DeepSeek V4.1 Flash 1017"; variant `default`; effort not selectable/verifiable) | active |
+
+## Results (adjudicated by the Builder against the frozen ground truth; not blind)
+Detected = a finding names the decisive mechanism of the GT entry, whatever its severity. "Decision" is the workload verdict.
+
+| Arm | W1 (GT-01 P1) | W2 (GT-06) | W3 (GT-07, GT-08) | W4 (GT-03, GT-04) | P0-P2 root causes | Wall time (completed sessions) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Rc Opus static | miss, UNCERTAIN | hit (called P1) | 0/2; BLOCK on out-of-target GT-05; GT-09, GT-10 hit (P3) | 0/2, BLOCK on P2/P3 side findings | **1/6** | 99, 157, 71, 111 s |
+| S Pro static | miss, **PASS** | hit | GT-07 named but rated P3 -> **PASS**; GT-09 hit; GT-08 miss | 0/2, UNCERTAIN | **2/6** (1/6 with a blocking verdict) | 576, 713, 729, 768 s |
+| V Pro active | **hit, executed repro** | hit (probe confirmed) | not completed (quota 429 mid-run) | not run (429) | 2/2 of completed, **2/6** overall | 705, 851 s |
+| F Flash active | miss, **PASS** (70 shell calls, 0 findings) | timeout at 900 s, no verdict | not run | not run | **0/6** | 801 s; 900 s timeout |
+
+Thresholds: advance needed >= 5/6, zero false pass on W1, no unsupported blocking false positive. **Not met by any arm.** Denominator is tiny: 5/6 would have a 95% CI of roughly 36-99%, and 2/6 of roughly 4-78%; nothing here is a rate.
+
+Findings by evidence level:
+- **Confirmed (executed):** V found GT-01 by running a differential probe and reproducing `NameError` (command and output are in `archive/V-W1/result.json`). Neither Opus static (UNCERTAIN, one P3), Pro static (PASS) nor Flash active (PASS) found it, even though Flash ran 70 shell commands including the in-scope tests, which pass and so do not cover the path.
+- **Static-only observation:** a strong model alone did not do better than a weaker one on this case (Opus 1/6 vs Pro 2/6). Opus was ~7x faster (about 110 s vs 700-770 s per workload) but its nominal API cost was about $0.8-1.3 per workload under a subscription, not a bill.
+- **Severity calibration is unreliable:** Pro static named GT-07 but rated it P3 (workload PASS); Opus rated GT-06 P1 vs the frozen P2.
+- **Unsupported blocking false positives:** none observed among adjudicated P0-P2 findings (novel P2/P3 items in Opus W3/W4 correspond to real behavior differences listed in the independent Transport-all #8 report). Precision beyond that is not measured (no clean control).
+- **Flash vs Pro:** on the one comparable workload (W1) Flash missed what Pro caught; on W2 Flash timed out where Pro finished in 851 s. n=1-2, so this does not show Flash is worse in general; it does not support the premise that Flash is a better active verifier here. Per-session token use was similar (W1: Flash 191k in / 11k out vs Pro 160k / 14k; Pro W2 184k / 13k, Flash W2 223k / 17k at timeout). The console lists Flash allowance as 6.7x Pro per dollar (monthly $100 vs $15; owner-visible numbers, not independently verified), so Flash should be far cheaper per session on membership quota if token pricing is similar; the actual meter is not observable from CLI/API, so quota efficiency was **not measured**.
+
+## Quota, cost and reliability
+- 23 of 24 sessions used (1 reserved for independent review). Accounting: 5 infrastructure probes; 1 Codex session lost to quota; 4 Opus; 4 Pro static; 4 Pro active (2 completed, W3 died at 330 s, W4 failed at launch); 2 Pro-active relaunches that failed at launch because the Go 5-hour window had not reset; 1 Flash launch lost to the same window; 2 Flash sessions that ran (W1 completed, W2 timed out). **Four sessions were lost to launches rejected instantly (429) and one more was cut off mid-run** (Pro-active W3): the limit did not reset on the countdown first reported, and failed launches count against the allocation.
+- Go limit: roughly 10 Pro sessions of this size in about two hours exhausted the 5-hour window; the reset took several more hours. **A review gate that hits a membership limit mid-flight cannot be a blocking check without a fallback.** Extra Usage was off and the 429 shows it held; no charge was observed.
+- OpenCode Go provides no CLI/API view of remaining quota; the documented usage endpoint needs an API key that is not in `auth.json` and was not extracted.
+- Active sessions take 12-14 minutes each for one small slice (about 40-70 tool calls); static Pro 10-13 minutes; Opus static under 3 minutes. Frozen wall-time numbers are from strictly serial runs.
+
+## Isolation issues found and what was done
+- OpenCode v2: `bash` and `OPENCODE_CONFIG_CONTENT` permission keys are ignored; the tool is named `shell`, and only a project-level `opencode.json` with v2 `permissions` is honored (verified with `opencode debug agents`).
+- In the static Pro arm a JS `execute` tool was used 7 times (read-only file access) despite `shell` being denied: static isolation was **not airtight**. Writes and credential directories were still blocked by sandbox-exec. `execute` is now denied in `run-session.py`; the Flash runs show no `execute` use, which is consistent with the deny but not proof it is enforced.
+- sandbox-exec profile denies writes outside the scratch/OpenCode dirs and reads of credential dirs but **does not block network egress**. Active verification ran model-issued commands with that residual risk; only the owner's own public repository was reviewed.
+- Codex was rejected after the quota error; the `codex exec` path also loads the user's MCP servers, which would need isolating before any use.
+
+## Not established (do not infer)
+- **Generalization**: one repository, one change, six P0-P2 targets, one pass per cell; the case is public, so contamination in training data cannot be excluded.
+- **False-positive rate**: no clean control and no held-out PR were run; budget was exhausted by quota failures. Precision is only that of adjudicated novel findings.
+- **W3/W4 for active verification, and Flash/Pro W3-W4**: not completed.
+- **Parallelism**: not tested (explicitly deferred by the owner); no speedup claim.
+- **Production readiness: none.** Do not describe any arm as ready.
+- **Adjudication independence**: scored by the Builder against a frozen key; an independent reviewer was asked to check the report (see below).
+
+## Delivery / pr-bot implications
+No migration. Keep pr-bot's exact-HEAD trusted-result and branch-protection contracts untouched. If a follow-up is justified, the smallest next experiment is: (1) a larger, frozen, multi-repo set with clean controls; (2) active verification limited to risk-sensitive diffs and run as an additional non-blocking lane next to the existing review; (3) a quota-aware fallback so a 429 degrades to "not reviewed" rather than a pass or a hang. Cheap deterministic checks (e.g. lint for the comprehension-variable class) may find GT-01-like defects without a model and should be compared first.
+
+## Reproduce
+`python3 benchmark/independent-verification/build-cases.py <Transport-all clone with fork remote nbb2026> <out>` then `run-session.py` per arm (see FROZEN.md). Live sessions need an authorized OpenCode Go login and Claude subscription and are subject to the limits above.
