@@ -13,6 +13,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
       - name: Scan pinned public source without importing or executing application
         shell: bash
         run: |
@@ -35,6 +38,8 @@ jobs:
             "include": ["transport", "Transport_PPMS.py", "Other-files"],
             "pythonVersion": "3.11",
             "typeCheckingMode": "off",
+            "reportMissingImports": "none",
+            "reportMissingModuleSource": "none",
             "reportUndefinedVariable": "error",
             "reportUnboundVariable": "error",
             "reportPossiblyUnboundVariable": "error"
@@ -55,7 +60,8 @@ jobs:
           for tool in ("ruff", "pyright"):
               data = json.loads((root / (tool + ".json")).read_text())
               rows = data if tool == "ruff" else data["generalDiagnostics"]
-              print(tool, "total diagnostics", len(rows))
+              print(tool, "total diagnostics (before path filter)", len(rows))
+              in_scope = 0
               for row in rows:
                   if tool == "ruff":
                       path = row["filename"]
@@ -65,7 +71,13 @@ jobs:
                       path = row["file"]
                       line = row["range"]["start"]["line"] + 1
                       rule = row.get("rule", "?")
-                  print(tool, pathlib.Path(path).relative_to(root), line, rule, row["message"])
+                  candidate = pathlib.Path(path).resolve()
+                  if not candidate.is_relative_to(root.resolve()):
+                      print(tool, "excluded environment diagnostic", rule, candidate.name)
+                      continue
+                  in_scope += 1
+                  print(tool, candidate.relative_to(root.resolve()), line, rule, row["message"])
+              print(tool, "in-scope diagnostics", in_scope)
           # Known-answer follow-up only: extract the actual frozen literals from AST.
           # No application imports, formal suite execution, instruments or product edits.
           src = root / ("transport/ppms/app.py" if ref.startswith("6806f07") else "transport/ppms/state.py")
