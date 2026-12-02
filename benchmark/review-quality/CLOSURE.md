@@ -6,14 +6,14 @@ Reproduce: `node benchmark/review-quality/reconstruct-round2.mjs` (regenerates `
 
 ## Archive and lean checkout
 
-The complete two-round experiment (all 36 execution records, per-arm summaries, adjudications, audit, corrected derived reads, original workflow, harness and historical tests) is preserved without alteration at [`c641b69e08cc9256c00b605e9444d249dc639f00`](https://github.com/Jiaze-Li/pr-bot/tree/c641b69e08cc9256c00b605e9444d249dc639f00/benchmark/review-quality), retained by the [`archive/review-quality-2026-12-01` branch](https://github.com/Jiaze-Li/pr-bot/tree/archive/review-quality-2026-12-01). [Round 1 evidence](https://github.com/Jiaze-Li/pr-bot/tree/c641b69e08cc9256c00b605e9444d249dc639f00/benchmark/review-quality/results) · [Round 2 evidence](https://github.com/Jiaze-Li/pr-bot/tree/c641b69e08cc9256c00b605e9444d249dc639f00/benchmark/review-quality/results-round2). These are Git refs, not expiring Actions artifacts.
+The complete two-round experiment (all 36 execution records, per-arm summaries, adjudications, audit, corrected derived reads, original workflow, harness and historical tests) is preserved without alteration at [`c641b69e08cc9256c00b605e9444d249dc639f00`](https://github.com/Jiaze-Li/pr-bot/tree/c641b69e08cc9256c00b605e9444d249dc639f00/benchmark/review-quality), retained by the head of merged PR #140 (`refs/pull/140/head`, which GitHub keeps; the former archive branch was removed as redundant). [Round 1 evidence](https://github.com/Jiaze-Li/pr-bot/tree/c641b69e08cc9256c00b605e9444d249dc639f00/benchmark/review-quality/results) · [Round 2 evidence](https://github.com/Jiaze-Li/pr-bot/tree/c641b69e08cc9256c00b605e9444d249dc639f00/benchmark/review-quality/results-round2). These are Git refs, not expiring Actions artifacts.
 
 The lean checkout keeps the reports, frozen manifests/ground truth, experiment scripts, and reusable offline unit tests. The historical raw/derived JSON and six tests tied to the frozen scheduler behavior or archived records live in the pinned archive instead; the general production regression suite is unchanged. The completed paid benchmark workflow is retired on the lean branch; the original manual provider-verification workflow is restored.
 
 For exact historical offline verification, fetch the archive branch and use a separate detached worktree at the pinned commit:
 
 ```sh
-git fetch origin archive/review-quality-2026-12-01
+git fetch origin refs/pull/140/head
 git worktree add --detach ../pr-bot-review-quality-archive c641b69e08cc9256c00b605e9444d249dc639f00
 cd ../pr-bot-review-quality-archive
 npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
