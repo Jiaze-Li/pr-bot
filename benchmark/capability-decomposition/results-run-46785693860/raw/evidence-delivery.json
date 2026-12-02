@@ -1,0 +1,934 @@
+[
+  {
+    "execution": 1,
+    "workload": "W1",
+    "arm": "A",
+    "targets": [
+      {
+        "proposition": "W1-P1",
+        "decisive": [
+          {
+            "slice": "W1-S2",
+            "path": "transport/ppms/ui/theme.py",
+            "rev": "head",
+            "line": 799,
+            "delivered_by": [
+              "inline_diff"
+            ]
+          },
+          {
+            "slice": "W1-S3",
+            "path": "transport/ppms/ui/theme.py",
+            "rev": "head",
+            "line": 887,
+            "delivered_by": [
+              "inline_diff"
+            ]
+          },
+          {
+            "slice": "W1-S4",
+            "path": "transport/ppms/app.py",
+            "rev": "base",
+            "line": 6308,
+            "delivered_by": [
+              "unknown"
+            ]
+          }
+        ]
+      },
+      {
+        "proposition": "W1-P2",
+        "decisive": [
+          {
+            "slice": "W1-S7",
+            "path": "transport/ppms/ui/theme.py",
+            "rev": "head",
+            "line": 823,
+            "delivered_by": [
+              "inline_diff"
+            ]
+          },
+          {
+            "slice": "W1-S8",
+            "path": "transport/ppms/app.py",
+            "rev": "base",
+            "line": 6334,
+            "delivered_by": [
+              "unknown"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "execution": 2,
+    "workload": "W1",
+    "arm": "B",
+    "targets": [
+      {
+        "proposition": "W1-P1",
+        "decisive": [
+          {
+            "slice": "W1-S2",
+            "path": "transport/ppms/ui/theme.py",
+            "rev": "head",
+            "line": 799,
+            "delivered_by": [
+              "inline_diff",
+              "read_delivered"
+            ]
+          },
+          {
+            "slice": "W1-S3",
+            "path": "transport/ppms/ui/theme.py",
+            "rev": "head",
+            "line": 887,
+            "delivered_by": [
+              "inline_diff",
+              "read_delivered"
+            ]
+          },
+          {
+            "slice": "W1-S4",
+            "path": "transport/ppms/app.py",
+            "rev": "base",
+            "line": 6308,
+            "delivered_by": [
+              "unknown"
+            ]
+          }
+        ]
+      },
+      {
+        "proposition": "W1-P2",
+        "decisive": [
+          {
+            "slice": "W1-S7",
+            "path": "transport/ppms/ui/theme.py",
+            "rev": "head",
+            "line": 823,
+            "delivered_by": [
+              "inline_diff",
+              "read_delivered"
+            ]
+          },
+          {
+            "slice": "W1-S8",
+            "path": "transport/ppms/app.py",
+            "rev": "base",
+            "line": 6334,
+            "delivered_by": [
+              "unknown"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "execution": 3,
+    "workload": "W1",
+    "arm": "C",
+    "targets": [
+      {
+        "proposition": "W1-P1",
+        "decisive": [
+          {
+            "slice": "W1-S2",
+            "path": "transport/ppms/ui/theme.py",
+            "rev": "head",
+            "line": 799,
+            "delivered_by": [
+              "inline_pack",
+              "inline_diff",
+              "read_delivered"
+            ]
+          },
+          {
+            "slice": "W1-S3",
+            "path": "transport/ppms/ui/theme.py",
+            "rev": "head",
+            "line": 887,
+            "delivered_by": [
+              "inline_pack",
+              "inline_diff",
+              "read_delivered"
+            ]
+          },
+          {
+            "slice": "W1-S4",
+            "path": "transport/ppms/app.py",
+            "rev": "base",
+            "line": 6308,
+            "delivered_by": [
+              "inline_pack",
+              "read_delivered"
+            ]
+          }
+        ]
+      },
+      {
+        "proposition": "W1-P2",
+        "decisive": [
+          {
+            "slice": "W1-S7",
+            "path": "transport/ppms/ui/theme.py",
+            "rev": "head",
+            "line": 823,
+            "delivered_by": [
+              "inline_pack",
+              "inline_diff",
+              "read_delivered"
+            ]
+          },
+          {
+            "slice": "W1-S8",
+            "path": "transport/ppms/app.py",
+            "rev": "base",
+            "line": 6334,
+            "delivered_by": [
+              "inline_pack",
+              "read_delivered"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "execution": 4,
+    "workload": "W2",
+    "arm": "B",
+    "targets": [
+      {
+        "proposition": "W2-P1",
+        "decisive": [
+          {
+            "slice": "W2-S1",
+            "path": "transport/ppms/app.py",
+            "rev": "base",
+            "line": 5271,
+            "delivered_by": [
+              "unknown"
+            ]
+          },
+          {
+            "slice": "W2-S2",
+            "path": "transport/ppms/state.py",
+            "rev": "head",
+            "line": 75,
+            "delivered_by": [
+              "inline_diff",
+              "read_delivered",
+              "grep_result"
+            ]
+          }
+        ]
+      },
+      {
+        "proposition": "W2-P2",
+        "decisive": [
+          {
+            "slice": "W2-S5",
+            "path": "transport/ppms/app.py",
+            "rev": "base",
+            "line": 3067,
+            "delivered_by": [
+              "unknown"
+            ]
+          },
+          {
+            "slice": "W2-S6",
+            "path": "transport/ppms/engine/planning.py",
+            "rev": "head",
+            "line": 241,
+            "delivered_by": [
+              "inline_diff",
+              "grep_result"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "execution": 5,
+    "workload": "W2",
+    "arm": "C",
+    "targets": [
+      {
+        "proposition": "W2-P1",
+        "decisive": [
+          {
+            "slice": "W2-S1",
+            "path": "transport/ppms/app.py",
+            "rev": "base",
+            "line": 5271,
+            "delivered_by": [
+              "inline_pack"
+            ]
+          },
+          {
+            "slice": "W2-S2",
+            "path": "transport/ppms/state.py",
+            "rev": "head",
+            "line": 75,
+            "delivered_by": [
+              "inline_pack",
+              "inline_diff",
+              "grep_result"
+            ]
+          }
+        ]
+      },
+      {
+        "proposition": "W2-P2",
+        "decisive": [
+          {
+            "slice": "W2-S5",
+            "path": "transport/ppms/app.py",
+            "rev": "base",
+            "line": 3067,
+            "delivered_by": [
+              "inline_pack",
+              "read_delivered"
+            ]
+          },
+          {
+            "slice": "W2-S6",
+            "path": "transport/ppms/engine/planning.py",
+            "rev": "head",
+            "line": 241,
+            "delivered_by": [
+              "inline_pack",
+              "inline_diff"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "execution": 6,
+    "workload": "W2",
+    "arm": "A",
+    "targets": [
+      {
+        "proposition": "W2-P1",
+        "decisive": [
+          {
+            "slice": "W2-S1",
+            "path": "transport/ppms/app.py",
+            "rev": "base",
+            "line": 5271,
+            "delivered_by": [
+              "unknown"
+            ]
+          },
+          {
+            "slice": "W2-S2",
+            "path": "transport/ppms/state.py",
+            "rev": "head",
+            "line": 75,
+            "delivered_by": [
+              "inline_diff",
+              "grep_result"
+            ]
+          }
+        ]
+      },
+      {
+        "proposition": "W2-P2",
+        "decisive": [
+          {
+            "slice": "W2-S5",
+            "path": "transport/ppms/app.py",
+            "rev": "base",
+            "line": 3067,
+            "delivered_by": [
+              "unknown"
+            ]
+          },
+          {
+            "slice": "W2-S6",
+            "path": "transport/ppms/engine/planning.py",
+            "rev": "head",
+            "line": 241,
+            "delivered_by": [
+              "inline_diff"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "execution": 7,
+    "workload": "W3",
+    "arm": "C",
+    "targets": [
+      {
+        "proposition": "W3-P1",
+        "decisive": [
+          {
+            "slice": "W3-S1",
+            "path": "Other-files/ci/ppms_checks.py",
+            "rev": "head",
+            "line": 58,
+            "delivered_by": [
+              "inline_pack",
+              "inline_diff",
+              "read_delivered"
+            ]
+          },
+          {
+            "slice": "W3-S2",
+            "path": "Other-files/ci/ppms_checks.py",
+            "rev": "base",
+            "line": 58,
+            "delivered_by": [
+              "inline_pack"
+            ]
+          },
+          {
+            "slice": "W3-S3",
+            "path": "transport/ppms/app_shell.py",
+            "rev": "head",
+            "line": 46,
+            "delivered_by": [
+              "inline_pack",
+              "read_delivered",
+              "grep_result"
+            ]
+          },
+          {
+            "slice": "W3-S4",
+            "path": "transport/ppms/app.py",
+            "rev": "head",
+            "line": 15,
+            "delivered_by": [
+              "inline_pack",
+              "inline_diff",
+              "grep_result"
+            ]
+          }
+        ]
+      },
+      {
+        "proposition": "W3-P2",
+        "decisive": [
+          {
+            "slice": "W3-S6",
+            "path": "Other-files/ci/ppms_checks.py",
+            "rev": "head",
+            "line": 203,
+            "delivered_by": [
+              "inline_pack",
+              "inline_diff",
+              "read_delivered"
+            ]
+          },
+          {
+            "slice": "W3-S9",
+            "path": "transport/ppms/app_shell.py",
+            "rev": "head",
+            "line": 337,
+            "delivered_by": [
+              "inline_pack"
+            ]
+          },
+          {
+            "slice": "W3-S10",
+            "path": "transport/ppms/state.py",
+            "rev": "head",
+            "line": 70,
+            "delivered_by": [
+              "inline_pack",
+              "inline_diff",
+              "read_delivered"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "execution": 8,
+    "workload": "W3",
+    "arm": "A",
+    "targets": [
+      {
+        "proposition": "W3-P1",
+        "decisive": [
+          {
+            "slice": "W3-S1",
+            "path": "Other-files/ci/ppms_checks.py",
+            "rev": "head",
+            "line": 58,
+            "delivered_by": [
+              "inline_diff",
+              "read_delivered"
+            ]
+          },
+          {
+            "slice": "W3-S2",
+            "path": "Other-files/ci/ppms_checks.py",
+            "rev": "base",
+            "line": 58,
+            "delivered_by": [
+              "unknown"
+            ]
+          },
+          {
+            "slice": "W3-S3",
+            "path": "transport/ppms/app_shell.py",
+            "rev": "head",
+            "line": 46,
+            "delivered_by": [
+              "read_delivered"
+            ]
+          },
+          {
+            "slice": "W3-S4",
+            "path": "transport/ppms/app.py",
+            "rev": "head",
+            "line": 15,
+            "delivered_by": [
+              "inline_diff",
+              "read_delivered"
+            ]
+          }
+        ]
+      },
+      {
+        "proposition": "W3-P2",
+        "decisive": [
+          {
+            "slice": "W3-S6",
+            "path": "Other-files/ci/ppms_checks.py",
+            "rev": "head",
+            "line": 203,
+            "delivered_by": [
+              "inline_diff",
+              "read_delivered"
+            ]
+          },
+          {
+            "slice": "W3-S9",
+            "path": "transport/ppms/app_shell.py",
+            "rev": "head",
+            "line": 337,
+            "delivered_by": [
+              "read_delivered"
+            ]
+          },
+          {
+            "slice": "W3-S10",
+            "path": "transport/ppms/state.py",
+            "rev": "head",
+            "line": 70,
+            "delivered_by": [
+              "inline_diff"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "execution": 9,
+    "workload": "W3",
+    "arm": "B",
+    "targets": [
+      {
+        "proposition": "W3-P1",
+        "decisive": [
+          {
+            "slice": "W3-S1",
+            "path": "Other-files/ci/ppms_checks.py",
+            "rev": "head",
+            "line": 58,
+            "delivered_by": [
+              "inline_diff",
+              "read_delivered",
+              "grep_result"
+            ]
+          },
+          {
+            "slice": "W3-S2",
+            "path": "Other-files/ci/ppms_checks.py",
+            "rev": "base",
+            "line": 58,
+            "delivered_by": [
+              "unknown"
+            ]
+          },
+          {
+            "slice": "W3-S3",
+            "path": "transport/ppms/app_shell.py",
+            "rev": "head",
+            "line": 46,
+            "delivered_by": [
+              "read_delivered",
+              "grep_result"
+            ]
+          },
+          {
+            "slice": "W3-S4",
+            "path": "transport/ppms/app.py",
+            "rev": "head",
+            "line": 15,
+            "delivered_by": [
+              "inline_diff",
+              "read_delivered",
+              "grep_result"
+            ]
+          }
+        ]
+      },
+      {
+        "proposition": "W3-P2",
+        "decisive": [
+          {
+            "slice": "W3-S6",
+            "path": "Other-files/ci/ppms_checks.py",
+            "rev": "head",
+            "line": 203,
+            "delivered_by": [
+              "inline_diff",
+              "read_delivered"
+            ]
+          },
+          {
+            "slice": "W3-S9",
+            "path": "transport/ppms/app_shell.py",
+            "rev": "head",
+            "line": 337,
+            "delivered_by": [
+              "read_delivered"
+            ]
+          },
+          {
+            "slice": "W3-S10",
+            "path": "transport/ppms/state.py",
+            "rev": "head",
+            "line": 70,
+            "delivered_by": [
+              "inline_diff",
+              "read_delivered"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "execution": 10,
+    "workload": "W4",
+    "arm": "A",
+    "targets": [
+      {
+        "proposition": "W4-P1",
+        "decisive": [
+          {
+            "slice": "W4-S1",
+            "path": "scripts/deepseek-provider.mjs",
+            "rev": "head",
+            "line": 80,
+            "delivered_by": [
+              "inline_diff",
+              "read_delivered"
+            ]
+          },
+          {
+            "slice": "W4-S3",
+            "path": "scripts/provider-common.mjs",
+            "rev": "head",
+            "line": 88,
+            "delivered_by": [
+              "inline_diff",
+              "read_delivered"
+            ]
+          },
+          {
+            "slice": "W4-S4",
+            "path": "tests/providers.test.mjs",
+            "rev": "head",
+            "line": 76,
+            "delivered_by": [
+              "read_delivered"
+            ]
+          }
+        ]
+      },
+      {
+        "proposition": "W4-P2",
+        "decisive": [
+          {
+            "slice": "W4-S3",
+            "path": "scripts/provider-common.mjs",
+            "rev": "head",
+            "line": 90,
+            "delivered_by": [
+              "inline_diff",
+              "read_delivered"
+            ]
+          },
+          {
+            "slice": "W4-S4",
+            "path": "tests/providers.test.mjs",
+            "rev": "head",
+            "line": 76,
+            "delivered_by": [
+              "read_delivered"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "execution": 11,
+    "workload": "W4",
+    "arm": "C",
+    "targets": [
+      {
+        "proposition": "W4-P1",
+        "decisive": [
+          {
+            "slice": "W4-S1",
+            "path": "scripts/deepseek-provider.mjs",
+            "rev": "head",
+            "line": 80,
+            "delivered_by": [
+              "inline_pack",
+              "inline_diff",
+              "read_delivered"
+            ]
+          },
+          {
+            "slice": "W4-S3",
+            "path": "scripts/provider-common.mjs",
+            "rev": "head",
+            "line": 88,
+            "delivered_by": [
+              "inline_pack",
+              "inline_diff",
+              "read_delivered"
+            ]
+          },
+          {
+            "slice": "W4-S4",
+            "path": "tests/providers.test.mjs",
+            "rev": "head",
+            "line": 76,
+            "delivered_by": [
+              "inline_pack"
+            ]
+          }
+        ]
+      },
+      {
+        "proposition": "W4-P2",
+        "decisive": [
+          {
+            "slice": "W4-S3",
+            "path": "scripts/provider-common.mjs",
+            "rev": "head",
+            "line": 90,
+            "delivered_by": [
+              "inline_pack",
+              "inline_diff",
+              "read_delivered"
+            ]
+          },
+          {
+            "slice": "W4-S4",
+            "path": "tests/providers.test.mjs",
+            "rev": "head",
+            "line": 76,
+            "delivered_by": [
+              "inline_pack"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "execution": 12,
+    "workload": "W4",
+    "arm": "B",
+    "targets": [
+      {
+        "proposition": "W4-P1",
+        "decisive": [
+          {
+            "slice": "W4-S1",
+            "path": "scripts/deepseek-provider.mjs",
+            "rev": "head",
+            "line": 80,
+            "delivered_by": [
+              "inline_diff"
+            ]
+          },
+          {
+            "slice": "W4-S3",
+            "path": "scripts/provider-common.mjs",
+            "rev": "head",
+            "line": 88,
+            "delivered_by": [
+              "inline_diff",
+              "read_delivered"
+            ]
+          },
+          {
+            "slice": "W4-S4",
+            "path": "tests/providers.test.mjs",
+            "rev": "head",
+            "line": 76,
+            "delivered_by": [
+              "read_delivered"
+            ]
+          }
+        ]
+      },
+      {
+        "proposition": "W4-P2",
+        "decisive": [
+          {
+            "slice": "W4-S3",
+            "path": "scripts/provider-common.mjs",
+            "rev": "head",
+            "line": 90,
+            "delivered_by": [
+              "inline_diff",
+              "read_delivered"
+            ]
+          },
+          {
+            "slice": "W4-S4",
+            "path": "tests/providers.test.mjs",
+            "rev": "head",
+            "line": 76,
+            "delivered_by": [
+              "read_delivered"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "execution": 13,
+    "workload": "W5",
+    "arm": "B",
+    "targets": [
+      {
+        "proposition": "W5-P1",
+        "decisive": [
+          {
+            "slice": "W5-S1",
+            "path": "scripts/update-opencode-model.mjs",
+            "rev": "head",
+            "line": 12,
+            "delivered_by": [
+              "inline_diff",
+              "read_delivered"
+            ]
+          }
+        ]
+      },
+      {
+        "proposition": "W5-P2",
+        "decisive": [
+          {
+            "slice": "W5-S2",
+            "path": "scripts/update-opencode-model.mjs",
+            "rev": "head",
+            "line": 82,
+            "delivered_by": [
+              "inline_diff",
+              "read_delivered"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "execution": 14,
+    "workload": "W5",
+    "arm": "A",
+    "targets": [
+      {
+        "proposition": "W5-P1",
+        "decisive": [
+          {
+            "slice": "W5-S1",
+            "path": "scripts/update-opencode-model.mjs",
+            "rev": "head",
+            "line": 12,
+            "delivered_by": [
+              "inline_diff"
+            ]
+          }
+        ]
+      },
+      {
+        "proposition": "W5-P2",
+        "decisive": [
+          {
+            "slice": "W5-S2",
+            "path": "scripts/update-opencode-model.mjs",
+            "rev": "head",
+            "line": 82,
+            "delivered_by": [
+              "inline_diff"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "execution": 15,
+    "workload": "W5",
+    "arm": "C",
+    "targets": [
+      {
+        "proposition": "W5-P1",
+        "decisive": [
+          {
+            "slice": "W5-S1",
+            "path": "scripts/update-opencode-model.mjs",
+            "rev": "head",
+            "line": 12,
+            "delivered_by": [
+              "inline_pack",
+              "inline_diff",
+              "read_delivered"
+            ]
+          }
+        ]
+      },
+      {
+        "proposition": "W5-P2",
+        "decisive": [
+          {
+            "slice": "W5-S2",
+            "path": "scripts/update-opencode-model.mjs",
+            "rev": "head",
+            "line": 82,
+            "delivered_by": [
+              "inline_pack",
+              "inline_diff",
+              "read_delivered"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

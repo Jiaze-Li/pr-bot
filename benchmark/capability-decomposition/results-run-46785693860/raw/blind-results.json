@@ -1,0 +1,299 @@
+[
+  {
+    "blind_id": "BLIND-01",
+    "workload": "W2",
+    "ok": true,
+    "error_kind": null,
+    "parse_ok": true,
+    "findings": [],
+    "coverage": {
+      "complete": true,
+      "reviewedPaths": [
+        "transport/ppms/state.py",
+        "transport/ppms/engine/macro.py",
+        "transport/ppms/controllers/sr830.py",
+        "transport/ppms/controllers/environment.py",
+        "transport/ppms/engine/errors.py",
+        "transport/ppms/engine/planning.py",
+        "transport/ppms/controllers/__init__.py",
+        "transport/ppms/engine/__init__.py"
+      ],
+      "unreviewedPaths": [],
+      "note": "All eight assigned files read in full; surrounding contracts (visa.py, common/validation.py, core/scan_lifecycle.py, ui/panel.py, engine/runner.py call sites) checked for callers. Base app.py construction site could not be searched (grep restricted), so W2-P1 stays UNDETERMINED."
+    }
+  },
+  {
+    "blind_id": "BLIND-02",
+    "workload": "W1",
+    "ok": true,
+    "error_kind": null,
+    "parse_ok": true,
+    "findings": [],
+    "coverage": {
+      "complete": true,
+      "reviewedPaths": [
+        "transport/ppms/ui/theme.py",
+        "Other-files/test_ppms_scan_plot_snapshots.py",
+        "Other-files/test_plot_redraw_performance.py",
+        "Other-files/test_angle_plot_xlim.py"
+      ],
+      "unreviewedPaths": [],
+      "note": "theme.py read in full (diff plus lines 640-1073); snapshot test and angle test read fully; redraw-performance test read for its changed sections and surrounding class."
+    }
+  },
+  {
+    "blind_id": "BLIND-03",
+    "workload": "W3",
+    "ok": true,
+    "error_kind": null,
+    "parse_ok": true,
+    "findings": [
+      {
+        "severity": "P3",
+        "title": "test_legacy_scan_helpers_are_shared now passes even if planning clones ppms_scan_axis",
+        "path": "Other-files/test_core_modules.py",
+        "failure_path": "The contract test only asserts identity when hasattr(planning, name); if a future edit re-implements ppms_scan_axis in transport.ppms.engine.planning (or drops the import) the identity check silently skips and the test still passes, so a duplicated scan-planning implementation could land undetected, weakening the 'no cloned helpers' acceptance check."
+      }
+    ],
+    "coverage": {
+      "complete": false,
+      "reviewedPaths": [
+        "Other-files/ci/ppms_checks.py",
+        "Other-files/test_core_modules.py",
+        "Other-files/test_sr830_display_xy.py"
+      ],
+      "unreviewedPaths": [
+        "Other-files/test_ppms_run_save_zero.py",
+        "Other-files/test_ppms_macro.py"
+      ],
+      "note": "ppms_checks build/main and test_core_modules fully traced; sr830 display test reviewed. The two large migrated test files were only partially traced against runner/panel APIs."
+    }
+  },
+  {
+    "blind_id": "BLIND-04",
+    "workload": "W2",
+    "ok": true,
+    "error_kind": null,
+    "parse_ok": true,
+    "findings": [
+      {
+        "severity": "P1",
+        "title": "6221 safe-off command sequence lost \"CURR 0\" vs baseline, weakening output-off guarantee",
+        "path": "transport/ppms/state.py",
+        "failure_path": "PPMSAppState builds the 6221 controller with safe_off_commands=(\"SOUR:WAVE:ABOR\",\"OUTP OFF\") (state.py:75) vs baseline (\"SOUR:WAVE:ABOR\",\"CURR 0\",\"OUTP OFF\") (base app.py:5271). safe_output_off/connect write exactly that tuple (visa.py:347,381), and the scan-end path (runner.py:1201-1206) and I-off path (panel.py:2884) rely on it alone, so the 6221 DC current level is no longer zeroed after scan/stop/I-off, leaving residual programmed current; requirement to preserve 6221 output-off behavior violated."
+      }
+    ],
+    "coverage": {
+      "complete": false,
+      "reviewedPaths": [
+        "transport/ppms/state.py",
+        "transport/ppms/engine/macro.py",
+        "transport/ppms/controllers/sr830.py",
+        "transport/ppms/controllers/environment.py",
+        "transport/ppms/engine/errors.py",
+        "transport/ppms/engine/planning.py"
+      ],
+      "unreviewedPaths": [
+        "transport/ppms/controllers/__init__.py",
+        "transport/ppms/engine/__init__.py"
+      ],
+      "note": "All six logic modules read in full plus key callers (visa.py, runner.py, panel.py, app_shell.py). The two __init__ re-export lists were skimmed only; imported symbol existence not exhaustively verified, so marked unreviewed."
+    }
+  },
+  {
+    "blind_id": "BLIND-05",
+    "workload": "W2",
+    "ok": true,
+    "error_kind": null,
+    "parse_ok": true,
+    "findings": [],
+    "coverage": {
+      "complete": true,
+      "reviewedPaths": [
+        "transport/ppms/state.py",
+        "transport/ppms/engine/macro.py",
+        "transport/ppms/controllers/sr830.py",
+        "transport/ppms/controllers/environment.py",
+        "transport/ppms/engine/errors.py",
+        "transport/ppms/engine/planning.py",
+        "transport/ppms/controllers/__init__.py",
+        "transport/ppms/engine/__init__.py"
+      ],
+      "unreviewedPaths": [],
+      "note": "Cross-checked callers: app_shell close/wait_closed, panel submit_scan/submit_output_off/safe_close_ppms, runner close_handoff begin/end, controllers/visa leases, MacroRunner wiring in panel and tests."
+    }
+  },
+  {
+    "blind_id": "BLIND-06",
+    "workload": "W5",
+    "ok": true,
+    "error_kind": null,
+    "parse_ok": true,
+    "findings": [],
+    "coverage": {
+      "complete": true,
+      "reviewedPaths": [
+        "scripts/update-opencode-model.mjs",
+        "tests/update-opencode-model.test.mjs"
+      ],
+      "unreviewedPaths": [],
+      "note": "Both assigned files fully examined, including their workflow caller, deepseek-provider.mjs constants/endpoints, test.yml smoke job, and npm test wiring. Live catalog field names and GitHub PR permissions are unverifiable offline (explicitly deferred by the REQ's acceptance)."
+    }
+  },
+  {
+    "blind_id": "BLIND-07",
+    "workload": "W1",
+    "ok": true,
+    "error_kind": null,
+    "parse_ok": true,
+    "findings": [],
+    "coverage": {
+      "complete": true,
+      "reviewedPaths": [
+        "transport/ppms/ui/theme.py",
+        "Other-files/test_ppms_scan_plot_snapshots.py",
+        "Other-files/test_plot_redraw_performance.py",
+        "Other-files/test_angle_plot_xlim.py"
+      ],
+      "unreviewedPaths": [],
+      "note": "All four assigned files read in full; callers verified in app_shell.py, ui/dialogs.py and ui/panel.py (snapshot handoff and prefix resolver)."
+    }
+  },
+  {
+    "blind_id": "BLIND-08",
+    "workload": "W5",
+    "ok": true,
+    "error_kind": null,
+    "parse_ok": true,
+    "findings": [],
+    "coverage": {
+      "complete": true,
+      "reviewedPaths": [
+        "scripts/update-opencode-model.mjs",
+        "tests/update-opencode-model.test.mjs"
+      ],
+      "unreviewedPaths": [],
+      "note": "Both assigned files read in full; cross-checked imports/contracts in scripts/deepseek-provider.mjs, the invoking workflow env/args, and package.json test glob."
+    }
+  },
+  {
+    "blind_id": "BLIND-09",
+    "workload": "W1",
+    "ok": true,
+    "error_kind": null,
+    "parse_ok": true,
+    "findings": [],
+    "coverage": {
+      "complete": true,
+      "reviewedPaths": [
+        "transport/ppms/ui/theme.py",
+        "Other-files/test_ppms_scan_plot_snapshots.py",
+        "Other-files/test_plot_redraw_performance.py",
+        "Other-files/test_angle_plot_xlim.py"
+      ],
+      "unreviewedPaths": [],
+      "note": "theme.py reviewed against its base-target app.py counterparts; test_angle_plot_xlim.py examined via its complete changed hunks, unchanged body only reasoned about."
+    }
+  },
+  {
+    "blind_id": "BLIND-10",
+    "workload": "W3",
+    "ok": false,
+    "error_kind": "malformed",
+    "parse_ok": false,
+    "findings": [],
+    "coverage": null
+  },
+  {
+    "blind_id": "BLIND-11",
+    "workload": "W3",
+    "ok": true,
+    "error_kind": null,
+    "parse_ok": true,
+    "findings": [
+      {
+        "severity": "P2",
+        "title": "ppms_checks.py patches calculate_window_layout on the wrong module, so the emulated-screen iterations are a no-op",
+        "path": "Other-files/ci/ppms_checks.py",
+        "failure_path": "build() patches `module.calculate_window_layout` where module is transport.ppms.app, but AppShell (app_shell.py:46) calls the name imported into transport.ppms.app_shell; app.py only re-exports it, so the fake screen never applies. Every SCREENS entry (1920x1080, 1600x1586, ...) builds at the runner's real 2560x1440 size, so clipped-widget/cut-text reporting for other resolutions is skipped while the check still prints OK."
+      }
+    ],
+    "coverage": {
+      "complete": true,
+      "reviewedPaths": [
+        "Other-files/test_ppms_run_save_zero.py",
+        "Other-files/test_sr830_display_xy.py",
+        "Other-files/test_core_modules.py",
+        "Other-files/ci/ppms_checks.py",
+        "Other-files/test_ppms_macro.py"
+      ],
+      "unreviewedPaths": [],
+      "note": "All four assigned test/CI diffs read in full and checked against current panel/runner/macro/visa/app_shell code; tests not executed (CI-only policy)."
+    }
+  },
+  {
+    "blind_id": "BLIND-12",
+    "workload": "W4",
+    "ok": false,
+    "error_kind": "malformed",
+    "parse_ok": false,
+    "findings": [],
+    "coverage": null
+  },
+  {
+    "blind_id": "BLIND-13",
+    "workload": "W4",
+    "ok": false,
+    "error_kind": "malformed",
+    "parse_ok": false,
+    "findings": [],
+    "coverage": null
+  },
+  {
+    "blind_id": "BLIND-14",
+    "workload": "W4",
+    "ok": true,
+    "error_kind": null,
+    "parse_ok": true,
+    "findings": [
+      {
+        "severity": "P2",
+        "title": "DeepSeek reasoning tokens are billed twice: estimateCostUsd adds thoughts_tokens on top of completion_tokens",
+        "path": "scripts/provider-common.mjs",
+        "failure_path": "Thinking is on by default. A DeepSeek usage object of {completion_tokens:1000, completion_tokens_details:{reasoning_tokens:800}} already includes reasoning in completion_tokens (repo fixture: total_tokens == prompt+completion, tests/providers.test.mjs:76). deepseek-provider.mjs:74-78 adds both, so provider-common.mjs:88 bills 1800 output tokens. Effect: inflated cost_usd_nominal, and checkBudgetCap can fail a run under the 0.5 USD cap, burning an attempt."
+      },
+      {
+        "severity": "P3",
+        "title": "DeepSeek provider has no request-size guard, so accumulated tool output can overflow the context window",
+        "path": "scripts/deepseek-provider.mjs",
+        "failure_path": "The gateway allows a 262144-byte Read and 5 MB per execution (tool-gateway.mjs:10-11); runDeepSeek pushes every tool result unmodified into `messages`, resending full history each of up to 14 turns. Large reads overflow the DeepSeek context, which returns HTTP 400 classed 'execution', so the batch fails or is re-rolled on the fallback. Gemini bounds this explicitly (gemini-provider.mjs:104-106, 182-188); DeepSeek has no equivalent truncation."
+      }
+    ],
+    "coverage": {
+      "complete": true,
+      "reviewedPaths": [
+        "scripts/deepseek-provider.mjs",
+        "scripts/provider-common.mjs"
+      ],
+      "unreviewedPaths": [],
+      "note": "Both assigned files examined in full; gemini-provider.mjs, review.mjs (RESULT_SCHEMA, limits, diagnostics), tool-gateway.mjs and providers tests read as caller/contract evidence."
+    }
+  },
+  {
+    "blind_id": "BLIND-15",
+    "workload": "W5",
+    "ok": true,
+    "error_kind": null,
+    "parse_ok": true,
+    "findings": [],
+    "coverage": {
+      "complete": true,
+      "reviewedPaths": [
+        "scripts/update-opencode-model.mjs",
+        "tests/update-opencode-model.test.mjs"
+      ],
+      "unreviewedPaths": [],
+      "note": "Both assigned files examined in full; surrounding contracts (deepseek-provider.mjs exports, workflow invocation, npm test glob, opencode_go_live input name) read to validate cross-file behavior."
+    }
+  }
+]

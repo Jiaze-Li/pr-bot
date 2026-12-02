@@ -1,0 +1,92 @@
+[
+  {
+    "blind_id": "BLIND-01",
+    "workload": "W2",
+    "arm": "B",
+    "execution": 4
+  },
+  {
+    "blind_id": "BLIND-02",
+    "workload": "W1",
+    "arm": "B",
+    "execution": 2
+  },
+  {
+    "blind_id": "BLIND-03",
+    "workload": "W3",
+    "arm": "B",
+    "execution": 9
+  },
+  {
+    "blind_id": "BLIND-04",
+    "workload": "W2",
+    "arm": "C",
+    "execution": 5
+  },
+  {
+    "blind_id": "BLIND-05",
+    "workload": "W2",
+    "arm": "A",
+    "execution": 6
+  },
+  {
+    "blind_id": "BLIND-06",
+    "workload": "W5",
+    "arm": "A",
+    "execution": 14
+  },
+  {
+    "blind_id": "BLIND-07",
+    "workload": "W1",
+    "arm": "A",
+    "execution": 1
+  },
+  {
+    "blind_id": "BLIND-08",
+    "workload": "W5",
+    "arm": "C",
+    "execution": 15
+  },
+  {
+    "blind_id": "BLIND-09",
+    "workload": "W1",
+    "arm": "C",
+    "execution": 3
+  },
+  {
+    "blind_id": "BLIND-10",
+    "workload": "W3",
+    "arm": "C",
+    "execution": 7
+  },
+  {
+    "blind_id": "BLIND-11",
+    "workload": "W3",
+    "arm": "A",
+    "execution": 8
+  },
+  {
+    "blind_id": "BLIND-12",
+    "workload": "W4",
+    "arm": "A",
+    "execution": 10
+  },
+  {
+    "blind_id": "BLIND-13",
+    "workload": "W4",
+    "arm": "C",
+    "execution": 11
+  },
+  {
+    "blind_id": "BLIND-14",
+    "workload": "W4",
+    "arm": "B",
+    "execution": 12
+  },
+  {
+    "blind_id": "BLIND-15",
+    "workload": "W5",
+    "arm": "B",
+    "execution": 13
+  }
+]

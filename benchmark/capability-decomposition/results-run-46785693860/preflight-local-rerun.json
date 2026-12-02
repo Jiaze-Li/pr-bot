@@ -1,0 +1,137 @@
+{
+  "workloads": [
+    {
+      "id": "W1",
+      "arms": {
+        "A": {
+          "prompt_sha256": "e23fc6aef7c39bd65ca9b1ae17e6754cd6da22b9c29dc5548fcbed9bcc920113",
+          "prompt_bytes": 73062,
+          "coverage_source": "inline_diff"
+        },
+        "B": {
+          "prompt_sha256": "df5fb646fccf3428e23315b8a28726dd54be5014b9048529ac7b9d9be1299cbf",
+          "prompt_bytes": 74453,
+          "coverage_source": "inline_diff"
+        },
+        "C": {
+          "prompt_sha256": "1e48de01aebc8fdd15e45c3e8986489a6f1c68f556d0203fc8248281a191cbbb",
+          "prompt_bytes": 82440,
+          "coverage_source": "inline_diff"
+        }
+      },
+      "evidence_bytes": 7030,
+      "assigned_diff_bytes": 55085,
+      "propositions": [
+        "W1-P1",
+        "W1-P2"
+      ]
+    },
+    {
+      "id": "W2",
+      "arms": {
+        "A": {
+          "prompt_sha256": "68a7d01e1dc48b24ac7e6aa5e9aec81fb630e6a861b2b78b471c0dcebbb6f6ad",
+          "prompt_bytes": 67447,
+          "coverage_source": "inline_diff"
+        },
+        "B": {
+          "prompt_sha256": "e91651fd24419a0f4fbf7de66572fe39ac60c85393347427d24b17a8ee760a75",
+          "prompt_bytes": 68672,
+          "coverage_source": "inline_diff"
+        },
+        "C": {
+          "prompt_sha256": "bcd5deb353546c86783bcdc381e3afe835d4463c6b5b78b86e53702a1fa7b04e",
+          "prompt_bytes": 76059,
+          "coverage_source": "inline_diff"
+        }
+      },
+      "evidence_bytes": 6594,
+      "assigned_diff_bytes": 49466,
+      "propositions": [
+        "W2-P1",
+        "W2-P2"
+      ]
+    },
+    {
+      "id": "W3",
+      "arms": {
+        "A": {
+          "prompt_sha256": "eed8daa1ae4d19b2a33ecb439439045da06853b31cecdcd5636c205bb6452ea0",
+          "prompt_bytes": 79140,
+          "coverage_source": "inline_diff"
+        },
+        "B": {
+          "prompt_sha256": "d8dee46f441289a5cf3b063bb1481cd48f64a05e194c8f7a9baa9e3cb02e4c6b",
+          "prompt_bytes": 80467,
+          "coverage_source": "inline_diff"
+        },
+        "C": {
+          "prompt_sha256": "79a38dbcc0c656abed466b17a24077e43b3bf98a3a34f23179b52b11193a816b",
+          "prompt_bytes": 87587,
+          "coverage_source": "inline_diff"
+        }
+      },
+      "evidence_bytes": 6020,
+      "assigned_diff_bytes": 61162,
+      "propositions": [
+        "W3-P1",
+        "W3-P2"
+      ]
+    },
+    {
+      "id": "W4",
+      "arms": {
+        "A": {
+          "prompt_sha256": "665422687113e6d431bc4514c0a133b3b8c04f17c01f0d09cff171cf100d987c",
+          "prompt_bytes": 29884,
+          "coverage_source": "inline_diff"
+        },
+        "B": {
+          "prompt_sha256": "25fef9936554cca5af2c96541326f22fb6196a2d6af471c433cc008275b617d4",
+          "prompt_bytes": 31129,
+          "coverage_source": "inline_diff"
+        },
+        "C": {
+          "prompt_sha256": "deebf65650c2cf5e313b2b94241582dda85ce15e3fed9651ebff2bc611384b7a",
+          "prompt_bytes": 35670,
+          "coverage_source": "inline_diff"
+        }
+      },
+      "evidence_bytes": 3925,
+      "assigned_diff_bytes": 22720,
+      "propositions": [
+        "W4-P1",
+        "W4-P2"
+      ]
+    },
+    {
+      "id": "W5",
+      "arms": {
+        "A": {
+          "prompt_sha256": "7a776b1727801fc4f95e04242f81ea1503078dfc4b275c35f4cfb677f52e4683",
+          "prompt_bytes": 26631,
+          "coverage_source": "inline_diff"
+        },
+        "B": {
+          "prompt_sha256": "3af40191a2952f46faa75e3d889591781b31192987819c1580606e22b9acc5fe",
+          "prompt_bytes": 27801,
+          "coverage_source": "inline_diff"
+        },
+        "C": {
+          "prompt_sha256": "d90c72061940568dfe2142f2c2b522736b08f2fc0f69819295fba6ec6ed3b8f8",
+          "prompt_bytes": 31545,
+          "coverage_source": "inline_diff"
+        }
+      },
+      "evidence_bytes": 3110,
+      "assigned_diff_bytes": 18523,
+      "propositions": [
+        "W5-P1",
+        "W5-P2"
+      ]
+    }
+  ],
+  "executions": 15,
+  "ok": true,
+  "problems": []
+}

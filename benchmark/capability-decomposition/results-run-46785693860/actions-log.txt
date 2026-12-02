@@ -1,0 +1,396 @@
+pilot_capability	Set up job	﻿2026-12-02T01:15:11.2411115Z Current runner version: '2.338.2'
+pilot_capability	Set up job	2026-12-02T01:15:11.2438672Z ##[group]Runner Image Provisioner
+pilot_capability	Set up job	2026-12-02T01:15:11.2439577Z Hosted Compute Agent
+pilot_capability	Set up job	2026-12-02T01:15:11.2440110Z Version: 20261111.635
+pilot_capability	Set up job	2026-12-02T01:15:11.2440688Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+pilot_capability	Set up job	2026-12-02T01:15:11.2441373Z Build Date: 2026-11-11T01:49:01Z
+pilot_capability	Set up job	2026-12-02T01:15:11.2442024Z Worker ID: {255500da-95ee-4425-a598-e4cbd88670c4}
+pilot_capability	Set up job	2026-12-02T01:15:11.2442780Z Region: us-east-1
+pilot_capability	Set up job	2026-12-02T01:15:11.2443315Z Cloud: AWS
+pilot_capability	Set up job	2026-12-02T01:15:11.2444090Z ##[endgroup]
+pilot_capability	Set up job	2026-12-02T01:15:11.2445683Z ##[group]Operating System
+pilot_capability	Set up job	2026-12-02T01:15:11.2446347Z Ubuntu
+pilot_capability	Set up job	2026-12-02T01:15:11.2446847Z 26.04.1
+pilot_capability	Set up job	2026-12-02T01:15:11.2447385Z LTS
+pilot_capability	Set up job	2026-12-02T01:15:11.2447887Z ##[endgroup]
+pilot_capability	Set up job	2026-12-02T01:15:11.2448426Z ##[group]Runner Image
+pilot_capability	Set up job	2026-12-02T01:15:11.2449417Z Image: ubuntu-26.04
+pilot_capability	Set up job	2026-12-02T01:15:11.2449963Z Version: 20261122.9.1
+pilot_capability	Set up job	2026-12-02T01:15:11.2451054Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261122.9/images/ubuntu/Ubuntu2604-Readme.md
+pilot_capability	Set up job	2026-12-02T01:15:11.2452801Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261122.9
+pilot_capability	Set up job	2026-12-02T01:15:11.2454101Z ##[endgroup]
+pilot_capability	Set up job	2026-12-02T01:15:11.2455198Z ##[group]GITHUB_TOKEN Permissions
+pilot_capability	Set up job	2026-12-02T01:15:11.2457698Z Contents: read
+pilot_capability	Set up job	2026-12-02T01:15:11.2458286Z Metadata: read
+pilot_capability	Set up job	2026-12-02T01:15:11.2458841Z ##[endgroup]
+pilot_capability	Set up job	2026-12-02T01:15:11.2461079Z Secret source: Actions
+pilot_capability	Set up job	2026-12-02T01:15:11.2462165Z Cache mode: write
+pilot_capability	Set up job	2026-12-02T01:15:11.2463070Z Prepare workflow directory
+pilot_capability	Set up job	2026-12-02T01:15:11.2801408Z Prepare all required actions
+pilot_capability	Set up job	2026-12-02T01:15:11.2876906Z Getting action download info
+pilot_capability	Set up job	2026-12-02T01:15:11.5476469Z Download action repository 'actions/checkout@v6' (SHA:d23441a48e516b6c34aea4fa41551a30e30af803)
+pilot_capability	Set up job	2026-12-02T01:15:12.8354180Z Download action repository 'actions/setup-node@v6' (SHA:249970729cb0ef3589644e2896645e5dc5ba9c38)
+pilot_capability	Set up job	2026-12-02T01:15:13.0199794Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+pilot_capability	Set up job	2026-12-02T01:15:13.4347404Z Complete job name: pilot_capability
+pilot_capability	Checkout pinned	﻿2026-12-02T01:15:13.5164328Z ##[group]Run actions/checkout@v6
+pilot_capability	Checkout pinned	2026-12-02T01:15:13.5165524Z with:
+pilot_capability	Checkout pinned	2026-12-02T01:15:13.5166361Z   ref: d6070a8ee7773206d5e386a5c8e357f5d4e22339
+pilot_capability	Checkout pinned	2026-12-02T01:15:13.5167348Z   fetch-depth: 0
+pilot_capability	Checkout pinned	2026-12-02T01:15:13.5168104Z   persist-credentials: false
+pilot_capability	Checkout pinned	2026-12-02T01:15:13.5168988Z   repository: Jiaze-Li/pr-bot
+pilot_capability	Checkout pinned	2026-12-02T01:15:13.5175122Z   token: ***
+pilot_capability	Checkout pinned	2026-12-02T01:15:13.5175889Z   ssh-strict: true
+pilot_capability	Checkout pinned	2026-12-02T01:15:13.5176621Z   ssh-user: git
+pilot_capability	Checkout pinned	2026-12-02T01:15:13.5177308Z   clean: true
+pilot_capability	Checkout pinned	2026-12-02T01:15:13.5178157Z   sparse-checkout-cone-mode: true
+pilot_capability	Checkout pinned	2026-12-02T01:15:13.5179019Z   fetch-tags: false
+pilot_capability	Checkout pinned	2026-12-02T01:15:13.5179811Z   show-progress: true
+pilot_capability	Checkout pinned	2026-12-02T01:15:13.5180565Z   lfs: false
+pilot_capability	Checkout pinned	2026-12-02T01:15:13.5181337Z   submodules: false
+pilot_capability	Checkout pinned	2026-12-02T01:15:13.5182156Z   set-safe-directory: true
+pilot_capability	Checkout pinned	2026-12-02T01:15:13.5183075Z   allow-unsafe-pr-checkout: false
+pilot_capability	Checkout pinned	2026-12-02T01:15:13.5184425Z ##[endgroup]
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3365816Z Syncing repository: Jiaze-Li/pr-bot
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3367105Z ##[group]Getting Git version info
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3367709Z Working directory is '/home/runner/work/pr-bot/pr-bot'
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3368316Z [command]/usr/bin/git version
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3388521Z git version 2.56.1
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3403912Z ##[endgroup]
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3412988Z Temporarily overriding HOME='/home/runner/work/_temp/6cd511ac-d47d-42af-80a6-f9de165cc52a' before making global git config changes
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3414052Z Adding repository directory to the temporary git global config as a safe directory
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3416965Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/pr-bot/pr-bot
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3511283Z Deleting the contents of '/home/runner/work/pr-bot/pr-bot'
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3513457Z ##[group]Determining repository object format
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3515079Z ##[endgroup]
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3515895Z ##[group]Initializing the repository
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3518192Z [command]/usr/bin/git init /home/runner/work/pr-bot/pr-bot
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3660249Z hint: Using 'master' as the name for the initial branch. This default branch name
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3661490Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3662250Z hint: to use in all of your new repositories, which will suppress this warning,
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3663034Z hint: call:
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3663411Z hint:
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3664242Z hint: 	git config --global init.defaultBranch <name>
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3664965Z hint:
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3665533Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3666387Z hint: 'development'. The just-created branch can be renamed via this command:
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3667118Z hint:
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3667601Z hint: 	git branch -m <name>
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3668147Z hint:
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3668686Z hint: Disable this message with "git config set advice.defaultBranchName false"
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3684548Z Initialized empty Git repository in /home/runner/work/pr-bot/pr-bot/.git/
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3691134Z [command]/usr/bin/git remote add origin https://github.com/Jiaze-Li/pr-bot
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3761977Z ##[endgroup]
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3763075Z ##[group]Disabling automatic garbage collection
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3763951Z [command]/usr/bin/git config --local gc.auto 0
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3785433Z ##[endgroup]
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3786264Z ##[group]Setting up auth
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3786774Z Removing SSH command configuration
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3791488Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.3829050Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.6281613Z Removing HTTP extra header
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.6288498Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.6314281Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.6489240Z Removing includeIf entries pointing to credentials config files
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.6495348Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.6521467Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.6697166Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-92583cc3-d4b9-4668-97d4-9e832f11ae1b.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.6726503Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/pr-bot/pr-bot/.git.path /home/runner/work/_temp/git-credentials-92583cc3-d4b9-4668-97d4-9e832f11ae1b.config
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.6749062Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/pr-bot/pr-bot/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-92583cc3-d4b9-4668-97d4-9e832f11ae1b.config
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.6774915Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-92583cc3-d4b9-4668-97d4-9e832f11ae1b.config
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.6797332Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-92583cc3-d4b9-4668-97d4-9e832f11ae1b.config
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.6824946Z ##[endgroup]
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.6825354Z ##[group]Fetching the repository
+pilot_capability	Checkout pinned	2026-12-02T01:15:17.6833234Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules origin +refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.2898983Z From https://github.com/Jiaze-Li/pr-bot
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.2900329Z  * [new branch]      archive/review-methodology-option2-pilot-2026-12-02 -> origin/archive/review-methodology-option2-pilot-2026-12-02
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.2901260Z  * [new branch]      archive/review-quality-2026-12-01 -> origin/archive/review-quality-2026-12-01
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.2901731Z  * [new branch]      main       -> origin/main
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.2902526Z  * [new branch]      research/review-capability-decomposition -> origin/research/review-capability-decomposition
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.2910165Z [command]/usr/bin/git rev-parse --verify --quiet d6070a8ee7773206d5e386a5c8e357f5d4e22339^{object}
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.2932515Z d6070a8ee7773206d5e386a5c8e357f5d4e22339
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.2941671Z ##[endgroup]
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.2942082Z ##[group]Determining the checkout info
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.2942575Z ##[endgroup]
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.2942957Z [command]/usr/bin/git sparse-checkout disable
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.2986132Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3007302Z ##[group]Checking out the ref
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3010088Z [command]/usr/bin/git checkout --progress --force d6070a8ee7773206d5e386a5c8e357f5d4e22339
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3135026Z Note: switching to 'd6070a8ee7773206d5e386a5c8e357f5d4e22339'.
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3135345Z 
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3135580Z You are in 'detached HEAD' state. You can look around, make experimental
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3136534Z changes and commit them, and you can discard any commits you make in this
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3136930Z state without impacting any branches by switching back to a branch.
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3137168Z 
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3137308Z If you want to create a new branch to retain commits you create, you may
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3137787Z do so (now or later) by using -c with the switch command. Example:
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3138042Z 
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3138194Z   git switch -c <new-branch-name>
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3138359Z 
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3138517Z Or undo this operation with:
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3138753Z 
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3138861Z   git switch -
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3139267Z 
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3139496Z Turn off this advice by setting config variable advice.detachedHead to false
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3139911Z 
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3140346Z HEAD is now at d6070a8 research(review): enforce price config and unknown-cost stop, align old-side snapshot, split blind scoring
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3145536Z ##[endgroup]
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3187343Z [command]/usr/bin/git log -1 --format=%H
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3205382Z d6070a8ee7773206d5e386a5c8e357f5d4e22339
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3215160Z ##[group]Removing auth
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3215578Z Removing SSH command configuration
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3216132Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3237012Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3420946Z Removing HTTP extra header
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3423779Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3446367Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3622574Z Removing includeIf entries pointing to credentials config files
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3625305Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3642689Z includeif.gitdir:/home/runner/work/pr-bot/pr-bot/.git.path
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3643465Z includeif.gitdir:/home/runner/work/pr-bot/pr-bot/.git/worktrees/*.path
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3644133Z includeif.gitdir:/github/workspace/.git.path
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3644583Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3651712Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/pr-bot/pr-bot/.git.path
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3668770Z /home/runner/work/_temp/git-credentials-92583cc3-d4b9-4668-97d4-9e832f11ae1b.config
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3675689Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/pr-bot/pr-bot/.git.path /home/runner/work/_temp/git-credentials-92583cc3-d4b9-4668-97d4-9e832f11ae1b.config
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3699399Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/pr-bot/pr-bot/.git/worktrees/*.path
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3714755Z /home/runner/work/_temp/git-credentials-92583cc3-d4b9-4668-97d4-9e832f11ae1b.config
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3720728Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/pr-bot/pr-bot/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-92583cc3-d4b9-4668-97d4-9e832f11ae1b.config
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3742698Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3759579Z /github/runner_temp/git-credentials-92583cc3-d4b9-4668-97d4-9e832f11ae1b.config
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3764097Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-92583cc3-d4b9-4668-97d4-9e832f11ae1b.config
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3787710Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3808996Z /github/runner_temp/git-credentials-92583cc3-d4b9-4668-97d4-9e832f11ae1b.config
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3813357Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-92583cc3-d4b9-4668-97d4-9e832f11ae1b.config
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.3835663Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.4016076Z Removing credentials config '/home/runner/work/_temp/git-credentials-92583cc3-d4b9-4668-97d4-9e832f11ae1b.config'
+pilot_capability	Checkout pinned	2026-12-02T01:15:18.4022076Z ##[endgroup]
+pilot_capability	Run actions/setup-node@v6	﻿2026-12-02T01:15:18.4226480Z ##[group]Run actions/setup-node@v6
+pilot_capability	Run actions/setup-node@v6	2026-12-02T01:15:18.4226786Z with:
+pilot_capability	Run actions/setup-node@v6	2026-12-02T01:15:18.4227014Z   node-version: 22
+pilot_capability	Run actions/setup-node@v6	2026-12-02T01:15:18.4227279Z   package-manager-cache: false
+pilot_capability	Run actions/setup-node@v6	2026-12-02T01:15:18.4227560Z   check-latest: false
+pilot_capability	Run actions/setup-node@v6	2026-12-02T01:15:18.4229343Z   token: ***
+pilot_capability	Run actions/setup-node@v6	2026-12-02T01:15:18.4229577Z ##[endgroup]
+pilot_capability	Run actions/setup-node@v6	2026-12-02T01:15:18.8251376Z Found in cache @ /opt/hostedtoolcache/node/22.23.5/x64
+pilot_capability	Run actions/setup-node@v6	2026-12-02T01:15:18.8254514Z ##[group]Environment details
+pilot_capability	Run actions/setup-node@v6	2026-12-02T01:15:22.6718278Z node: v22.23.5
+pilot_capability	Run actions/setup-node@v6	2026-12-02T01:15:22.6718999Z npm: 10.9.9
+pilot_capability	Run actions/setup-node@v6	2026-12-02T01:15:22.6719260Z yarn: 1.22.22
+pilot_capability	Run actions/setup-node@v6	2026-12-02T01:15:22.6719997Z ##[endgroup]
+pilot_capability	Run npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund --omit=dev	﻿2026-12-02T01:15:22.6822774Z ##[group]Run npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund --omit=dev
+pilot_capability	Run npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund --omit=dev	2026-12-02T01:15:22.6823461Z ^[[36;1mnpm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund --omit=dev^[[0m
+pilot_capability	Run npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund --omit=dev	2026-12-02T01:15:23.0424958Z shell: /usr/bin/bash -e {0}
+pilot_capability	Run npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund --omit=dev	2026-12-02T01:15:23.0425410Z ##[endgroup]
+pilot_capability	Run npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund --omit=dev	2026-12-02T01:15:28.3846107Z 
+pilot_capability	Run npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund --omit=dev	2026-12-02T01:15:28.3852694Z added 105 packages in 5s
+pilot_capability	Checkout pinned Transport-all case	﻿2026-12-02T01:15:28.4165047Z ##[group]Run actions/checkout@v6
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4165374Z with:
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4165625Z   repository: Jiaze-Li/Transport-all
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4165916Z   ref: 702e2426a4400489de7b51ae0807b328e42c5bb6
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4166245Z   fetch-depth: 0
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4166480Z   path: target-transport
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4166729Z   persist-credentials: false
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4168484Z   token: ***
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4168727Z   ssh-strict: true
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4168969Z   ssh-user: git
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4169191Z   clean: true
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4169427Z   sparse-checkout-cone-mode: true
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4169686Z   fetch-tags: false
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4169903Z   show-progress: true
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4170170Z   lfs: false
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4170390Z   submodules: false
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4170716Z   set-safe-directory: true
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4170983Z   allow-unsafe-pr-checkout: false
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4171235Z ##[endgroup]
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4814110Z Syncing repository: Jiaze-Li/Transport-all
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4823412Z ##[group]Getting Git version info
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4831919Z Working directory is '/home/runner/work/pr-bot/pr-bot/target-transport'
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4847409Z [command]/usr/bin/git version
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4878935Z git version 2.56.1
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4893779Z ##[endgroup]
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4904191Z Temporarily overriding HOME='/home/runner/work/_temp/92fdb5c2-5ef2-4328-9d12-1fc998abe0ae' before making global git config changes
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4905258Z Adding repository directory to the temporary git global config as a safe directory
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4907931Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/pr-bot/pr-bot/target-transport
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4935299Z ##[group]Determining repository object format
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4937392Z ##[endgroup]
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4937802Z ##[group]Initializing the repository
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4941721Z [command]/usr/bin/git init /home/runner/work/pr-bot/pr-bot/target-transport
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4973396Z hint: Using 'master' as the name for the initial branch. This default branch name
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4974331Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4974870Z hint: to use in all of your new repositories, which will suppress this warning,
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4975480Z hint: call:
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4975812Z hint:
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4976430Z hint: 	git config --global init.defaultBranch <name>
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4976895Z hint:
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4977479Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4978234Z hint: 'development'. The just-created branch can be renamed via this command:
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4978781Z hint:
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4979203Z hint: 	git branch -m <name>
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4979784Z hint:
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4980392Z hint: Disable this message with "git config set advice.defaultBranchName false"
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4981284Z Initialized empty Git repository in /home/runner/work/pr-bot/pr-bot/target-transport/.git/
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.4983076Z [command]/usr/bin/git remote add origin https://github.com/Jiaze-Li/Transport-all
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.5014676Z ##[endgroup]
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.5015308Z ##[group]Disabling automatic garbage collection
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.5017699Z [command]/usr/bin/git config --local gc.auto 0
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.5039771Z ##[endgroup]
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.5040412Z ##[group]Setting up auth
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.5041028Z Removing SSH command configuration
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.5045106Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.5072216Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.5283278Z Removing HTTP extra header
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.5284445Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.5309494Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.5487942Z Removing includeIf entries pointing to credentials config files
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.5492319Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.5520222Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.5728588Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-3a9722e8-79bc-4e9e-94d8-f0dfce2eb336.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.5758170Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/pr-bot/pr-bot/target-transport/.git.path /home/runner/work/_temp/git-credentials-3a9722e8-79bc-4e9e-94d8-f0dfce2eb336.config
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.5779682Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/pr-bot/pr-bot/target-transport/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-3a9722e8-79bc-4e9e-94d8-f0dfce2eb336.config
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.5800052Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/target-transport/.git.path /github/runner_temp/git-credentials-3a9722e8-79bc-4e9e-94d8-f0dfce2eb336.config
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.5827885Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/target-transport/.git/worktrees/*.path /github/runner_temp/git-credentials-3a9722e8-79bc-4e9e-94d8-f0dfce2eb336.config
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.5846952Z ##[endgroup]
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.5847481Z ##[group]Fetching the repository
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:28.5853485Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules origin +refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.2686086Z From https://github.com/Jiaze-Li/Transport-all
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.2686868Z  * [new branch]      Transport-FMR  -> origin/Transport-FMR
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.2687377Z  * [new branch]      Transport-MOKE -> origin/Transport-MOKE
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.2687909Z  * [new branch]      Transport-PPMS -> origin/Transport-PPMS
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.2688386Z  * [new branch]      Transport-RT   -> origin/Transport-RT
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.2688824Z  * [new branch]      docflow-state  -> origin/docflow-state
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.2689313Z  * [new branch]      main           -> origin/main
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.2697315Z [command]/usr/bin/git rev-parse --verify --quiet 702e2426a4400489de7b51ae0807b328e42c5bb6^{object}
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.2725941Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules origin 702e2426a4400489de7b51ae0807b328e42c5bb6
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5137852Z From https://github.com/Jiaze-Li/Transport-all
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5138651Z  * branch            702e2426a4400489de7b51ae0807b328e42c5bb6 -> FETCH_HEAD
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5146026Z [command]/usr/bin/git rev-parse --verify --quiet 702e2426a4400489de7b51ae0807b328e42c5bb6^{object}
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5167554Z 702e2426a4400489de7b51ae0807b328e42c5bb6
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5169865Z ##[endgroup]
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5170285Z ##[group]Determining the checkout info
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5171755Z ##[endgroup]
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5175662Z [command]/usr/bin/git sparse-checkout disable
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5204041Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5224166Z ##[group]Checking out the ref
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5227918Z [command]/usr/bin/git checkout --progress --force 702e2426a4400489de7b51ae0807b328e42c5bb6
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5452184Z Note: switching to '702e2426a4400489de7b51ae0807b328e42c5bb6'.
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5452742Z 
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5453019Z You are in 'detached HEAD' state. You can look around, make experimental
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5453820Z changes and commit them, and you can discard any commits you make in this
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5454661Z state without impacting any branches by switching back to a branch.
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5455000Z 
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5455296Z If you want to create a new branch to retain commits you create, you may
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5455929Z do so (now or later) by using -c with the switch command. Example:
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5456173Z 
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5456371Z   git switch -c <new-branch-name>
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5456593Z 
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5456745Z Or undo this operation with:
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5456918Z 
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5457018Z   git switch -
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5457157Z 
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5457402Z Turn off this advice by setting config variable advice.detachedHead to false
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5457633Z 
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5458141Z HEAD is now at 702e242 Merge pull request #8 from Jiaze-Li/ci/ppms-shared-baseline-20261130
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5459417Z ##[endgroup]
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5487893Z [command]/usr/bin/git log -1 --format=%H
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5506224Z 702e2426a4400489de7b51ae0807b328e42c5bb6
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5512842Z ##[group]Removing auth
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5513441Z Removing SSH command configuration
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5515939Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5538224Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5718965Z Removing HTTP extra header
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5721359Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5745659Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5918122Z Removing includeIf entries pointing to credentials config files
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5920431Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5937155Z includeif.gitdir:/home/runner/work/pr-bot/pr-bot/target-transport/.git.path
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5938025Z includeif.gitdir:/home/runner/work/pr-bot/pr-bot/target-transport/.git/worktrees/*.path
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5938623Z includeif.gitdir:/github/workspace/target-transport/.git.path
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5939133Z includeif.gitdir:/github/workspace/target-transport/.git/worktrees/*.path
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5944199Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/pr-bot/pr-bot/target-transport/.git.path
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5959894Z /home/runner/work/_temp/git-credentials-3a9722e8-79bc-4e9e-94d8-f0dfce2eb336.config
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5967065Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/pr-bot/pr-bot/target-transport/.git.path /home/runner/work/_temp/git-credentials-3a9722e8-79bc-4e9e-94d8-f0dfce2eb336.config
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.5989540Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/pr-bot/pr-bot/target-transport/.git/worktrees/*.path
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.6004714Z /home/runner/work/_temp/git-credentials-3a9722e8-79bc-4e9e-94d8-f0dfce2eb336.config
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.6011190Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/pr-bot/pr-bot/target-transport/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-3a9722e8-79bc-4e9e-94d8-f0dfce2eb336.config
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.6036306Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/target-transport/.git.path
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.6052213Z /github/runner_temp/git-credentials-3a9722e8-79bc-4e9e-94d8-f0dfce2eb336.config
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.6056703Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/target-transport/.git.path /github/runner_temp/git-credentials-3a9722e8-79bc-4e9e-94d8-f0dfce2eb336.config
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.6078095Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/target-transport/.git/worktrees/*.path
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.6093034Z /github/runner_temp/git-credentials-3a9722e8-79bc-4e9e-94d8-f0dfce2eb336.config
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.6098230Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/target-transport/.git/worktrees/*.path /github/runner_temp/git-credentials-3a9722e8-79bc-4e9e-94d8-f0dfce2eb336.config
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.6120495Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.6299682Z Removing credentials config '/home/runner/work/_temp/git-credentials-3a9722e8-79bc-4e9e-94d8-f0dfce2eb336.config'
+pilot_capability	Checkout pinned Transport-all case	2026-12-02T01:15:30.6306202Z ##[endgroup]
+pilot_capability	Offline preflight	﻿2026-12-02T01:15:30.6393371Z ##[group]Run node benchmark/capability-decomposition/diagnose.mjs preflight --transport target-transport --prbot . --work diag-work > /dev/null
+pilot_capability	Offline preflight	2026-12-02T01:15:30.6394358Z ^[[36;1mnode benchmark/capability-decomposition/diagnose.mjs preflight --transport target-transport --prbot . --work diag-work > /dev/null^[[0m
+pilot_capability	Offline preflight	2026-12-02T01:15:30.6425457Z shell: /usr/bin/bash -e {0}
+pilot_capability	Offline preflight	2026-12-02T01:15:30.6425754Z ##[endgroup]
+pilot_capability	Run 15-execution pilot (DeepSeek, no fallback, no retry)	﻿2026-12-02T01:15:31.7970497Z ##[group]Run node benchmark/capability-decomposition/diagnose.mjs run --transport target-transport --prbot . --work diag-work --out diag-out
+pilot_capability	Run 15-execution pilot (DeepSeek, no fallback, no retry)	2026-12-02T01:15:31.7971370Z ^[[36;1mnode benchmark/capability-decomposition/diagnose.mjs run --transport target-transport --prbot . --work diag-work --out diag-out^[[0m
+pilot_capability	Run 15-execution pilot (DeepSeek, no fallback, no retry)	2026-12-02T01:15:31.8002703Z shell: /usr/bin/bash -e {0}
+pilot_capability	Run 15-execution pilot (DeepSeek, no fallback, no retry)	2026-12-02T01:15:31.8002992Z env:
+pilot_capability	Run 15-execution pilot (DeepSeek, no fallback, no retry)	2026-12-02T01:15:31.8003209Z   BENCHMARK_LIVE: 1
+pilot_capability	Run 15-execution pilot (DeepSeek, no fallback, no retry)	2026-12-02T01:15:31.8003530Z   DIAGNOSIS_APPROVAL: RUN-CAPABILITY-DIAGNOSIS-15-EXECUTIONS
+pilot_capability	Run 15-execution pilot (DeepSeek, no fallback, no retry)	2026-12-02T01:15:31.8004448Z   OPENCODE_GO_API_KEY: ***
+pilot_capability	Run 15-execution pilot (DeepSeek, no fallback, no retry)	2026-12-02T01:15:31.8004764Z   DEEPSEEK_INPUT_PRICE_PER_MTOK: 0.3
+pilot_capability	Run 15-execution pilot (DeepSeek, no fallback, no retry)	2026-12-02T01:15:31.8005034Z   DEEPSEEK_OUTPUT_PRICE_PER_MTOK: 1.2
+pilot_capability	Run 15-execution pilot (DeepSeek, no fallback, no retry)	2026-12-02T01:15:31.8005323Z   DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK: 0.006
+pilot_capability	Run 15-execution pilot (DeepSeek, no fallback, no retry)	2026-12-02T01:15:31.8005594Z ##[endgroup]
+pilot_capability	Run 15-execution pilot (DeepSeek, no fallback, no retry)	2026-12-02T02:05:09.4806912Z {"executed":15,"planned":15,"stopped":null,"nominal_cost_usd_known":0.82560132}
+pilot_capability	Run actions/upload-artifact@v4	﻿2026-12-02T02:05:09.4924946Z ##[group]Run actions/upload-artifact@v4
+pilot_capability	Run actions/upload-artifact@v4	2026-12-02T02:05:09.4925362Z with:
+pilot_capability	Run actions/upload-artifact@v4	2026-12-02T02:05:09.4925608Z   name: capability-diagnosis-15-executions
+pilot_capability	Run actions/upload-artifact@v4	2026-12-02T02:05:09.4925875Z   path: diag-out
+pilot_capability	Run actions/upload-artifact@v4	2026-12-02T02:05:09.4926155Z   retention-days: 90
+pilot_capability	Run actions/upload-artifact@v4	2026-12-02T02:05:09.4926408Z   if-no-files-found: warn
+pilot_capability	Run actions/upload-artifact@v4	2026-12-02T02:05:09.4926660Z   compression-level: 6
+pilot_capability	Run actions/upload-artifact@v4	2026-12-02T02:05:09.4926891Z   overwrite: false
+pilot_capability	Run actions/upload-artifact@v4	2026-12-02T02:05:09.4927112Z   include-hidden-files: false
+pilot_capability	Run actions/upload-artifact@v4	2026-12-02T02:05:09.4927374Z ##[endgroup]
+pilot_capability	Run actions/upload-artifact@v4	2026-12-02T02:05:09.6164502Z (node:4076) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+pilot_capability	Run actions/upload-artifact@v4	2026-12-02T02:05:09.6165220Z (Use `node --trace-deprecation ...` to show where the warning was created)
+pilot_capability	Run actions/upload-artifact@v4	2026-12-02T02:05:09.6246322Z With the provided path, there will be 20 files uploaded
+pilot_capability	Run actions/upload-artifact@v4	2026-12-02T02:05:09.6246954Z Artifact name is valid!
+pilot_capability	Run actions/upload-artifact@v4	2026-12-02T02:05:09.6247340Z Root directory input is valid!
+pilot_capability	Run actions/upload-artifact@v4	2026-12-02T02:05:10.0288205Z Beginning upload of artifact content to blob storage
+pilot_capability	Run actions/upload-artifact@v4	2026-12-02T02:05:10.1909797Z (node:4076) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+pilot_capability	Run actions/upload-artifact@v4	2026-12-02T02:05:10.2783298Z Uploaded bytes 381671
+pilot_capability	Run actions/upload-artifact@v4	2026-12-02T02:05:10.2984740Z Finished uploading artifact content to blob storage!
+pilot_capability	Run actions/upload-artifact@v4	2026-12-02T02:05:10.2985802Z SHA256 digest of uploaded artifact zip is 8670cc4054886b7a133ee85f36ec45ad3874ec3d8ac254554094d956ac21724b
+pilot_capability	Run actions/upload-artifact@v4	2026-12-02T02:05:10.2986400Z Finalizing artifact upload
+pilot_capability	Run actions/upload-artifact@v4	2026-12-02T02:05:10.6235823Z Artifact capability-diagnosis-15-executions.zip successfully finalized. Artifact ID 15560923611
+pilot_capability	Run actions/upload-artifact@v4	2026-12-02T02:05:10.6236667Z Artifact capability-diagnosis-15-executions has been successfully uploaded! Final size is 381671 bytes. Artifact ID is 15560923611
+pilot_capability	Run actions/upload-artifact@v4	2026-12-02T02:05:10.6241075Z Artifact download URL: https://github.com/Jiaze-Li/pr-bot/actions/runs/46785693860/artifacts/15560923611
+pilot_capability	Post Checkout pinned Transport-all case	﻿2026-12-02T02:05:10.6512129Z Post job cleanup.
+pilot_capability	Post Checkout pinned Transport-all case	2026-12-02T02:05:10.7192638Z [command]/usr/bin/git version
+pilot_capability	Post Checkout pinned Transport-all case	2026-12-02T02:05:10.7223064Z git version 2.56.1
+pilot_capability	Post Checkout pinned Transport-all case	2026-12-02T02:05:10.7249526Z Temporarily overriding HOME='/home/runner/work/_temp/37afebda-bc3e-49f7-b4c5-315d719a4b6f' before making global git config changes
+pilot_capability	Post Checkout pinned Transport-all case	2026-12-02T02:05:10.7250590Z Adding repository directory to the temporary git global config as a safe directory
+pilot_capability	Post Checkout pinned Transport-all case	2026-12-02T02:05:10.7253257Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/pr-bot/pr-bot/target-transport
+pilot_capability	Post Checkout pinned Transport-all case	2026-12-02T02:05:10.7277892Z Removing SSH command configuration
+pilot_capability	Post Checkout pinned Transport-all case	2026-12-02T02:05:10.7282946Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+pilot_capability	Post Checkout pinned Transport-all case	2026-12-02T02:05:10.7308059Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+pilot_capability	Post Checkout pinned Transport-all case	2026-12-02T02:05:10.7495323Z Removing HTTP extra header
+pilot_capability	Post Checkout pinned Transport-all case	2026-12-02T02:05:10.7496962Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+pilot_capability	Post Checkout pinned Transport-all case	2026-12-02T02:05:10.7531931Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+pilot_capability	Post Checkout pinned Transport-all case	2026-12-02T02:05:10.7717223Z Removing includeIf entries pointing to credentials config files
+pilot_capability	Post Checkout pinned Transport-all case	2026-12-02T02:05:10.7724642Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+pilot_capability	Post Checkout pinned Transport-all case	2026-12-02T02:05:10.7757036Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+pilot_capability	Post Run actions/setup-node@v6	﻿2026-12-02T02:05:10.8040271Z Post job cleanup.
+pilot_capability	Post Checkout pinned	﻿2026-12-02T02:05:10.9039628Z Post job cleanup.
+pilot_capability	Post Checkout pinned	2026-12-02T02:05:10.9704896Z [command]/usr/bin/git version
+pilot_capability	Post Checkout pinned	2026-12-02T02:05:10.9735029Z git version 2.56.1
+pilot_capability	Post Checkout pinned	2026-12-02T02:05:10.9761180Z Temporarily overriding HOME='/home/runner/work/_temp/14cab21d-0eea-4d30-ad8c-3265cdb4bb7f' before making global git config changes
+pilot_capability	Post Checkout pinned	2026-12-02T02:05:10.9762123Z Adding repository directory to the temporary git global config as a safe directory
+pilot_capability	Post Checkout pinned	2026-12-02T02:05:10.9765083Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/pr-bot/pr-bot
+pilot_capability	Post Checkout pinned	2026-12-02T02:05:10.9788670Z Removing SSH command configuration
+pilot_capability	Post Checkout pinned	2026-12-02T02:05:10.9792916Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+pilot_capability	Post Checkout pinned	2026-12-02T02:05:10.9816671Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+pilot_capability	Post Checkout pinned	2026-12-02T02:05:11.0038710Z Removing HTTP extra header
+pilot_capability	Post Checkout pinned	2026-12-02T02:05:11.0042419Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+pilot_capability	Post Checkout pinned	2026-12-02T02:05:11.0104928Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+pilot_capability	Post Checkout pinned	2026-12-02T02:05:11.0318951Z Removing includeIf entries pointing to credentials config files
+pilot_capability	Post Checkout pinned	2026-12-02T02:05:11.0324223Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+pilot_capability	Post Checkout pinned	2026-12-02T02:05:11.0345252Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+pilot_capability	Complete job	﻿2026-12-02T02:05:11.0644242Z Cleaning up orphan processes
+pilot_capability	Complete job	2026-12-02T02:05:11.0901874Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

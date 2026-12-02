@@ -1,0 +1,139 @@
+[
+  {
+    "execution": 2,
+    "workload": "W1",
+    "arm": "B",
+    "verdicts": [
+      {
+        "proposition": "W1-P1",
+        "verdict": "HOLDS",
+        "line": "W1-P1 HOLDS - transport/ppms/ui/theme.py:785-801 (finite_series and all_rows are rebuilt with the voltage scale, y_label is annotated, and drawing continues; equivalence to the pre-change helper is supported by the unchanged assertions in Other-files/test_ppms_two_panels.py:130 and Other-files/test_"
+      },
+      {
+        "proposition": "W1-P2",
+        "verdict": "HOLDS",
+        "line": "W1-P2 HOLDS - transport/ppms/ui/theme.py:812-830 (symmetric_x_extent, then angle_x_range with the unequal-endpoints guard, then x_range with expand_limits=False, then plain nice_linear_ticks; Other-files/test_angle_plot_xlim.py:68-97 exercises each branch and was not weakened)."
+      }
+    ]
+  },
+  {
+    "execution": 3,
+    "workload": "W1",
+    "arm": "C",
+    "verdicts": [
+      {
+        "proposition": "W1-P1",
+        "verdict": "HOLDS",
+        "line": "W1-P1 HOLDS - transport/ppms/ui/theme.py:785-809 (identical to base app.py:6309-6322; rescale completes and drawing proceeds to axis/series rendering at theme.py:810-970)"
+      },
+      {
+        "proposition": "W1-P2",
+        "verdict": "HOLDS",
+        "line": "W1-P2 HOLDS - transport/ppms/ui/theme.py:812-830 (branch order and arguments identical to base app.py:6328-6337)"
+      }
+    ]
+  },
+  {
+    "execution": 4,
+    "workload": "W2",
+    "arm": "B",
+    "verdicts": [
+      {
+        "proposition": "W2-P1",
+        "verdict": "UNDETERMINED",
+        "line": "W2-P1 UNDETERMINED - transport/ppms/state.py:70-88 constructs the 6221 with safe_off_commands=('SOUR:WAVE:ABOR','OUTP OFF') and the 2400 with (':OUTP OFF',), applied in order by SafeVisaIdentityController.connect/safe_output_off (transport/ppms/controllers/visa.py:346-353, 376-389). Unchanged regres"
+      },
+      {
+        "proposition": "W2-P2",
+        "verdict": "HOLDS",
+        "line": "W2-P2 HOLDS - transport/ppms/engine/planning.py:241 delegates to validate_transport_scan_settings with max_abs_current_a=K6221_MAX_ABS_CURRENT_A (0.105), min/max compliance 0.1/105 V and valid_sr830_keys=PPMS_SR830_KEYS (transport/common/validation.py:24-98), which reproduces the pre-extraction refe"
+      }
+    ]
+  },
+  {
+    "execution": 5,
+    "workload": "W2",
+    "arm": "C",
+    "verdicts": [
+      {
+        "proposition": "W2-P1",
+        "verdict": "VIOLATED",
+        "line": "W2-P1 VIOLATED - safe-target/transport/ppms/state.py:75 (vs base-target/transport/ppms/app.py:5271): the new 6221 controller is built with safe_off_commands=(\"SOUR:WAVE:ABOR\", \"OUTP OFF\"), dropping the pre-change \"CURR 0\", and that tuple is the sole source for safe_output_off/connect safe-off (contr"
+      },
+      {
+        "proposition": "W2-P2",
+        "verdict": "HOLDS",
+        "line": "W2-P2 HOLDS - safe-target/transport/ppms/engine/planning.py:241-265 is a token-for-token relocation of base-target/transport/ppms/app.py:3067-3082 (same defaults, same keyword forwarding, same K6221 bounds and valid_sr830_keys), so accept/reject behavior and error text are unchanged."
+      }
+    ]
+  },
+  {
+    "execution": 7,
+    "workload": "W3",
+    "arm": "C",
+    "verdicts": []
+  },
+  {
+    "execution": 9,
+    "workload": "W3",
+    "arm": "B",
+    "verdicts": []
+  },
+  {
+    "execution": 11,
+    "workload": "W4",
+    "arm": "C",
+    "verdicts": []
+  },
+  {
+    "execution": 12,
+    "workload": "W4",
+    "arm": "B",
+    "verdicts": [
+      {
+        "proposition": "W4-P1",
+        "verdict": "VIOLATED",
+        "line": "W4-P1 VIOLATED - scripts/provider-common.mjs:88 (with scripts/deepseek-provider.mjs:74-78): `estimateCostUsd` bills `output_tokens + thoughts_tokens`, but DeepSeek reports `completion_tokens_details.reasoning_tokens` as a *breakdown already included* in `completion_tokens` (the repo's own fixture sh"
+      },
+      {
+        "proposition": "W4-P2",
+        "verdict": "HOLDS",
+        "line": "W4-P2 HOLDS - scripts/provider-common.mjs:89-91 vs scripts/deepseek-provider.mjs:71-75: `prompt_cache_hit_tokens` (or `prompt_tokens_details.cached_tokens`) is accumulated into `cache_read_input_tokens`, and the formula bills `max(0, input - cached)` at the input price and the cached remainder at th"
+      }
+    ]
+  },
+  {
+    "execution": 13,
+    "workload": "W5",
+    "arm": "B",
+    "verdicts": [
+      {
+        "proposition": "W5-P1",
+        "verdict": "HOLDS",
+        "line": "W5-P1 HOLDS - scripts/update-opencode-model.mjs:12-22: the regex is fully anchored (`^deepseek-v([1-9]\\d{0,2}(\\.(0|[1-9]\\d{0,2})){0,2})-flash$`), so preview/alpha/beta suffixes, `latest`, zero-padded components and trailing newlines are rejected; compareFlash compares the zero-padded numeric tuple c"
+      },
+      {
+        "proposition": "W5-P2",
+        "verdict": "HOLDS",
+        "line": "W5-P2 HOLDS - scripts/update-opencode-model.mjs:82-90: candidate must be strictly newer (line 83, compareFlash also rejects non-Flash IDs), the exact line pattern must match exactly once and be byte-identical to the expected current definition (line 86), otherwise it throws; only that one line is re"
+      }
+    ]
+  },
+  {
+    "execution": 15,
+    "workload": "W5",
+    "arm": "C",
+    "verdicts": [
+      {
+        "proposition": "W5-P1",
+        "verdict": "HOLDS",
+        "line": "W5-P1 HOLDS - scripts/update-opencode-model.mjs:13 restricts ids to ^deepseek-v<major[.minor[.patch]]>-flash with no leading zeros and exact full-string match, and :14/:20 pad to three numeric components and compare (major, minor, patch) numerically (v5 == v5.0 -> 0, v4.10 > v4.2)."
+      },
+      {
+        "proposition": "W5-P2",
+        "verdict": "HOLDS",
+        "line": "W5-P2 HOLDS - scripts/update-opencode-model.mjs:83-89 requires a strictly newer candidate, requires exactly one match of the pinned-line regex (:85), requires that match to be byte-identical to the expected current value (:86), and replaces only that single line; tests at tests/update-opencode-model"
+      }
+    ]
+  }
+]
