@@ -1,0 +1,91 @@
+# One-shot research only. Do not merge this workflow into main.
+name: Deterministic verification pilot
+
+on:
+  push:
+    branches: [research/deterministic-validation-pilot]
+    paths: [.github/workflows/deterministic-validation-pilot.yml]
+
+permissions: {}
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Scan pinned public source without importing or executing application
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONUTF8=1
+          work="$(mktemp -d)"
+          python3 -m venv "$work/tools"
+          "$work/tools/bin/pip" install --disable-pip-version-check --no-cache-dir ruff==0.11.13 pyright==1.1.402
+          "$work/tools/bin/ruff" --version
+          "$work/tools/bin/pyright" --version
+          for ref in 6806f07289a5eaffcfe2f7ab9435760c9caa40ca 702e2426a4400489de7b51ae0807b328e42c5bb6; do
+            dir="$work/$ref"
+            git init --quiet "$dir"
+            git -C "$dir" fetch --quiet --depth=1 https://github.com/nbb2026/Transport-all.git "$ref"
+            git -C "$dir" checkout --quiet --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$ref"
+            echo "=== EXACT SOURCE $ref ==="
+            cat > "$dir/pilot-pyright.json" <<'JSON'
+          {
+            "include": ["transport", "Transport_PPMS.py", "Other-files"],
+            "pythonVersion": "3.11",
+            "typeCheckingMode": "off",
+            "reportUndefinedVariable": "error",
+            "reportUnboundVariable": "error",
+            "reportPossiblyUnboundVariable": "error"
+          }
+          JSON
+            set +e
+            "$work/tools/bin/ruff" check --isolated --no-cache --target-version py311 --select F821,F823 --output-format json "$dir/transport" "$dir/Transport_PPMS.py" "$dir/Other-files" > "$dir/ruff.json"
+            ruff_rc=$?
+            "$work/tools/bin/pyright" --project "$dir/pilot-pyright.json" --outputjson > "$dir/pyright.json"
+            pyright_rc=$?
+            set -e
+            echo "Exit status: Ruff=$ruff_rc Pyright=$pyright_rc"
+            test "$ruff_rc" -le 1 && test "$pyright_rc" -le 1
+            python3 - "$dir" "$ref" <<'PY'
+          import ast, json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          ref = sys.argv[2]
+          for tool in ("ruff", "pyright"):
+              data = json.loads((root / (tool + ".json")).read_text())
+              rows = data if tool == "ruff" else data["generalDiagnostics"]
+              print(tool, "total diagnostics", len(rows))
+              for row in rows:
+                  if tool == "ruff":
+                      path = row["filename"]
+                      line = row["location"]["row"]
+                      rule = row["code"]
+                  else:
+                      path = row["file"]
+                      line = row["range"]["start"]["line"] + 1
+                      rule = row.get("rule", "?")
+                  print(tool, pathlib.Path(path).relative_to(root), line, rule, row["message"])
+          # Known-answer follow-up only: extract the actual frozen literals from AST.
+          # No application imports, formal suite execution, instruments or product edits.
+          src = root / ("transport/ppms/app.py" if ref.startswith("6806f07") else "transport/ppms/state.py")
+          tree = ast.parse(src.read_text(encoding="utf-8"))
+          values = []
+          for node in ast.walk(tree):
+              if not isinstance(node, ast.Dict):
+                  continue
+              for key, val in zip(node.keys, node.values):
+                  if not (isinstance(key, ast.Constant) and key.value == "6221" and isinstance(val, ast.Call)):
+                      continue
+                  cmd = next((kw.value for kw in val.keywords if kw.arg == "safe_off_commands"), None)
+                  if cmd is None and len(val.args) >= 4:
+                      cmd = val.args[3]
+                  if cmd is not None and isinstance(cmd, ast.Tuple):
+                      values.append((cmd.lineno, ast.literal_eval(cmd)))
+          print("GT-06 exact AST literal candidates:", values)
+          if len(values) != 1:
+              raise SystemExit("GT-06 literal extraction ambiguous")
+          expected = ("SOUR:WAVE:ABOR", "CURR 0", "OUTP OFF")
+          print("GT-06 pinned behavior invariant:", "PASS" if values[0][1] == expected else "FAIL")
+          PY
+          done
