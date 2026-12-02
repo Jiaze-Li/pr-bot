@@ -1,8 +1,43 @@
-# Review Capability Decomposition: Diagnostic Design (offline, pre-approval)
+# Review Capability Decomposition: Diagnostic Design and Closure
 
-> **Status: PREPARED, NOT AUTHORIZED.** Nothing here has been run on a model. No production file, configuration, contract, workflow or scheduler changed (verified against `main@6d05305`, see §7). A paid execution needs the user's approval of the exact manifest and budget in §6.
+> **Status: CLOSED. No-Go / unclear signal; no task decomposition is deployed and no further proposition/evidence experiment of this kind is planned.** This is not proof that missed defects are unfixable, that evidence organisation is worthless, or that model strength does not matter. Production `scripts/`, configuration, result contract and workflows are unchanged (verified against `main@6d05305`).
 >
-> Task and boundaries: [review-capability-decomposition-task.md](review-capability-decomposition-task.md). Prior evidence: [#140](../benchmark/review-quality/CLOSURE.md) and [#143](review-methodology-design.md) (Option 2 not deployed).
+> The executed runner `diagnose.mjs`, its dedicated test, the task statement and the complete run records are retained in the [pinned archive `c7d1e33`](https://github.com/Jiaze-Li/pr-bot/tree/c7d1e338ab6e0dcedba5a8037bce853394eefbb8/benchmark/capability-decomposition) (branch `archive/review-capability-decomposition-pilot-2026-12-02`); they are deliberately not carried on main. On main stay this document and the frozen sample definition (`frozen.json`, `ground-truth.json`, `requirements/`), which a same-sample external comparison (§9) can reuse. Earlier evidence: [#140](../benchmark/review-quality/CLOSURE.md), [#143](review-methodology-design.md).
+>
+> Sections 1-8 are the pre-run design as it was frozen; §9 is the closure. Paths in §2.4 and §6-§7 that name `diagnose.mjs` or the test refer to the archive.
+
+## 9. Closure (executed once, 15 of 15 executions)
+
+**Run.** [Actions run 46785693860](https://github.com/Jiaze-Li/pr-bot/actions/runs/46785693860) (Artifact 15560923611), experiment code `d6070a8`, temporary workflow `cf58899` (removed in `dfb6a30`), `deepseek-v4.1-flash`, effort high, no fallback or retry, 5 workloads x 3 arms, known nominal cost 0.826 USD, no early stop. Complete raw records, blind export and key, original independent scoring, Actions log and provenance SHAs: [`results-run-46785693860`](https://github.com/Jiaze-Li/pr-bot/tree/c7d1e338ab6e0dcedba5a8037bce853394eefbb8/benchmark/capability-decomposition/results-run-46785693860). The scoring was done by a reader that did not see the unblind key; the frozen ground truth was not changed after the run.
+
+| | A baseline | B + propositions | C + propositions + evidence |
+| --- | --- | --- | --- |
+| Root cause identified (of 4 defect targets) | 1 (W3) | 1 (W4) | 1 (W2) |
+| Correct severity among those | 1 | 1 | 0 (W2-C reported P1, frozen P2) |
+| Technical failure (malformed, no parse) | 1 (W4) | 0 | 2 (W3, W4) |
+| Verified false positive on the 6 correct-behavior controls | 0 | 0 | 0 |
+
+Counts are one execution per cell: a difference of one target is not a signal and none of these is a rate. W5 (candidate clean control) produced no finding in any arm.
+
+**What the records support.**
+- Across #140, #143 and #144 the shared misses stay at 0-1 of 4-8 targets whatever was varied (model, effort, old-code access, propositions, evidence). This sample consists of **known missed defects**, chosen because they were missed; it measures the hard tail and must not be read as recall or precision on ordinary PRs, which this work did not measure.
+- W1 (local variable error): the model said the behavior holds in B and C although the proposition named it and the old and new code were in the prompt (C inline pack). This is evidence of a reasoning or attention failure on that sample, not evidence of a capability ceiling.
+- W2: C found that the new 6221 safe-off tuple lost `CURR 0` but rated it P1 (frozen P2). B answered UNDETERMINED, noting that the old-side file could not be searched; A reported nothing.
+- W3: found only by A (P2, wrong module patched); B reported an unrelated P3 and its partial coverage left W3-P1 unreported; C failed to deliver.
+- W4: the severity-sensitive case was found at the frozen severity only in B (P2); A and C failed to deliver.
+- C's two delivery failures limit the overall comparison: C's result cannot be read as "evidence does not help".
+
+**Failure records (facts only).** W3-C: the schema validator rejected `$.findings[0].failure_path_note is not allowed` (extra field), final turn HTTP 200, `finish_reason` stop, no format repair. W4-A and W4-C: format repair ran and failed `$.findings[0].failure_path is longer than 600`, repair turn HTTP 200, `finish_reason` stop. These two prompts (29.9 KB and 35.7 KB) are among the shortest in the set, and W4-B ran format repair and succeeded, so the failures are not explained by prompt length. Whether the rejected outputs contained valid findings was not inspected and is not assumed. Structured-result delivery reliability is a separate engineering problem and is not addressed here.
+
+**Limits.** One model and effort, one run per cell, historical known-miss cases (W1-W4 also served #143), oracle-assisted B/C, incomplete coverage reports in W3-B and W2-C (partial findings were still scored), no rate or ranking, no claim about automatic proposition or evidence generation.
+
+**Not done and not decided.** No production change, no new paid call, no new framework.
+
+## 10. Next stage (separate candidate study, not part of this PR)
+
+1. Survey Codex's official native review, public technical work and tool/execution mechanisms, and design a minimal external comparison on the same historical samples; only then decide whether to compare stronger models and native review frameworks. Static or dynamic verification stays an optional route; a Codex failure is not a reason to lower the standard.
+2. Structured-result delivery reliability (malformed output, over-long fields, extra fields) is its own engineering task.
+3. Retrospective value of real PR reviews (what the bot's findings and silences were worth) is a separate product question and does not replace the missed-defect study.
 
 ## 1. What this study decides
 
@@ -121,8 +156,8 @@ Reading C versus B, B versus A, as asked in the task: if C succeeds where B fail
 | W4 | 22720 | 3925 | 29884 | 31129 | 35670 |
 | W5 | 18523 | 3110 | 26631 | 27801 | 31545 |
 
-`tests/review-capability-decomposition.test.mjs` covers the same properties with synthetic inputs and fake runners (execution order, no retry, stop rules, unknown cost, live refusal, blind export), and runs the real preflight when `CAPDECOMP_TRANSPORT` points at a Transport-all checkout. Not verified offline: that the live executor's tool-event capture works against the real DeepSeek endpoint (only its configuration path was exercised, which fails closed without a key), and that the evidence packs are readable to the model.
+The archived `tests/review-capability-decomposition.test.mjs` covered the same properties with synthetic inputs and fake runners (execution order, no retry, stop rules, unknown cost, live refusal, blind export), and runs the real preflight when `CAPDECOMP_TRANSPORT` points at a Transport-all checkout. Not verified offline: that the live executor's tool-event capture works against the real DeepSeek endpoint (only its configuration path was exercised, which fails closed without a key), and that the evidence packs are readable to the model.
 
-## 8. Follow-up candidates (only if the data call for them)
+## 8. Follow-up candidates (pre-run list; superseded by §10)
 
 Test-protection and cross-module lifecycle cases (`GT-07`, `GT-03`/`GT-04` with verified segment coverage); an independent severity-adjudication diagnostic; a second model/effort for the strongest pattern; automatic proposition derivation only if B beats A *and* the propositions turn out to be derivable without an oracle. No deterministic-analysis platform, call graph, multi-agent flow or scheduler is proposed.
