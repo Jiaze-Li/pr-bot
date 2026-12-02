@@ -1,0 +1,5 @@
+(version 1)
+(allow default)
+(deny file-write*)
+(allow file-write* (subpath "/private/tmp/claude-501") (subpath "/private/var/folders") (subpath "/dev") (subpath "/Users/jack/.local/share/opencode") (subpath "/Users/jack/.local/state/opencode") (subpath "/Users/jack/.cache/opencode") (subpath "/Users/jack/.config/opencode"))
+(deny file-read* (subpath "/Users/jack/.ssh") (subpath "/Users/jack/.aws") (subpath "/Users/jack/.config/gh") (subpath "/Users/jack/.gnupg") (subpath "/Users/jack/.claude") (subpath "/Users/jack/.codex") (subpath "/Users/jack/.gemini"))
