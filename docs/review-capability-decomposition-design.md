@@ -57,7 +57,7 @@ Sufficiency is checked mechanically (the frozen decisive text of each target and
 
 ### 2.4 Minimal observation per execution
 
-Saved per execution (not the model's private reasoning): the exact prompt and hash, structured result (summary with verdict lines, findings, coverage), **every tool call with its inputs** (Read file/from/to, Grep/Glob patterns, status) from the gateway log, resolved model/requested effort, turns, per-turn timing and final-turn duration and reasoning tokens where the provider reports them, nominal cost (`null` when unknown, never 0), duplicate reads, parse/error kind. Raw records are exported blind (shuffled, arm removed, key stored separately) for independent scoring.
+Saved per execution (not the model's private reasoning): the exact prompt and hash, structured result (summary with verdict lines, findings, coverage), **every tool call with its inputs** (Read file/from/to, Grep/Glob patterns, status) from the gateway log, resolved model/requested effort, turns, per-turn timing and final-turn duration and reasoning tokens where the provider reports them, nominal cost (`null` when unknown, never 0), duplicate reads, parse/error kind. Raw records go to a separate **blind export for root cause and severity only** (findings alone, order random per export, proposition ids redacted, key stored apart; the summary and tool log are left out because they identify B/C). Proposition verdict lines are scored **separately and openly** (`proposition-verdicts.json`). This hides the arm from the root-cause/severity scorer; it is not a fully double-blind design, since finding text can still reflect the prompt it came from. Evidence delivery per decisive line is classified evaluator-side (`evidence-delivery.json`) as `inline_pack`, `inline_diff`, `read_delivered`, `grep_result` or `unknown`: a missing Read record is `unknown`, never "not seen".
 
 Derived per proposition (B/C) or per frozen target/control (A): `identified`, `evidence_reached` (tool log covers the decisive lines; N/A for C by construction), `verdict_correct`, `root_cause_correct`, `severity_correct`, `false_positive`, `technical_failure`, plus per-execution `novel_verified` / `false_positive` / `missed` for findings outside the frozen propositions. Root cause and severity are scored separately; path hits, self-reported completion, token counts and coverage credit never count as correctness. Partial valid findings survive an incomplete coverage report.
 
@@ -90,13 +90,14 @@ Reading C versus B, B versus A, as asked in the task: if C succeeds where B fail
 ## 5. Scoring protocol
 
 1. Frozen before any run: samples, propositions, evidence hashes, ground truth, rubric, order, limits (this document + frozen files).
-2. After the run, `blind-results.json` (summary, findings, coverage, tool-event paths; no arm, no prompt) is scored against `ground-truth.json` by an independent adjudicator that does not see `unblind-key.json`; findings outside the frozen propositions are verified statically from the pinned code before classification.
+2. After the run, `blind-results.json` (findings and coverage only; no arm, no prompt, no summary) is scored against `ground-truth.json` by an independent adjudicator that does not see `unblind-key.json`; findings outside the frozen propositions are verified statically from the pinned code before classification.
 3. Unblind, aggregate per arm and per capability as in §1, apply §3. Keep the raw per-execution files and key together in a dedicated archive branch; only content that is reusable stays on `main` (AGENTS.md).
 
 ## 6. Budget, stop rules and approval (nothing authorized yet)
 
+- The live run **refuses to start** unless `DEEPSEEK_INPUT_PRICE_PER_MTOK`, `DEEPSEEK_OUTPUT_PRICE_PER_MTOK` and `DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK` are all set (the existing Actions variables). It **stops** after any execution whose cost is unknown, except a request rejected before any model work (`unavailable`/`config`).
 - 15 executions maximum (5 x 3), each `deepseek-v4.1-flash` / `high` / 14 turns / 480 s / 0.50 USD nominal cap, **no fallback, no retry, no automatic enlargement**.
-- Nominal ceiling 15 x 0.50 = 7.50 USD, which is an upper bound and **not** a billing cap (provider billing is opaque). Stop when cumulative known nominal cost reaches 3.00 USD or after 2 consecutive infrastructure failures (unavailable/timeout/execution/exception); a malformed result is a recorded delivery failure, not an infrastructure failure. Unknown cost is recorded as unknown.
+- Nominal ceiling 15 x 0.50 = 7.50 USD, which is an upper bound and **not** a billing cap (provider billing is opaque). Stop when cumulative known nominal cost reaches 3.00 USD or after 2 consecutive infrastructure failures (unavailable/timeout/execution/exception); a malformed result is a recorded delivery failure, not an infrastructure failure. Unknown cost is recorded as unknown and stops the run.
 - Rough expectation from #143 (about 0.06 USD per execution, longer prompts in C): on the order of 1 USD nominal. This is an estimate, not a promise.
 - The harness refuses live calls unless `BENCHMARK_LIVE=1` and `DIAGNOSIS_APPROVAL=RUN-CAPABILITY-DIAGNOSIS-15-EXECUTIONS`, runs the full offline preflight first, and stops on any preflight problem. Any change to the sample, propositions, evidence, order or limits requires a new freeze and a new approval.
 
@@ -108,6 +109,7 @@ Reading C versus B, B versus A, as asked in the task: if C succeeds where B fail
 - production `scripts/` and `.github/` identical to `main@6d05305`;
 - `pr.diff` and changed-file hashes of all three cases equal the frozen hashes; every assigned file is an in-scope changed file; each workload is a single production batch whose diffs are all inline (no required Read, coverage source `inline_diff`);
 - every evidence slice reproduces its frozen SHA-256; every target/control has frozen ground truth and its decisive text is present in the slices attached to it; packs stay under 20 KB;
+- the old-side `base-target/` is built by production's own `materialize-safe-tree` (old-side mode at the merge-base) and the Gateway receives production's ignore array (`loadContext().ignore`), not the raw file text;
 - no leak term in any proposition, no ground-truth id or later-fix reference in any evidence text;
 - arm A equals the production prompt, B/C equal A plus exactly the proposition / proposition+evidence block (removing the block restores A byte for byte), A has no intervention, B has no evidence.
 

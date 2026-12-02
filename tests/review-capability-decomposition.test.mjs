@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
-  ARMS, blindExport, composeArm, evidenceBlock, loadFrozen, loadGroundTruth, materializeEvidence, preflight, propositionBlock, runDiagnosis, sha256, sliceText, stripIntervention,
+  ARMS, blindExport, classifyEvidence, composeArm, evidenceBlock, loadFrozen, loadGroundTruth, materializeEvidence, preflight, propositionBlock, propositionVerdicts, requirePrices, runDiagnosis, sha256, sliceText, stripIntervention,
 } from '../benchmark/capability-decomposition/diagnose.mjs';
 
 const frozen = loadFrozen();
@@ -149,39 +149,71 @@ test('execution: two consecutive infrastructure failures stop the run; an unknow
   let k = 0;
   const mixed = await runDiagnosis({
     frozen, prompts: promptsFor(), out: tmp(),
-    runExecution: async () => { k += 1; return k === 1 ? { ok: false, errorKind: 'malformed', error: 'bad json', meta: {} } : k === 2 ? { ok: false, errorKind: 'timeout', meta: {} } : { ok: true, structured: goodResult, meta: {} }; },
+    runExecution: async () => { k += 1; return k === 1 ? { ok: false, errorKind: 'unavailable', meta: {} } : k === 2 ? { ok: true, structured: goodResult, meta: { cost_usd_nominal: 0.05 } } : { ok: false, errorKind: 'malformed', error: 'bad json', meta: {} }; },
   });
-  assert.equal(mixed.rows.length, 15, 'a malformed result is not an infrastructure failure and resets the streak');
-  assert.equal(mixed.rows[2].meta.cost_usd_nominal, undefined);
-  assert.equal(mixed.summary.nominal_cost_usd_known, 0);
-  assert.equal(mixed.rows[0].parse_ok, false);
+  assert.equal(mixed.rows.length, 3, 'a rejected request bills nothing and an unavailable result resets the streak, but a malformed result with no cost is unknown spend');
+  assert.equal(mixed.rows[0].meta.cost_usd_nominal, undefined);
+  assert.equal(mixed.summary.nominal_cost_usd_known, 0.05);
+  assert.equal(mixed.rows[2].parse_ok, false);
+  assert.match(mixed.summary.stopped, /^unknown cost after execution 3$/);
+  const unknown = await runDiagnosis({ frozen, prompts: promptsFor(), out: tmp(), runExecution: async () => ({ ok: true, structured: goodResult, meta: {} }) });
+  assert.equal(unknown.rows.length, 1, 'a successful execution of unknown cost stops the run');
+  assert.match(unknown.summary.stopped, /unknown cost/);
   const thrown = await runDiagnosis({ frozen, prompts: promptsFor(), out: tmp(), runExecution: async () => { throw new Error('boom'); } });
-  assert.equal(thrown.rows.length, 2);
+  assert.equal(thrown.rows.length, 1, 'an exception leaves the spend unknown, so the run stops');
   assert.equal(thrown.rows[0].error_kind, 'exception');
 });
 
 test('execution: live mode refuses without BENCHMARK_LIVE and the exact approval phrase', async () => {
   await assert.rejects(runDiagnosis({ frozen, prompts: promptsFor(), out: tmp(), runExecution: async () => ({}), live: true, env: {} }), /refusing/);
   await assert.rejects(runDiagnosis({ frozen, prompts: promptsFor(), out: tmp(), runExecution: async () => ({}), live: true, env: { BENCHMARK_LIVE: '1', DIAGNOSIS_APPROVAL: 'yes' } }), /refusing/);
+  const approved = { BENCHMARK_LIVE: '1', DIAGNOSIS_APPROVAL: frozen.approval.phrase };
+  await assert.rejects(runDiagnosis({ frozen, prompts: promptsFor(), out: tmp(), runExecution: async () => { throw new Error('must not run'); }, live: true, env: approved }), /price configuration/);
+  await assert.rejects(runDiagnosis({ frozen, prompts: promptsFor(), out: tmp(), runExecution: async () => ({}), live: true, env: { ...approved, DEEPSEEK_INPUT_PRICE_PER_MTOK: '0.1', DEEPSEEK_OUTPUT_PRICE_PER_MTOK: '0.2' } }), /DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK/);
+  assert.doesNotThrow(() => requirePrices({ DEEPSEEK_INPUT_PRICE_PER_MTOK: '0.1', DEEPSEEK_OUTPUT_PRICE_PER_MTOK: '0.2', DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK: '0' }));
   await assert.rejects(runDiagnosis({ frozen, prompts: {}, out: tmp(), runExecution: async () => ({}) }), /no frozen prompt/);
 });
 
-test('blind export strips the arm, is deterministic and reversible only with the separate key', async () => {
+test('blind export: findings only, random order per export, no arm or proposition id, key kept apart; verdicts scored separately', async () => {
+  const withFinding = { ...goodResult, findings: [{ id: 'F1', severity: 'P1', title: 'W1-P1 violated', evidence: 'x' }] };
   const { rows } = await runDiagnosis({
     frozen, prompts: promptsFor(), out: tmp(),
-    runExecution: async ({ arm }) => ({ ok: true, structured: { ...goodResult, summary: `summary ${arm}` }, meta: {}, tool_events: [{ tool: 'Read', status: 'success', input: { file_path: 'x' } }] }),
+    runExecution: async ({ arm }) => ({ ok: true, structured: { ...withFinding, summary: arm === 'A' ? 'plain' : 'W1-P1 VIOLATED - a.py:1\nW1-P2 HOLDS - b.py:2' }, meta: { cost_usd_nominal: 0.01 }, tool_events: [{ tool: 'Read', status: 'success', input: { file_path: 'x' } }] }),
   });
   const one = blindExport({ rows });
-  const two = blindExport({ rows });
-  assert.deepEqual(one, two);
   assert.equal(one.blind.length, 15);
   for (const entry of one.blind) {
-    assert.ok(!('arm' in entry));
-    assert.ok(!('prompt_sha256' in entry) && !('prompt' in entry));
+    assert.ok(!('arm' in entry) && !('summary' in entry) && !('tool_events' in entry) && !('prompt' in entry));
+    assert.ok(!JSON.stringify(entry).includes('W1-P1'), 'proposition ids are redacted from findings');
   }
   assert.equal(new Set(one.key.map((k) => k.blind_id)).size, 15);
   assert.ok(one.key.every((k) => ARMS.includes(k.arm)));
-  assert.notDeepEqual(one.key.map((k) => k.execution), [...rows].map((r) => r.execution), 'records are shuffled');
+  const reverse = blindExport({ rows, random: () => 0 });
+  assert.notDeepEqual(reverse.key.map((k) => k.execution), one.key.map((k) => k.execution), 'the order is not a fixed function of the rows');
+  const orders = new Set(Array.from({ length: 5 }, () => blindExport({ rows }).key.map((k) => k.execution).join()));
+  assert.ok(orders.size > 1, 'repeated exports use fresh randomness');
+  const verdicts = propositionVerdicts({ rows });
+  assert.equal(verdicts.length, 10, 'B and C only');
+  assert.deepEqual(verdicts[0].verdicts.map((v) => `${v.proposition} ${v.verdict}`), ['W1-P1 VIOLATED', 'W1-P2 HOLDS']);
+});
+
+test('evidence delivery separates pack, inline diff, Read, Grep and unknown; a missing Read is not "unseen"', () => {
+  const slices = [
+    { id: 'S-head', rev: 'head', path: 'src/a.py', from: 10, to: 12, text: '10: x = 1\n11: bad = f(y)\n12: z = 3' },
+    { id: 'S-base', rev: 'base', path: 'src/a.py', from: 10, to: 11, text: '10: x = 1\n11: good = f(y)' },
+  ];
+  const head = [{ slice: 'S-head', contains: 'bad = f(y)' }];
+  const base = [{ slice: 'S-base', contains: 'good = f(y)' }];
+  const by = (arm, decisive, extra = {}) => classifyEvidence({ arm, decisive, slices, prompt: 'diff text\n', ...extra })[0].delivered_by;
+  assert.deepEqual(by('A', head), ['unknown']);
+  assert.deepEqual(by('A', head, { prompt: '+bad = f(y)\n' }), ['inline_diff']);
+  assert.deepEqual(by('C', head, { prompt: 'diff\nReference excerpts ... bad = f(y)' }), ['inline_pack']);
+  assert.deepEqual(by('A', head, { reads: [{ key: '/w/safe-target/src/a.py', spans: [[9, 12]] }] }), ['read_delivered']);
+  assert.deepEqual(by('A', head, { reads: [{ key: '/w/safe-target/src/a.py', spans: [[1, 10]] }] }), ['unknown'], 'a span that stops short does not count');
+  assert.deepEqual(by('A', base, { reads: [{ key: '/w/safe-target/src/a.py', spans: [[1, 99]] }] }), ['unknown'], 'a head Read does not deliver the base side');
+  assert.deepEqual(by('A', base, { reads: [{ key: '/w/base-target/src/a.py', spans: [[11, 11]] }] }), ['read_delivered']);
+  assert.deepEqual(by('A', head, { grepLog: [{ matches: [{ path: 'src/a.py', line: 11, text: 'bad = f(y)' }] }] }), ['grep_result']);
+  assert.deepEqual(by('A', base, { grepLog: [{ matches: [{ path: 'src/a.py', line: 11, text: 'good = f(y)' }] }] }), ['unknown']);
 });
 
 test('production code and workflows are unchanged since the pinned baseline (the study adds no production change)', (t) => {

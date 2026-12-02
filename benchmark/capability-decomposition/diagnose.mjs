@@ -4,17 +4,18 @@
 //   freeze    --transport <checkout> [--prbot <checkout>]                 compute and write the hashes into frozen.json
 //   preflight --transport <checkout> [--prbot <checkout>] --work <dir>    offline checks, zero model calls
 //   run       --transport ... --prbot ... --work <dir> --out <dir>        live; needs BENCHMARK_LIVE=1 and the approval phrase
-//   blind     --out <dir>                                                 shuffled, arm-free export for independent scoring
+//   run also writes: blind-results.json (findings only, random order), proposition-verdicts.json, evidence-delivery.json
 //
 // Arms differ by exactly one inserted block: A = production prompt, B = A + proposition block, C = B + evidence block.
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { buildPrompt, inlineDiffs, loadContext, RESULT_SCHEMA } from '../../scripts/review.mjs';
 import { maxReadCalls, parseBatchOutput, planBatches, readCallsFor } from '../../scripts/review-engine.mjs';
 import { readNeed } from '../../scripts/review.mjs';
+import { priceFromEnv } from '../../scripts/provider-common.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '../..');
@@ -97,8 +98,6 @@ export const stripIntervention = (prompt, arm, parts) => {
 
 // ------------------------------------------------------------------ case context (mirrors the production context, no model)
 
-const isControlPath = (p) => p.split('/').some((s) => s === '.git' || s === '.claude') || ['AGENTS.md', 'CLAUDE.md', '.mcp.json'].includes(p.split('/').at(-1));
-
 export function prepareCase({ kase, target, work, root = HERE }) {
   const mergeBase = git(target, ['merge-base', kase.base_sha, kase.head_sha]).trim();
   if (mergeBase !== kase.base_sha) throw new Error(`merge-base ${mergeBase} differs from the frozen base ${kase.base_sha}`);
@@ -119,16 +118,16 @@ export function prepareCase({ kase, target, work, root = HERE }) {
     encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME, HEAD_SHA: kase.head_sha, SOURCE_REPO_DIR: target, OUTPUT_DIR: path.join(work, 'safe-target'), REVIEW_CONTEXT_DIR: ctx },
   });
   if (materialize.status !== 0) throw new Error(`materialize-safe-tree failed: ${materialize.stderr.slice(0, 300)}`);
-  // Pre-change content of the changed paths, exactly as production's base-target/ (evidence about old behavior, never coverage).
-  const baseRoot = path.join(work, 'base-target');
-  for (const file of fs.readFileSync(path.join(ctx, 'changed-files.txt'), 'utf8').split('\n').filter(Boolean)) {
-    if (isControlPath(file) || file.split('/').some((s) => s === '..' || s === '')) continue;
-    let blob;
-    try { blob = git(target, ['show', `${mergeBase}:${file}`], 'buffer'); } catch { continue; }
-    if (blob.length > 2_000_000 || blob.includes(0)) continue;
-    fs.mkdirSync(path.dirname(path.join(baseRoot, file)), { recursive: true });
-    fs.writeFileSync(path.join(baseRoot, file), blob);
-  }
+  // Pre-change content of the changed paths: the production step itself (materialize-safe-tree in old-side mode at the merge-base,
+  // fed by the NUL-separated changed paths), so symlink/size/binary/control-file rules are exactly production's. Evidence about old
+  // behavior, never coverage.
+  const basePaths = path.join(work, 'base-paths.z');
+  fs.writeFileSync(basePaths, git(target, [...diffArgs, '--no-renames', '--name-only', '-z', mergeBase, kase.head_sha]));
+  const oldSide = spawnSync('node', [path.join(REPO_ROOT, 'scripts/materialize-safe-tree.mjs')], {
+    encoding: 'utf8', env: { PATH: process.env.PATH, HOME: process.env.HOME, HEAD_SHA: mergeBase, SOURCE_REPO_DIR: target, OUTPUT_DIR: path.join(work, 'base-target'), REVIEW_CONTEXT_DIR: ctx, ONLY_PATHS_FILE: basePaths },
+  });
+  fs.rmSync(basePaths, { force: true });
+  if (oldSide.status !== 0) throw new Error(`materialize-safe-tree (old side) failed: ${oldSide.stderr.slice(0, 300)}`);
   return {
     pr_diff_sha256: sha256(fs.readFileSync(path.join(ctx, 'pr.diff'))),
     changed_files_sha256: sha256(fs.readFileSync(path.join(ctx, 'changed-files.txt'))),
@@ -152,6 +151,9 @@ export function buildBaseline({ frozen, workload, work }) {
   });
   return { prompt: stable(prompt, workload.id), ctx, needsRead, diffBytes: workload.files.reduce((s, f) => s + ctx.byPath.get(f).bytes, 0) };
 }
+
+// The Gateway needs the same ignore array production derives (defaults + .reviewbotignore), never the raw file text.
+export const gatewayIgnore = (work) => loadContext({ contextRoot: path.join(work, '.review-context') }).ignore;
 
 // ------------------------------------------------------------------ preflight (offline; fake or real checkouts)
 
@@ -219,6 +221,8 @@ export function preflight({ frozen = loadFrozen(), truth = loadGroundTruth(), ta
       if (arm === 'A' && (prompt.includes('Behavior verification propositions') || prompt.includes('Reference excerpts'))) fail(`${workload.id}/A contains an intervention`);
       row.arms[arm] = { prompt_sha256: sha256(prompt), prompt_bytes: Buffer.byteLength(prompt), coverage_source: 'inline_diff' };
     }
+    const ignore = gatewayIgnore(caseWork[workload.case]);
+    if (!Array.isArray(ignore) || !ignore.length) fail(`${workload.id}: gateway ignore patterns are not a non-empty array`);
     row.assigned_diff_bytes = baseline.diffBytes;
     row.propositions = workload.propositions.map((p) => p.id);
     report.workloads.push(row);
@@ -240,14 +244,26 @@ export function freeze({ frozen = loadFrozen(), targets, file = FROZEN_PATH }) {
 
 export const INFRASTRUCTURE_KINDS = new Set(['unavailable', 'timeout', 'execution', 'exception']);
 
+export const PRICE_KEYS = ['DEEPSEEK_INPUT_PRICE_PER_MTOK', 'DEEPSEEK_OUTPUT_PRICE_PER_MTOK', 'DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK'];
+export function requirePrices(env) {
+  const missing = PRICE_KEYS.filter((key) => priceFromEnv(env, key) === null);
+  if (missing.length) throw new Error(`refusing to start: missing or invalid price configuration (${missing.join(', ')}); without prices the nominal cost is unknown and the stop rules cannot work`);
+}
+
+// A request rejected before any model work (503, no key) bills nothing; every other outcome without a known cost is unknown spend.
+const NO_SPEND_KINDS = new Set(['unavailable', 'config']);
+
 export async function runDiagnosis({ frozen = loadFrozen(), prompts, runExecution, out, env = process.env, live = false }) {
   if (live && (env.BENCHMARK_LIVE !== '1' || env.DIAGNOSIS_APPROVAL !== frozen.approval.phrase)) throw new Error('live model calls require BENCHMARK_LIVE=1 and the exact approval phrase; refusing');
+  if (live) requirePrices(env);
   fs.mkdirSync(out, { recursive: true });
   const rows = [];
   let consecutive = 0;
   let nominal = 0;
   let stopped = null;
+  let unknownAt = null;
   for (const [index, [workload, arm]] of frozen.order.entries()) {
+    if (unknownAt !== null) { stopped = `unknown cost after execution ${unknownAt}`; break; }
     if (rows.length >= frozen.ceiling.executions) { stopped = 'execution ceiling'; break; }
     if (consecutive >= frozen.stop.consecutive_infrastructure_failures) { stopped = 'consecutive infrastructure failures'; break; }
     if (nominal >= frozen.stop.cumulative_nominal_cost_usd) { stopped = 'cumulative nominal cost'; break; }
@@ -259,17 +275,21 @@ export async function runDiagnosis({ frozen = loadFrozen(), prompts, runExecutio
     catch (error) { outcome = { ok: false, errorKind: 'exception', error: String(error?.message ?? error).slice(0, 300), meta: {} }; }
     const parsed = outcome.ok ? parseBatchOutput(outcome.structured) : { ok: false, error: outcome.error ?? 'no result' };
     const cost = outcome.meta?.cost_usd_nominal;
-    if (typeof cost === 'number' && Number.isFinite(cost)) nominal += cost; // unknown cost is recorded as null, never zero
+    const costKnown = typeof cost === 'number' && Number.isFinite(cost);
+    if (costKnown) nominal += cost; // unknown cost is recorded as null, never zero
+    const spendUnknown = !costKnown && !(!outcome.ok && NO_SPEND_KINDS.has(outcome.errorKind));
     consecutive = !outcome.ok && INFRASTRUCTURE_KINDS.has(outcome.errorKind ?? 'execution') ? consecutive + 1 : 0;
     const row = {
       execution: index + 1, workload, arm, prompt_sha256: sha256(prompt), prompt_bytes: Buffer.byteLength(prompt),
       ok: Boolean(outcome.ok), error_kind: outcome.ok ? null : (outcome.errorKind ?? 'unknown'), error: outcome.ok ? null : String(outcome.error ?? '').slice(0, 300),
       parse_ok: parsed.ok, structured: outcome.structured ?? null, reads: outcome.reads ? [...outcome.reads.entries()].map(([key, v]) => ({ key, total: v.total, spans: v.spans })) : [],
-      tool_events: outcome.tool_events ?? [], meta: outcome.meta ?? {}, wall_ms: Date.now() - started,
+      tool_events: outcome.tool_events ?? [], grep_log: outcome.grep_log ?? [], meta: outcome.meta ?? {}, wall_ms: Date.now() - started,
     };
     rows.push(row);
+    if (spendUnknown) unknownAt = row.execution;
     fs.writeFileSync(path.join(out, `exec-${String(index + 1).padStart(2, '0')}-${workload}-${arm}.json`), JSON.stringify({ ...row, prompt }, null, 2));
   }
+  if (!stopped && unknownAt !== null) stopped = `unknown cost after execution ${unknownAt}`;
   const summary = { executed: rows.length, planned: frozen.order.length, stopped, nominal_cost_usd_known: nominal };
   fs.writeFileSync(path.join(out, 'run-summary.json'), JSON.stringify(summary, null, 2));
   return { rows, summary };
@@ -285,9 +305,17 @@ export async function liveExecutor({ frozen, works, env = process.env }) {
     const work = path.resolve(works[spec.case]);
     const toolGateway = new ReadOnlyToolGateway({
       safeRoot: path.join(work, 'safe-target'), contextRoot: path.join(work, '.review-context'), baseRoot: path.join(work, 'base-target'), cwd: work,
-      ignorePatterns: fs.readFileSync(path.join(work, '.review-context', 'ignore-patterns.txt'), 'utf8'), maxCalls: frozen.limits.maxTurns * 4,
+      ignorePatterns: gatewayIgnore(work), maxCalls: frozen.limits.maxTurns * 4,
       allowedContextFiles: ['pr.diff', 'changed-files.txt', 'diff-stat.txt', 'pr.json', 'skipped-files.txt'],
     });
+    // The gateway keeps Read spans but not what Grep returned; wrap this instance (no production change) to log matched path:line.
+    const grepLog = [];
+    const executeGrep = toolGateway.executeGrep.bind(toolGateway);
+    toolGateway.executeGrep = async (input) => {
+      const result = await executeGrep(input);
+      if (result?.ok) grepLog.push({ input, matches: (result.matches ?? []).map((m) => ({ path: m.path, line: m.line, text: String(m.text ?? '').slice(0, 300) })), truncated: Boolean(result.truncated) });
+      return result;
+    };
     const runEnv = {
       PATH: env.PATH, HOME: env.HOME, TMPDIR: env.TMPDIR, DEEPSEEK_BASE_URL: OPENCODE_GO_BASE_URL, DEEPSEEK_MODEL: frozen.model.model, DEEPSEEK_REASONING_EFFORT: frozen.model.effort,
       OPENCODE_GO_API_KEY: env.OPENCODE_GO_API_KEY,
@@ -305,21 +333,69 @@ export async function liveExecutor({ frozen, works, env = process.env }) {
       reads.set(entry.read.file, known);
     }
     // Every tool call (Read/Grep/Glob) is kept with its inputs so evidence reached can be judged without hidden reasoning.
-    return { ...outcome, reads, tool_events: (toolGateway.history ?? []).map((e) => ({ tool: e.toolName, status: e.status, input: e.input ?? null, read: e.read ?? null })) };
+    return { ...outcome, reads, grep_log: grepLog, tool_events: (toolGateway.history ?? []).map((e) => ({ tool: e.toolName, status: e.status, input: e.input ?? null, read: e.read ?? null })) };
   };
+}
+
+// ------------------------------------------------------------------ evidence delivery (evaluator-side, never model-visible)
+
+// How did a decisive line reach the model? Four distinct labels, because "no Read recorded" is not "never saw the code":
+//   inline_pack    delivered in the arm C evidence block
+//   inline_diff    present in the inline diff of the prompt (changed lines the model was handed without any tool)
+//   read_delivered a Read whose delivered whole-line span covers the line
+//   grep_result    a Grep result returned that path:line (or the decisive text)
+//   unknown        none of the above is recorded: not evidence of absence
+export function classifyEvidence({ arm, decisive, slices, prompt, reads = [], grepLog = [] }) {
+  return decisive.map((d) => {
+    const slice = slices.find((x) => x.id === d.slice);
+    const lines = slice.text.split('\n');
+    const index = lines.findIndex((line) => line.includes(d.contains));
+    const lineNo = index >= 0 ? slice.from + index : null;
+    const out = { slice: d.slice, path: slice.path, rev: slice.rev, line: lineNo, delivered_by: [] };
+    if (arm === 'C') out.delivered_by.push('inline_pack');
+    const diffPart = prompt.slice(0, prompt.indexOf('Reference excerpts') >= 0 ? prompt.indexOf('Reference excerpts') : prompt.length);
+    if (slice.rev === 'head' && diffPart.includes(d.contains)) out.delivered_by.push('inline_diff');
+    const side = slice.rev === 'base' ? /base-target/ : /safe-target/;
+    const sameFile = (file) => String(file).replaceAll('\\', '/').endsWith(`/${slice.path}`) || String(file) === slice.path;
+    const read = reads.find((r) => sameFile(r.key) && side.test(String(r.key)) && r.spans.some(([from, to]) => lineNo !== null && from <= lineNo && lineNo <= to));
+    if (read) out.delivered_by.push('read_delivered');
+    const grepped = slice.rev === 'head' && grepLog.some((g) => g.matches.some((m) => sameFile(m.path) && (m.line === lineNo || String(m.text).includes(d.contains))));
+    if (grepped) out.delivered_by.push('grep_result');
+    if (!out.delivered_by.length) out.delivered_by.push('unknown');
+    return out;
+  });
 }
 
 // ------------------------------------------------------------------ blind export
 
-export function blindExport({ rows, seed = 'capability-decomposition' }) {
-  const keyed = rows.map((row) => ({ row, tag: sha256(`${seed}:${row.execution}`) })).sort((a, b) => a.tag.localeCompare(b.tag));
-  const blind = keyed.map(({ row }, i) => ({
-    blind_id: `BLIND-${String(i + 1).padStart(2, '0')}`, workload: row.workload, ok: row.ok, error_kind: row.error_kind, parse_ok: row.parse_ok,
-    summary: row.structured?.summary ?? null, findings: row.structured?.findings ?? [], coverage: row.structured?.coverage ?? null,
-    tool_events: row.tool_events.map((e) => ({ tool: e.tool, status: e.status, input: e.input })),
+const shuffled = (items, random) => {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) { const j = random(i + 1); [copy[i], copy[j]] = [copy[j], copy[i]]; }
+  return copy;
+};
+const redact = (text) => String(text ?? '').replace(/\bW\d-P\d\b/g, '[PROP]');
+
+// Root cause and severity are scored on findings alone, in an unpredictable order (random per export; the key is the only record
+// of it). The summary (which carries proposition verdict lines and proposition ids that identify B/C) and the tool log stay out of
+// it. This hides the arm from the scorer of root cause/severity; it is NOT a fully double-blind design: finding text can still
+// reflect the prompt it came from. Proposition verdicts are scored separately from `propositionVerdicts`, openly.
+export function blindExport({ rows, random = randomInt }) {
+  const order = shuffled(rows, random);
+  const id = (i) => `BLIND-${String(i + 1).padStart(2, '0')}`;
+  const blind = order.map((row, i) => ({
+    blind_id: id(i), workload: row.workload, ok: row.ok, error_kind: row.error_kind, parse_ok: row.parse_ok,
+    findings: (row.structured?.findings ?? []).map((f) => JSON.parse(redact(JSON.stringify(f)))), coverage: row.structured?.coverage ?? null,
   }));
-  const key = keyed.map(({ row }, i) => ({ blind_id: `BLIND-${String(i + 1).padStart(2, '0')}`, workload: row.workload, arm: row.arm, execution: row.execution }));
+  const key = order.map((row, i) => ({ blind_id: id(i), workload: row.workload, arm: row.arm, execution: row.execution }));
   return { blind, key };
+}
+
+// Proposition verdict lines (B/C only), for a separate, non-blind evaluation against ground-truth `expected`.
+export function propositionVerdicts({ rows }) {
+  return rows.filter((row) => row.arm !== 'A').map((row) => ({
+    execution: row.execution, workload: row.workload, arm: row.arm,
+    verdicts: [...String(row.structured?.summary ?? '').matchAll(/\b(W\d-P\d)\s+(HOLDS|VIOLATED|UNDETERMINED)\b[^\n]*/g)].map((m) => ({ proposition: m[1], verdict: m[2], line: m[0].slice(0, 300) })),
+  }));
 }
 
 // ------------------------------------------------------------------ CLI
@@ -343,6 +419,7 @@ async function main(argv) {
     if (!report.ok) process.exit(1);
   } else if (cmd === 'run') {
     const frozen = loadFrozen();
+    requirePrices(process.env); // before any other work
     const targets = targetsFrom(argv);
     const work = path.resolve(arg(argv, 'work'));
     const report = preflight({ frozen, targets, work });
@@ -359,6 +436,15 @@ async function main(argv) {
     const { blind, key } = blindExport({ rows });
     fs.writeFileSync(path.join(out, 'blind-results.json'), JSON.stringify(blind, null, 2));
     fs.writeFileSync(path.join(out, 'unblind-key.json'), JSON.stringify(key, null, 2));
+    fs.writeFileSync(path.join(out, 'proposition-verdicts.json'), JSON.stringify(propositionVerdicts({ rows }), null, 2));
+    const truth = loadGroundTruth();
+    const reach = rows.map((row) => {
+      const spec = frozen.workloads.find((w) => w.id === row.workload);
+      const evidence = materializeEvidence(frozen, spec, targets);
+      const reads = row.reads.map((r) => ({ key: r.key, spans: r.spans }));
+      return { execution: row.execution, workload: row.workload, arm: row.arm, targets: [...truth.targets, ...truth.controls].filter((t) => t.workload === row.workload).map((t) => ({ proposition: t.proposition, decisive: classifyEvidence({ arm: row.arm, decisive: t.decisive, slices: evidence, prompt: prompts[row.workload][row.arm], reads, grepLog: row.grep_log }) })) };
+    });
+    fs.writeFileSync(path.join(out, 'evidence-delivery.json'), JSON.stringify(reach, null, 2));
     console.log(JSON.stringify(summary));
   } else {
     throw new Error('usage: diagnose.mjs freeze|preflight|run ...');
