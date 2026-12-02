@@ -2,7 +2,7 @@
 
 > **Status: CLOSED. No-Go / unclear signal; no task decomposition is deployed and no further proposition/evidence experiment of this kind is planned.** This is not proof that missed defects are unfixable, that evidence organisation is worthless, or that model strength does not matter. Production `scripts/`, configuration, result contract and workflows are unchanged (verified against `main@6d05305`).
 >
-> The executed runner `diagnose.mjs`, its dedicated test, the task statement and the complete run records are retained in the [pinned archive `c7d1e33`](https://github.com/Jiaze-Li/pr-bot/tree/c7d1e338ab6e0dcedba5a8037bce853394eefbb8/benchmark/capability-decomposition) (branch `archive/review-capability-decomposition-pilot-2026-12-02`); they are deliberately not carried on main. On main stay this document and the frozen sample definition (`frozen.json`, `ground-truth.json`, `requirements/`), which a same-sample external comparison (§9) can reuse. Earlier evidence: [#140](../benchmark/review-quality/CLOSURE.md), [#143](review-methodology-design.md).
+> The executed runner `diagnose.mjs`, its dedicated test, the task statement and the complete run records are retained in the [pinned archive `c7d1e33`](https://github.com/Jiaze-Li/pr-bot/tree/c7d1e338ab6e0dcedba5a8037bce853394eefbb8/benchmark/capability-decomposition) (tag [`research/capability-pilot-2026-12-02`](https://github.com/Jiaze-Li/pr-bot/tree/research/capability-pilot-2026-12-02)); they are deliberately not carried on main. Main retains only this research document. The exact frozen inputs ([manifest](https://github.com/Jiaze-Li/pr-bot/tree/c7d1e338ab6e0dcedba5a8037bce853394eefbb8/benchmark/capability-decomposition/frozen.json), [evaluator ground truth](https://github.com/Jiaze-Li/pr-bot/tree/c7d1e338ab6e0dcedba5a8037bce853394eefbb8/benchmark/capability-decomposition/ground-truth.json), [requirements](https://github.com/Jiaze-Li/pr-bot/tree/c7d1e338ab6e0dcedba5a8037bce853394eefbb8/benchmark/capability-decomposition/requirements)) were verified identical before removing their redundant main copies. The next-stage comparison (§10) can reuse these pinned files without restoring the old harness. Earlier evidence: [#140](../benchmark/review-quality/CLOSURE.md), [#143](review-methodology-design.md).
 >
 > Sections 1-8 are the pre-run design as it was frozen; §9 is the closure. Paths in §2.4 and §6-§7 that name `diagnose.mjs` or the test refer to the archive.
 
@@ -20,14 +20,14 @@
 Counts are one execution per cell: a difference of one target is not a signal and none of these is a rate. W5 (candidate clean control) produced no finding in any arm.
 
 **What the records support.**
-- Across #140, #143 and #144 the shared misses stay at 0-1 of 4-8 targets whatever was varied (model, effort, old-code access, propositions, evidence). This sample consists of **known missed defects**, chosen because they were missed; it measures the hard tail and must not be read as recall or precision on ordinary PRs, which this work did not measure.
+- Across #140, #143 and #144 the shared misses stay at 0-1 of 4-8 targets whatever was varied (model, effort, old-code access, propositions, evidence). This sample consists of **known missed defects**, chosen because they were missed; it is a selected diagnostic set and must not be read as recall or precision on ordinary PRs, which this work did not measure.
 - W1 (local variable error): the model said the behavior holds in B and C although the proposition named it and the old and new code were in the prompt (C inline pack). This is evidence of a reasoning or attention failure on that sample, not evidence of a capability ceiling.
 - W2: C found that the new 6221 safe-off tuple lost `CURR 0` but rated it P1 (frozen P2). B answered UNDETERMINED, noting that the old-side file could not be searched; A reported nothing.
 - W3: found only by A (P2, wrong module patched); B reported an unrelated P3 and its partial coverage left W3-P1 unreported; C failed to deliver.
 - W4: the severity-sensitive case was found at the frozen severity only in B (P2); A and C failed to deliver.
 - C's two delivery failures limit the overall comparison: C's result cannot be read as "evidence does not help".
 
-**Failure records (facts only).** W3-C: the schema validator rejected `$.findings[0].failure_path_note is not allowed` (extra field), final turn HTTP 200, `finish_reason` stop, no format repair. W4-A and W4-C: format repair ran and failed `$.findings[0].failure_path is longer than 600`, repair turn HTTP 200, `finish_reason` stop. These two prompts (29.9 KB and 35.7 KB) are among the shortest in the set, and W4-B ran format repair and succeeded, so the failures are not explained by prompt length. Whether the rejected outputs contained valid findings was not inspected and is not assumed. Structured-result delivery reliability is a separate engineering problem and is not addressed here.
+**Failure records (facts only).** W3-C: the schema validator rejected `$.findings[0].failure_path_note is not allowed` (extra field), final turn HTTP 200, `finish_reason` stop, no format repair. W4-A and W4-C: format repair ran and failed `$.findings[0].failure_path is longer than 600`, repair turn HTTP 200, `finish_reason` stop. These two prompts (29.9 KB and 35.7 KB) are among the shortest in the set, and W4-B ran format repair and succeeded, so initial prompt length alone does not explain the failures. Whether the rejected outputs contained valid findings was not inspected and is not assumed. Structured-result delivery reliability is a separate engineering problem and is not addressed here.
 
 **Limits.** One model and effort, one run per cell, historical known-miss cases (W1-W4 also served #143), oracle-assisted B/C, incomplete coverage reports in W3-B and W2-C (partial findings were still scored), no rate or ranking, no claim about automatic proposition or evidence generation.
 
@@ -80,7 +80,7 @@ Selected from known misses and #143 workloads, each a single production batch de
 | W4 | pr-bot#119 `21c594b..7d0c5b2`, DeepSeek provider cost accounting | root cause vs **severity** (P2; a #143 baseline run found the cause but rated it P3) | W4-P1 VIOLATED | W4-P2 HOLDS (cached input priced separately) |
 | W5 | pr-bot#137 `ea9f13a..b20ac49`, model-upgrade updater | candidate clean control | W5-P1 HOLDS | W5-P2 HOLDS |
 
-Frozen files: [`frozen.json`](../benchmark/capability-decomposition/frozen.json) (cases and hashes, propositions, evidence coordinates with per-slice SHA-256, order, limits), [`ground-truth.json`](../benchmark/capability-decomposition/ground-truth.json) (evaluator-only: expected verdict, root cause, severity, decisive lines, leak terms, scoring), `requirements/` (the PR requirement text, hashed through the context). Execution order is a rotation of arms per workload (not A-first everywhere) to avoid a single systematic order effect; each cell runs once.
+Frozen files (in the pinned archive): [`frozen.json`](https://github.com/Jiaze-Li/pr-bot/tree/c7d1e338ab6e0dcedba5a8037bce853394eefbb8/benchmark/capability-decomposition/frozen.json) (cases and hashes, propositions, evidence coordinates with per-slice SHA-256, order, limits), [`ground-truth.json`](https://github.com/Jiaze-Li/pr-bot/tree/c7d1e338ab6e0dcedba5a8037bce853394eefbb8/benchmark/capability-decomposition/ground-truth.json) (evaluator-only: expected verdict, root cause, severity, decisive lines, leak terms, scoring), [`requirements/`](https://github.com/Jiaze-Li/pr-bot/tree/c7d1e338ab6e0dcedba5a8037bce853394eefbb8/benchmark/capability-decomposition/requirements) (the pinned PR requirement text). Execution order is a rotation of arms per workload (not A-first everywhere) to avoid a single systematic order effect; each cell runs once.
 
 Honest limits of the sample: these are historical, known-miss cases, so this is a **diagnostic set** and not generalization evidence; W1–W4 were all part of #143's pilot, so none is unseen for the model's operator, and W4 may be the only one outside the original method design; W5 is a candidate clean control (absence of known defects does not prove defect-freedom; any P0–P2 on it is verified statically before it is called `novel_verified` or `false_positive`). **Excluded on purpose:** the panel segment (D4: `GT-03`/`GT-04`) because #143 could not show verified Read coverage for it (F001/F002), and test-protection cases (`GT-07`/`GT-09`/`GT-10`) to stay inside 4–6 workloads; cross-module lifecycle and test-protection are therefore **not** covered by this pilot and are listed as follow-up candidates, not conclusions.
 
@@ -126,9 +126,9 @@ Reading C versus B, B versus A, as asked in the task: if C succeeds where B fail
 
 1. Frozen before any run: samples, propositions, evidence hashes, ground truth, rubric, order, limits (this document + frozen files).
 2. After the run, `blind-results.json` (findings and coverage only; no arm, no prompt, no summary) is scored against `ground-truth.json` by an independent adjudicator that does not see `unblind-key.json`; findings outside the frozen propositions are verified statically from the pinned code before classification.
-3. Unblind, aggregate per arm and per capability as in §1, apply §3. Keep the raw per-execution files and key together in a dedicated archive branch; only content that is reusable stays on `main` (AGENTS.md).
+3. Unblind, aggregate per arm and per capability as in §1, apply §3. Keep the raw per-execution files and key together in a pinned archive commit retained by the research tag; only content that is reusable stays on `main` (AGENTS.md).
 
-## 6. Budget, stop rules and approval (nothing authorized yet)
+## 6. Historical budget and stop rules (no authorization to rerun)
 
 - The live run **refuses to start** unless `DEEPSEEK_INPUT_PRICE_PER_MTOK`, `DEEPSEEK_OUTPUT_PRICE_PER_MTOK` and `DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK` are all set (the existing Actions variables). It **stops** after any execution whose cost is unknown, except a request rejected before any model work (`unavailable`/`config`).
 - 15 executions maximum (5 x 3), each `deepseek-v4.1-flash` / `high` / 14 turns / 480 s / 0.50 USD nominal cap, **no fallback, no retry, no automatic enlargement**.
@@ -136,9 +136,9 @@ Reading C versus B, B versus A, as asked in the task: if C succeeds where B fail
 - Rough expectation from #143 (about 0.06 USD per execution, longer prompts in C): on the order of 1 USD nominal. This is an estimate, not a promise.
 - The harness refuses live calls unless `BENCHMARK_LIVE=1` and `DIAGNOSIS_APPROVAL=RUN-CAPABILITY-DIAGNOSIS-15-EXECUTIONS`, runs the full offline preflight first, and stops on any preflight problem. Any change to the sample, propositions, evidence, order or limits requires a new freeze and a new approval.
 
-## 7. Offline preflight (zero model calls)
+## 7. Historical offline preflight (zero model calls)
 
-`node benchmark/capability-decomposition/diagnose.mjs preflight --transport <Transport-all checkout> --work <dir>` (pr-bot cases are read from this repository) verified, on the real pinned inputs:
+In a separate checkout of the pinned archive, `node benchmark/capability-decomposition/diagnose.mjs preflight --transport <Transport-all checkout> --work <dir>` (pr-bot cases are read from that checkout) verified the real pinned inputs. The archive labels the saved preflight as a local rerun, not the discarded original Actions output:
 
 - the complete expected set of 15 (workload, arm) cells, each once; fallback/retry disabled; ceiling arithmetic consistent;
 - production `scripts/` and `.github/` identical to `main@6d05305`;

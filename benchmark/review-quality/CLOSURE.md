@@ -10,7 +10,7 @@ The complete two-round experiment (all 36 execution records, per-arm summaries, 
 
 The lean checkout keeps the reports, frozen manifests/ground truth, experiment scripts, and reusable offline unit tests. The historical raw/derived JSON and six tests tied to the frozen scheduler behavior or archived records live in the pinned archive instead; the general production regression suite is unchanged. The completed paid benchmark workflow is retired on the lean branch; the original manual provider-verification workflow is restored.
 
-For exact historical offline verification, fetch the archive branch and use a separate detached worktree at the pinned commit:
+For exact historical offline verification, fetch the merged PR head ref and use a separate detached worktree at the pinned commit:
 
 ```sh
 git fetch origin refs/pull/140/head
