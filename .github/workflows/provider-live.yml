@@ -2,12 +2,19 @@ name: Live provider verification (manual)
 
 on:
   workflow_dispatch:
+    inputs:
+      confirm:
+        description: Leave empty for the provider check. Type RUN-CAPABILITY-DIAGNOSIS-15-EXECUTIONS for the approved #144 pilot.
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   verify:
+    if: inputs.confirm == ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
