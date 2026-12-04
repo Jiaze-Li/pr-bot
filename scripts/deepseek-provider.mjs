@@ -53,7 +53,7 @@ export function schemaInstruction(schema) {
   const findingKeys = Object.keys(schema?.properties?.findings?.items?.properties ?? {});
   const failureLimit = schema?.properties?.findings?.items?.properties?.failure_path?.maxLength;
   return [
-    'Use tools only while gathering necessary review evidence. When done, return ONLY one JSON object. No prose, no markdown fences, no commentary before or after it.',
+    'Use tools only while gathering necessary review evidence. Once review is complete: Return ONLY one JSON object. No prose, no markdown fences, no commentary before or after it.',
     'The object must match this JSON Schema exactly; do not add properties that are not listed:',
     JSON.stringify(schema),
     'Illustrative JSON shape only; never copy its example findings, paths, prior verdicts or coverage. Use empty arrays where appropriate:',
