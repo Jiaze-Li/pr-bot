@@ -74,8 +74,8 @@ export function scriptedProvider(script) {
   };
 }
 
-export async function review({ gh, provider, ctx, now = () => Date.now(), env = {} }) {
+export async function review({ gh, provider, ctx, now = () => Date.now(), env = {}, scopePollMs }) {
   return runReview({
-    env: { TARGET_REPO: REPO, PR_NUMBER: String(PR), HEAD_SHA: gh.head, ...env }, github: gh, provider, loadCtx: ctx, now, log: () => {},
+    env: { TARGET_REPO: REPO, PR_NUMBER: String(PR), HEAD_SHA: gh.head, ...env }, github: gh, provider, loadCtx: ctx, now, log: () => {}, scopePollMs,
   });
 }

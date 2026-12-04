@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createTranscriptSink, visibleReadsFromTranscript, intersectReads, compareDeliveryToVisibility } from './read-visibility.mjs';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { postCommitStatus } from './commit-status.mjs';
 import {
@@ -28,6 +29,7 @@ const API = 'https://api.github.com';
 export const DEFAULT_LIMITS = Object.freeze({ maxTurns: 14, maxBudgetUsd: 0.5, timeoutMs: 8 * 60 * 1000 });
 export const RUN_LIMITS = Object.freeze({ maxAttempts: 8, maxWallMs: 30 * 60 * 1000, maxConsecutiveFailures: 2 });
 export const DIAGNOSTICS_PREFIX = 'REVIEW_DIAGNOSTICS';
+const SCOPE_POLL_MS = 30_000;
 
 export function resolveLimits(env = {}) {
   const num = (key, fallback) => (Number.isFinite(Number(env[key])) && Number(env[key]) > 0 ? Number(env[key]) : fallback);
@@ -45,15 +47,16 @@ export function createGithubClient({ fetchImpl = fetch, token, statusToken = '',
     Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'Content-Type': 'application/json',
     'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'jiaze-review-bot',
   };
-  async function call(method, url, body) {
-    const response = await fetchImpl(`${API}${url}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+  async function call(method, url, body, signal = null) {
+    const timeout = AbortSignal.timeout(20000);
+    const response = await fetchImpl(`${API}${url}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
     if (!response.ok) throw new Error(`GitHub API ${method} ${url} failed (HTTP ${response.status})`);
     return response.json();
   }
   const record = (c) => ({ id: String(c.id), source: 'issue', login: c.user?.login ?? null, type: c.user?.type ?? null, body: c.body ?? '' });
   return {
-    async getPr() {
-      const pr = await call('GET', `/repos/${target}/pulls/${prNumber}`);
+    async getPr({ signal } = {}) {
+      const pr = await call('GET', `/repos/${target}/pulls/${prNumber}`, undefined, signal);
       return { state: pr.state, draft: pr.draft === true, head_sha: pr.head?.sha, base_sha: pr.base?.sha, title: pr.title ?? '', body: pr.body ?? '' };
     },
     // Every conversation comment, fully paginated. A failure or an unfinished read throws: unreadable is never "absent".
@@ -456,8 +459,34 @@ export async function dispatchContinuation({ env, github, dispatch, abort = fals
   return problem ? stop(problem) : { action: 'queued' };
 }
 
+// While waiting for a model result, a single cancellable read-only watcher checks the live scope.
+// It never writes state or starts another model. A failed read is not evidence of a scope change;
+// the existing before/after checks remain authoritative and fail closed.
+async function waitForModelOrScopeChange({ inflight, github, head, requirements, pollMs }) {
+  const watcher = new AbortController();
+  async function watch() {
+    while (!watcher.signal.aborted) {
+      try { await delay(pollMs, undefined, { signal: watcher.signal }); }
+      catch (error) { if (watcher.signal.aborted) return null; throw error; }
+      let live;
+      try { live = await github.getPr({ signal: watcher.signal }); }
+      catch { continue; }
+      if (watcher.signal.aborted) return null;
+      if (!/^[0-9a-f]{40}$/.test(live?.head_sha ?? '') || !['open', 'closed'].includes(live?.state)) continue;
+      if (live.head_sha !== head || live.state !== 'open' || live.draft || requirementsHash(live) !== requirements) return { live };
+    }
+    return null;
+  }
+  try {
+    return await Promise.race([...Array.from(inflight, e => e.promise.then(entry => ({ entry }))), watch()]);
+  } finally {
+    // Also cancels any outstanding GET. The watcher is gone before the next wait is installed.
+    watcher.abort();
+  }
+}
+
 // -> { action, status?, modelCalls, continuationAttempt? }. planOnly: decide and report, touch nothing.
-export async function runReview({ env = process.env, github, provider, loadCtx = null, now = () => Date.now(), log = console.log, planOnly = false }) {
+export async function runReview({ env = process.env, github, provider, loadCtx = null, now = () => Date.now(), log = console.log, planOnly = false, scopePollMs = SCOPE_POLL_MS }) {
   const target = env.TARGET_REPO;
   const prNumber = Number(env.PR_NUMBER);
   const botLogin = env.EXPECTED_REVIEW_AUTHOR || BOT_LOGIN;
@@ -602,6 +631,15 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
   // the model. Results are settled one at a time against the LATEST state, so completion order cannot change the merge.
   let slots = Math.min(2, Math.max(1, Math.floor(Number(env.REVIEW_PARALLELISM) || 1))); // drops to 1 for the rest of the run on rate limiting or unavailability
   const inflight = new Set();
+  const cancelObsolete = (live) => {
+    // Release requests immediately, then close the OLD scope through the existing state store.
+    // All claims already recorded remain spent; do not retry, credit coverage, or publish success for the new HEAD.
+    log(`Review scope invalidated; cancelling ${inflight.size} in-flight attempt(s) for HEAD ${head.slice(0, 12)}.`);
+    for (const entry of inflight) entry.abort.abort();
+    if (live.head_sha !== head) return finish(discardAttempt(current, live.head_sha, now()));
+    const inactive = live.state !== 'open' || live.draft;
+    return finish(stopRun(current, inactive ? 'PR is closed or Draft; in-flight review cancelled.' : 'PR requirements changed; in-flight review cancelled.', now(), inactive ? 'pr_inactive' : 'scope_changed'));
+  };
   const busyFiles = () => new Set([...inflight].flatMap((entry) => entry.batch.assigned));
   const needsVerification = (f) => isBlocking(f) && (f.checked_head_sha !== head || f.verification === 'UNCERTAIN');
 
@@ -660,7 +698,7 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
       // The PR must still be at this HEAD before another attempt is recorded.
       const live = await github.getPr();
       if (live.head_sha !== head || live.state !== 'open' || live.draft || requirementsHash(live) !== requirements) {
-        if (overlapping) break; // settling the in-flight result performs the same check and discards it
+        if (overlapping) return cancelObsolete(live); // the scope is already known stale; do not wait for a model result
         const base = current && current.status === 'IN_PROGRESS' ? current : null;
         if (base) await finish(stopRun(base, live.state !== 'open' || live.draft ? 'PR is closed or Draft; review stopped.' : 'HEAD or PR requirements changed; a new review must use the current scope.', now(), live.state !== 'open' || live.draft ? 'pr_inactive' : 'scope_changed'));
         return { action: 'run', reason: plan.reason, status: base?.status, modelCalls };
@@ -719,8 +757,10 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
       return finish(stopRun(current && current.status === 'IN_PROGRESS' ? current : claimAttempt({ prev: current, repo: target, prNumber, head, scope, now: now(), spend: false }), 'No reviewable work remains to schedule; progress is preserved.', now(), 'no_progress'));
     }
 
-    // ---- settle the first model call to finish, against the latest state
-    const entry = await Promise.race([...inflight].map((e) => e.promise));
+    // ---- settle the first model call to finish, or release the obsolete scope before it finishes
+    const settled = await waitForModelOrScopeChange({ inflight, github, head, requirements, pollMs: scopePollMs });
+    if (settled.live) return cancelObsolete(settled.live);
+    const { entry } = settled;
     inflight.delete(entry);
     const { batch, outcome } = entry;
     const claimed = current; // latest state, including every claim made so far

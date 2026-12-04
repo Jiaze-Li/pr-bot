@@ -25,6 +25,10 @@ function gatedProvider(outcomeOf) {
 }
 const settle = () => new Promise((r) => setTimeout(r, 20));
 const sameBatches = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+async function until(predicate) {
+  for (let i = 0; i < 200 && !predicate(); i++) await new Promise(r => setTimeout(r, 5));
+  assert.ok(predicate(), 'condition did not become true');
+}
 
 test('default is serial: one model call at a time, as before', async () => {
   const gh = fakeGithub();
@@ -126,6 +130,66 @@ test('a terminal result releases the other in-flight call: it is cancelled and t
   assert.deepEqual(s.reviewed_files, [], 'a cancelled call is never credited');
   assert.equal(s.attempts_used, 2, 'its persisted claim stays spent');
   assert.equal(provider.started(), 2, 'cancelling does not trigger a retry or fallback');
+});
+
+test('scope polling aborts all obsolete in-flight attempts without waiting for completion or fallback', async () => {
+  for (const change of ['head', 'draft', 'closed', 'requirements']) {
+    const gh = fakeGithub({ head: sha('a') });
+    const original = gh.getPr.bind(gh);
+    let changedRequirements = false;
+    gh.getPr = async (options) => {
+      const pr = await original(options);
+      if (changedRequirements) pr.body += ' New mandatory requirement.';
+      return pr;
+    };
+    const provider = gatedProvider(call => model.ok({ assigned: call.assigned }));
+    provider.canFallback = true;
+    const done = review({ gh, provider, ctx: makeContext(files(20)), env: PAR, scopePollMs: 5 });
+    await until(() => provider.started() === 2);
+    if (change === 'head') gh.head = sha('b');
+    if (change === 'draft') gh.draft = true;
+    if (change === 'closed') gh.state = 'closed';
+    if (change === 'requirements') changedRequirements = true;
+    // Neither model is released by the test. The scope watcher must cancel them.
+    await until(() => provider.calls.every(call => call.signal.aborted));
+    const result = await done;
+    assert.equal(result.status, 'STOPPED');
+    assert.equal(provider.started(), 2, 'no retry or fallback of obsolete work');
+    const state = stateOf(gh);
+    assert.equal(state.head_sha, sha('a'));
+    assert.equal(state.completed_rounds, 0);
+    assert.equal(state.attempts_used, 2);
+    assert.deepEqual(state.reviewed_files, []);
+    assert.equal(state.stop_code, ['draft', 'closed'].includes(change) ? 'pr_inactive' : 'scope_changed');
+    assert.ok(gh.statuses.every(status => status.sha === sha('a') && status.state !== 'success'));
+    if (change === 'head') {
+      const next = scriptedProvider(call => model.ok({ assigned: call.assigned }));
+      assert.equal((await review({ gh, provider: next, ctx: makeContext(files(20)), env: PAR })).status, 'READY');
+      assert.equal(stateOf(gh).head_sha, sha('b'));
+      assert.equal(stateOf(gh).attempts_used, 2 + next.calls.length);
+    }
+  }
+});
+
+test('same scope survives polling and a transient GitHub read error; watcher stops when the result settles', async () => {
+  const gh = fakeGithub();
+  const original = gh.getPr.bind(gh);
+  let polls = 0;
+  gh.getPr = async (options) => {
+    if (options?.signal && ++polls === 1) throw new Error('temporary read error');
+    return original(options);
+  };
+  const provider = gatedProvider(call => model.ok({ assigned: call.assigned }));
+  const done = review({ gh, provider, ctx: makeContext(files(1)), scopePollMs: 5 });
+  await until(() => polls >= 2);
+  assert.equal(provider.calls[0].signal.aborted, false);
+  assert.equal(gh.writtenStates().length, 1, 'polls do not write checkpoints');
+  await provider.release(1);
+  assert.equal((await done).status, 'READY');
+  const count = polls;
+  await settle();
+  assert.equal(polls, count, 'no orphan polling after completion');
+  assert.equal(stateOf(gh).attempts_used, 1);
 });
 
 test('an ordinary stop (time limit) ends launching only: the call still in flight is settled and credited', async () => {
