@@ -7,7 +7,7 @@
 // One reserved turn can recover an incomplete final output or repair overlong descriptive fields.
 import { randomUUID } from 'node:crypto';
 import {
-  baseMeta, checkBudgetCap, createTurnTrace, estimateCostUsd, explorationTurnLimit, failure, finishReviewText, normalizeBaseUrl, num, priceFromEnv, readToolDeclarations, reviewLengthInstruction, statusClass,
+  baseMeta, checkBudgetCap, createTurnTrace, estimateCostUsd, explorationDeadline, explorationTurnLimit, failure, finishReviewText, normalizeBaseUrl, num, priceFromEnv, readToolDeclarations, reviewLengthInstruction, statusClass,
 } from './provider-common.mjs';
 
 export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
@@ -115,15 +115,18 @@ export async function runDeepSeek({
     return meta;
   };
   const deadline = startedAt + Math.max(1000, timeoutMs);
+  const exploreUntil = explorationDeadline(startedAt, deadline);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1000, timeoutMs));
 
   const call = async (body, phase) => {
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) throw Object.assign(new Error(`DeepSeek timed out after ${timeoutMs}ms`), { kind: 'timeout' });
+    const remaining = (phase === 'explore' ? exploreUntil : deadline) - Date.now();
+    const stageTimeout = () => phase === 'explore' && !signal?.aborted && Date.now() < deadline;
+    if (remaining <= 0 || signal?.aborted) throw Object.assign(new Error(`DeepSeek timed out after ${timeoutMs}ms`), { kind: 'timeout', explorationTimeout: stageTimeout() && remaining <= 0 });
+    const requestTimeout = AbortSignal.timeout(Math.max(1, Math.floor(remaining)));
     let response;
     const bodyText = JSON.stringify(body);
-    trace.begin(phase, Buffer.byteLength(bodyText, 'utf8'), remaining);
+    trace.begin(phase, Buffer.byteLength(bodyText, 'utf8'), Math.max(0, deadline - Date.now()));
     try {
       response = await fetchImpl(`${baseUrl}/chat/completions`, {
         method: 'POST',
@@ -134,13 +137,13 @@ export async function runDeepSeek({
         },
         ...(go ? { redirect: 'error' } : {}),
         body: bodyText,
-        signal: signal ? AbortSignal.any([AbortSignal.timeout(remaining), signal]) : AbortSignal.timeout(remaining),
+        signal: signal ? AbortSignal.any([requestTimeout, signal]) : requestTimeout,
       });
     } catch (error) {
       const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError' || controller.signal.aborted;
       trace.end(timedOut ? 'timeout_before_headers' : 'network_error');
       throw Object.assign(new Error(timedOut ? `DeepSeek timed out after ${timeoutMs}ms` : `DeepSeek request failed: ${error?.message ?? error}`),
-        { kind: timedOut ? 'timeout' : 'execution' });
+        { kind: timedOut ? 'timeout' : 'execution', explorationTimeout: timedOut && requestTimeout.aborted && stageTimeout() });
     }
     trace.headers(response.status);
     if (!response.ok) {
@@ -156,7 +159,7 @@ export async function runDeepSeek({
     } catch (error) {
       const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError' || controller.signal.aborted;
       trace.end(timedOut ? 'timeout_reading_body' : 'unreadable_body');
-      if (timedOut) throw Object.assign(new Error(`DeepSeek timed out after ${timeoutMs}ms`), { kind: 'timeout' });
+      if (timedOut) throw Object.assign(new Error(`DeepSeek timed out after ${timeoutMs}ms`), { kind: 'timeout', explorationTimeout: requestTimeout.aborted && stageTimeout() });
       throw Object.assign(new Error(`DeepSeek returned an unreadable response: ${error?.message ?? error}`), { kind: 'execution' });
     }
   };
@@ -188,11 +191,19 @@ export async function runDeepSeek({
     // request or the API rejects the conversation with 400.
     // Reserve a final answer and (when the turn budget permits) one length-only format repair.
     for (; turns < explorationTurnLimit(maxTurns);) {
+      if (turns > 0 && Date.now() >= exploreUntil) { meta.exploration_stop_reason = 'wall_time'; break; }
       turns += 1;
-      const payload = await call({
-        model, messages, tools, thinking, reasoning_effort: effort === 'none' ? undefined : effort,
-        max_tokens: maxOutputTokens,
-      }, 'explore');
+      let payload;
+      try {
+        payload = await call({
+          model, messages, tools, thinking, reasoning_effort: effort === 'none' ? undefined : effort,
+          max_tokens: maxOutputTokens,
+        }, 'explore');
+      } catch (error) {
+        // The timed-out request added no assistant message. Prior completed tool exchanges remain intact.
+        if (turns > 1 && error.explorationTimeout && !signal?.aborted) { meta.exploration_stop_reason = 'wall_time'; break; }
+        throw error;
+      }
       if (typeof payload?.model === 'string' && payload.model) resolvedModel = payload.model;
       addUsage(payload?.usage);
       noteTurn(payload);
@@ -306,7 +317,7 @@ export async function runDeepSeek({
       }
     };
     const result = await finishReviewText({ initialText: lastContent, schema, canRequest: () => !meta.truncation_recovery && turns < Math.max(1, maxTurns), request });
-    const finalMeta = finalizeMeta({ num_turns: turns, tool_calls: toolCalls, resolved_model: resolvedModel, format_repair: meta.format_repair || result.repaired === true });
+    const finalMeta = finalizeMeta({ num_turns: turns, tool_calls: toolCalls, resolved_model: resolvedModel, format_repair: meta.format_repair || result.repaired === true, format_normalization: result.normalized === true });
     if (!result.ok) return failure('malformed', `DeepSeek structured result did not match the review schema: ${result.error}`, finalMeta);
     return { ok: true, structured: result.structured, errorKind: 'none', error: null, meta: finalMeta };
   } catch (error) {

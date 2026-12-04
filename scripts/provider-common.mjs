@@ -106,23 +106,38 @@ export function reviewLengthInstruction(schema) {
 const parentOf = (value, path) => path.slice(0, -1).reduce((obj, key) => obj?.[key], value);
 const pathLabel = (path) => '$' + path.map((key) => typeof key === 'number' ? `[${key}]` : `.${key}`).join('');
 
-/** Recover ONLY JSON that would already satisfy the strict schema but for overlong descriptive strings.
- * Mask exactly those strings and compare the full remaining object after repair. This rejects removed findings,
- * reordered arrays, changed severity/path/verdict/coverage, and edits to any field that was already valid.
+/** Recover only overlong descriptive strings and the explicit failure_path_note alias observed in #270.
+ * Fold that alias losslessly before validation. All other unknown fields still fail closed.
+ * Mask exactly the strings that require compression and compare the full remaining object after repair.
  * The meaning of compressed prose remains a model judgment, not something JSON validation can prove.
  */
 export function lengthRepairPlan(original, schema) {
   if (!original || typeof original !== 'object' || Array.isArray(original)) return null;
-  const masked = structuredClone(original);
-  const fields = repairableTextFields(original, schema).filter(({ path, limit }) => {
-    const text = parentOf(original, path)?.[path.at(-1)];
+  const folded = structuredClone(original);
+  const aliases = [];
+  const findingSchema = schema?.properties?.findings?.items;
+  if (findingSchema?.additionalProperties === false && !findingSchema.properties?.failure_path_note && Array.isArray(folded.findings)) {
+    for (let i = 0; i < folded.findings.length; i++) {
+      const finding = folded.findings[i];
+      if (!finding || !Object.hasOwn(finding, 'failure_path_note')) continue;
+      if (typeof finding.failure_path !== 'string' || !finding.failure_path.trim() ||
+          typeof finding.failure_path_note !== 'string' || !finding.failure_path_note.trim()) return null;
+      finding.failure_path += '\n' + finding.failure_path_note;
+      delete finding.failure_path_note;
+      aliases.push(i);
+    }
+  }
+  const masked = structuredClone(folded);
+  const fields = repairableTextFields(folded, schema).filter(({ path, limit }) => {
+    const text = parentOf(folded, path)?.[path.at(-1)];
     return typeof text === 'string' && text.length > limit;
   });
-  if (!fields.length) return null;
   for (const { path } of fields) parentOf(masked, path)[path.at(-1)] = 'x';
   if (!validateResult(masked, schema).ok) return null;
+  if (!fields.length) return aliases.length ? { direct: folded } : null;
   const instruction = [
-    'FORMAT REPAIR ONLY. The immediately preceding JSON object has overlong text fields.',
+    'FORMAT REPAIR ONLY. The immediately preceding JSON object has invalid descriptive fields.',
+    ...aliases.map((i) => `Merge findings[${i}].failure_path_note into findings[${i}].failure_path with one newline between the original strings, then remove failure_path_note. Preserve all its material evidence. If this merged field is listed below, compress it; otherwise keep the merged text exactly.`),
     'Return the same complete JSON object. Shorten ONLY these fields, preserving their meaning, concrete trigger, incorrect behavior, consequence and evidence:',
     ...fields.map(({ path, limit }) => `${pathLabel(path)}: maximum ${limit} characters`),
     'Keep every other field exactly unchanged, including all findings, array order, severity, paths, prior verdicts and coverage. No tools, no new review, no dropped or invented findings. JSON only.',
@@ -154,16 +169,23 @@ function inspectReviewText(text, schema) {
 // their existing finalization behavior. request() enforces the provider's normal usage, deadline and tool rules.
 export const explorationTurnLimit = (maxTurns) => Math.max(0, Math.max(1, maxTurns) - (maxTurns >= 3 ? 2 : 1));
 
+// A reserved turn is useless if exploration spent the wall clock. Reserve one third (up to 3 minutes)
+// for finalization and its existing single repair, without extending the attempt's hard deadline.
+export const explorationDeadline = (startedAt, deadline) => deadline - Math.min(180_000, Math.floor((deadline - startedAt) / 3));
+
 export async function finishReviewText({ initialText, schema, canRequest, request }) {
   let result = inspectReviewText(initialText, schema);
   if (!result.parsed && canRequest()) {
     result = inspectReviewText(await request([FINAL_REVIEW_INSTRUCTION, reviewLengthInstruction(schema)].filter(Boolean).join('\n')), schema);
   }
   if (result.ok) return { ok: true, structured: result.value };
-  // An unparseable/structurally invalid result has no reliable findings to compare; do not let a repair
-  // invent a replacement review. Only the explicitly permitted overlong strings may change.
+  // Unparseable or other structurally invalid results cannot enter repair. Only the known descriptive alias
+  // and explicitly permitted overlong strings may change.
   const plan = result.parsed ? lengthRepairPlan(result.value, schema) : null;
-  if (!plan || !canRequest()) return { ok: false, error: result.error };
+  if (!plan) return { ok: false, error: result.error };
+  // An alias that fits the existing schema is a lossless host normalization, not a new model request.
+  if (plan.direct) return { ok: true, structured: plan.direct, repaired: true, normalized: true };
+  if (!canRequest()) return { ok: false, error: result.error };
   const repaired = inspectReviewText(await request(plan.instruction), schema);
   if (!repaired.ok) return { ok: false, error: `format repair failed schema validation: ${repaired.error}`, repaired: true };
   if (!plan.accepts(repaired.value)) return { ok: false, error: 'format repair changed protected fields or removed evidence', repaired: true };
