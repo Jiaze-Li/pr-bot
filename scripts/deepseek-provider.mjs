@@ -40,12 +40,28 @@ export function deepseekEffort(env = process.env) {
 // JSON Output on this API is `json_object`, not `json_schema`: the exact shape has to be stated in the prompt and the
 // answer has to be validated here. The schema instruction is derived from the real schema, not written by hand.
 export function schemaInstruction(schema) {
+  // Concrete shape examples help JSON-mode models follow field names; they are not findings or coverage claims.
+  const example = {
+    summary: 'Example summary',
+    findings: [{ severity: 'P2', title: 'Example title', path: 'src/example.js', failure_path: 'When X occurs, Y returns incorrectly, causing Z; see symbol A.' }],
+    prior_findings: [{ id: 'F001', verification: 'FIXED', evidence: 'Example evidence' }],
+    coverage: { complete: true, reviewedPaths: ['src/example.js'], unreviewedPaths: [], note: '' },
+  };
+  if (schema?.properties?.revision_impact) {
+    example.revision_impact = { reuse_safe: true, scope: 'local', evidence: 'Example impact evidence', checked_paths: ['src/example.js'] };
+  }
+  const findingKeys = Object.keys(schema?.properties?.findings?.items?.properties ?? {});
+  const failureLimit = schema?.properties?.findings?.items?.properties?.failure_path?.maxLength;
   return [
-    'Return ONLY one JSON object. No prose, no markdown fences, no commentary before or after it.',
+    'Use tools only while gathering necessary review evidence. When done, return ONLY one JSON object. No prose, no markdown fences, no commentary before or after it.',
     'The object must match this JSON Schema exactly; do not add properties that are not listed:',
     JSON.stringify(schema),
+    'Illustrative JSON shape only; never copy its example findings, paths, prior verdicts or coverage. Use empty arrays where appropriate:',
+    JSON.stringify(example),
+    findingKeys.length ? `Each finding has only these keys: ${findingKeys.join(', ')}. Put all supporting evidence in failure_path, not a separate note or extra field.` : '',
+    Number.isInteger(failureLimit) && failureLimit >= 200 ? `Aim for at most ${Math.floor(failureLimit * 0.75)} characters in failure_path; the actual hard limit is ${failureLimit}. State the trigger, wrong behavior, consequence and decisive evidence once, without repeating it. Do not omit a material finding to fit the target.` : '',
     reviewLengthInstruction(schema),
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
 
 const toolNames = (toolGateway) => new Set(readToolDeclarations(toolGateway).map((t) => t.name));
@@ -62,6 +78,8 @@ function toolDeclarations(toolGateway) {
 export async function runDeepSeek({
   prompt, schema, toolGateway, env = process.env, maxTurns = 14, maxBudgetUsd = null, timeoutMs = 8 * 60 * 1000,
   model = deepseekModel(env), effort = deepseekEffort(env), fetchImpl = fetch, maxOutputTokens = DEFAULT_MAX_OUTPUT_TOKENS, signal = null,
+  // Experimental, opt-in only: the real OpenCode Go combination of tools + thinking + JSON mode needs validation.
+  explorationJsonMode = false,
 }) {
   if (!toolGateway) throw new Error('a tool gateway is required: the model never gets native tools');
   const startedAt = Date.now();
@@ -197,6 +215,7 @@ export async function runDeepSeek({
       try {
         payload = await call({
           model, messages, tools, thinking, reasoning_effort: effort === 'none' ? undefined : effort,
+          ...(explorationJsonMode ? { response_format: { type: 'json_object' } } : {}),
           max_tokens: maxOutputTokens,
         }, 'explore');
       } catch (error) {

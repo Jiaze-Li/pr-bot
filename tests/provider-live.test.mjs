@@ -87,6 +87,26 @@ test('live OpenCode Go: entitlement, multi-turn tool calling, thinking and JSON 
   assert.match(outcome.structured.summary, new RegExp(NONCE));
 });
 
+// Compatibility probe, run only with the existing manual Go smoke opt-in. No real PR or write tools.
+test('live OpenCode Go: exploration JSON mode with thinking and tools permits direct structured delivery', async (t) => {
+  if (!enabled || process.env.RUN_LIVE_OPENCODE_GO_TEST !== '1') return t.skip('explicit Go live verification not requested');
+  const key = process.env.OPENCODE_GO_API_KEY;
+  assert.ok(key, 'OPENCODE_GO_API_KEY must be configured');
+  const { gw, prompt } = sandbox();
+  const outcome = await runDeepSeek({
+    prompt, schema: RESULT_SCHEMA, toolGateway: gw,
+    env: { OPENCODE_GO_API_KEY: key, DEEPSEEK_BASE_URL: OPENCODE_GO_BASE_URL, DEEPSEEK_MODEL: DEFAULT_OPENCODE_GO_MODEL },
+    maxTurns: 6, timeoutMs: 120_000, explorationJsonMode: true,
+  });
+  assert.equal(outcome.ok, true, outcome.error);
+  assert.equal(validateResult(outcome.structured, RESULT_SCHEMA).ok, true);
+  assert.ok(gw.history.some(entry => entry.toolName === 'Read' && entry.status === 'success'));
+  assert.match(outcome.structured.summary, new RegExp(NONCE));
+  assert.ok(outcome.meta.timing.turns.some(turn => turn.phase === 'explore' && turn.finish_reason === 'tool_calls'));
+  assert.equal(outcome.meta.timing.turns.at(-1).phase, 'explore', 'the combination must deliver valid JSON directly, not merely succeed via a later final request');
+  console.log('Go exploration JSON probe: ' + JSON.stringify({ turns: outcome.meta.num_turns, duration_ms: outcome.meta.duration_ms, resolved_model: outcome.meta.resolved_model }));
+});
+
 test('live Gemini: tool calling + structured output against the real API', async (t) => {
   const { skip, outcome, gw } = await liveRun({
     name: 'Gemini',

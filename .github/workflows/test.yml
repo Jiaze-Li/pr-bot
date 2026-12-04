@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       opencode_go_live:
-        description: Run an opt-in OpenCode Go smoke test against synthetic data
+        description: Run two opt-in OpenCode Go smoke tests against synthetic data (baseline and experimental exploration JSON mode)
         required: false
         default: false
         type: boolean

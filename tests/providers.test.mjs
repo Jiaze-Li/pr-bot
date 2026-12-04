@@ -2,7 +2,7 @@
 // error classification. No network and no real model: fetch is scripted, the tool gateway is a stub.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RESULT_SCHEMA } from '../scripts/review.mjs';
+import { RESULT_SCHEMA, REVISION_RESULT_SCHEMA } from '../scripts/review.mjs';
 import { ReadOnlyToolGateway } from '../scripts/tool-gateway.mjs';
 import { runDeepSeek, deepseekBaseUrl, deepseekModel, OPENCODE_GO_BASE_URL, DEFAULT_OPENCODE_GO_MODEL, schemaInstruction } from '../scripts/deepseek-provider.mjs';
 import { providerCredentialProblem } from '../scripts/model-provider.mjs';
@@ -769,6 +769,27 @@ test('a no-tool exploration answer truncated by length uses the same single reco
   }
 });
 
+test('experimental exploration JSON mode keeps thinking and tools, accepts a valid direct answer without an extra final request', async () => {
+  for (const enabled of [false, true]) {
+    const f = scriptedFetch([
+      deepseekReply({ reasoning: 'Read evidence.', toolCalls: [{ id: 'c1', type: 'function', function: { name: 'Read', arguments: '{"file_path":"src/a.js"}' } }] }),
+      deepseekReply({ content: JSON.stringify(VALID) }),
+    ]);
+    const gw = gateway();
+    const r = await runDeepSeek({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gw, env, fetchImpl: f, explorationJsonMode: enabled });
+    assert.equal(r.ok, true, r.error);
+    assert.deepEqual(r.structured, VALID);
+    assert.equal(f.calls.length, 2);
+    assert.equal(gw.calls.length, 1);
+    for (const { body } of f.calls) {
+      assert.deepEqual(body.response_format, enabled ? { type: 'json_object' } : undefined);
+      assert.equal(body.thinking.type, 'enabled');
+      assert.ok(body.tools.length > 0);
+      assert.equal(body.tool_choice, undefined);
+    }
+  }
+});
+
 test('direct valid exploration answers report their actual reasoning effort without another request', async () => {
   for (const effort of ['high', 'max', 'none']) {
     const f = scriptedFetch([deepseekReply({ content: JSON.stringify(VALID) })]);
@@ -793,6 +814,14 @@ test('the shared validator enforces the review schema the Claude SDK would have 
 test('schema instructions are generated from the real schema', () => {
   assert.match(schemaInstruction(RESULT_SCHEMA), /JSON only|Return ONLY one JSON object/);
   assert.match(schemaInstruction(RESULT_SCHEMA), /"prior_findings"/);
+  assert.match(schemaInstruction(RESULT_SCHEMA), /Each finding has only these keys: severity, title, path, failure_path/);
+  assert.match(schemaInstruction(RESULT_SCHEMA), /Aim for at most 450 characters/);
+  for (const schema of [RESULT_SCHEMA, REVISION_RESULT_SCHEMA]) {
+    const lines = schemaInstruction(schema).split('\n');
+    const i = lines.findIndex(line => line.startsWith('Illustrative JSON shape only'));
+    assert.ok(i >= 0);
+    assert.equal(validateResult(JSON.parse(lines[i + 1]), schema).ok, true);
+  }
   const gemini = toGeminiJsonSchema(RESULT_SCHEMA);
   assert.equal(gemini.properties.summary.minLength, undefined);
   assert.equal(gemini.properties.findings.maxItems, undefined);
