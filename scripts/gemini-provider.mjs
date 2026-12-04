@@ -4,7 +4,7 @@
 // Used only when the primary provider fails to execute. Nothing here decides whether a review is good enough; that
 // is the executor's job. One call here is one attempt in the PR's budget, charged by the caller.
 import {
-  baseMeta, checkBudgetCap, createTurnTrace, estimateCostUsd, explorationTurnLimit, failure, finishReviewText, normalizeBaseUrl, num, priceFromEnv, readToolDeclarations, reviewLengthInstruction, statusClass,
+  baseMeta, checkBudgetCap, createTurnTrace, estimateCostUsd, explorationDeadline, explorationTurnLimit, failure, finishReviewText, normalizeBaseUrl, num, priceFromEnv, readToolDeclarations, reviewLengthInstruction, statusClass,
 } from './provider-common.mjs';
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-flash-latest';
@@ -100,28 +100,31 @@ export async function runGemini({
   };
 
   const deadline = startedAt + Math.max(1000, timeoutMs);
+  const exploreUntil = explorationDeadline(startedAt, deadline);
   const url = `${baseUrl}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const send = async (body, phase) => {
     const bodyText = JSON.stringify(body);
     if (Buffer.byteLength(bodyText, 'utf8') > MAX_CONTEXT_BYTES) {
       throw Object.assign(new Error(`Gemini request exceeds ${MAX_CONTEXT_BYTES} bytes`), { kind: 'execution' });
     }
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) throw Object.assign(new Error(`Gemini timed out after ${timeoutMs}ms`), { kind: 'timeout' });
+    const remaining = (phase === 'explore' ? exploreUntil : deadline) - Date.now();
+    const stageTimeout = () => phase === 'explore' && !signal?.aborted && Date.now() < deadline;
+    if (remaining <= 0 || signal?.aborted) throw Object.assign(new Error(`Gemini timed out after ${timeoutMs}ms`), { kind: 'timeout', explorationTimeout: stageTimeout() && remaining <= 0 });
+    const requestTimeout = AbortSignal.timeout(Math.max(1, Math.floor(remaining)));
     let response;
-    trace.begin(phase, Buffer.byteLength(bodyText, 'utf8'), remaining);
+    trace.begin(phase, Buffer.byteLength(bodyText, 'utf8'), Math.max(0, deadline - Date.now()));
     try {
       response = await fetchImpl(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: bodyText,
-        signal: signal ? AbortSignal.any([AbortSignal.timeout(remaining), signal]) : AbortSignal.timeout(remaining),
+        signal: signal ? AbortSignal.any([requestTimeout, signal]) : requestTimeout,
       });
     } catch (error) {
       const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
       trace.end(timedOut ? 'timeout_before_headers' : 'network_error');
       throw Object.assign(new Error(timedOut ? `Gemini timed out after ${timeoutMs}ms` : `Gemini request failed: ${error?.message ?? error}`),
-        { kind: timedOut ? 'timeout' : 'execution' });
+        { kind: timedOut ? 'timeout' : 'execution', explorationTimeout: timedOut && requestTimeout.aborted && stageTimeout() });
     }
     trace.headers(response.status);
     if (!response.ok) {
@@ -137,7 +140,7 @@ export async function runGemini({
     } catch (error) {
       const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
       trace.end(timedOut ? 'timeout_reading_body' : 'unreadable_body');
-      if (timedOut) throw Object.assign(new Error(`Gemini timed out after ${timeoutMs}ms`), { kind: 'timeout' });
+      if (timedOut) throw Object.assign(new Error(`Gemini timed out after ${timeoutMs}ms`), { kind: 'timeout', explorationTimeout: requestTimeout.aborted && stageTimeout() });
       throw Object.assign(new Error(`Gemini returned an unreadable response: ${error?.message ?? error}`), { kind: 'execution' });
     }
   };
@@ -161,8 +164,15 @@ export async function runGemini({
   try {
     // Reserve a final answer and (when the turn budget permits) one length-only format repair.
     while (turns < explorationTurnLimit(maxTurns)) {
+      if (turns > 0 && Date.now() >= exploreUntil) { meta.exploration_stop_reason = 'wall_time'; break; }
       turns += 1;
-      const payload = await send({ contents, tools, generationConfig: { thinkingConfig, maxOutputTokens } }, 'explore');
+      let payload;
+      try {
+        payload = await send({ contents, tools, generationConfig: { thinkingConfig, maxOutputTokens } }, 'explore');
+      } catch (error) {
+        if (turns > 1 && error.explorationTimeout && !signal?.aborted) { meta.exploration_stop_reason = 'wall_time'; break; }
+        throw error;
+      }
       if (typeof payload?.modelVersion === 'string' && payload.modelVersion) resolvedModel = payload.modelVersion;
       addUsage(payload?.usageMetadata);
       noteTurn(payload);
@@ -216,14 +226,15 @@ export async function runGemini({
       .map((part) => (typeof part?.text === 'string' ? part.text : '')).join('').trim();
     let usedResponseJsonSchema = false;
     const request = async (instruction) => {
-      if (instruction.startsWith('FORMAT REPAIR ONLY.')) meta.format_repair = true;
-      meta.final_effort = effort;
+      const repairing = instruction.startsWith('FORMAT REPAIR ONLY.');
+      if (repairing) meta.format_repair = true;
+      meta.final_effort = repairing && ['medium', 'high'].includes(effort) ? 'low' : effort;
       turns += 1;
       if (contents[contents.length - 1]?.role === 'user') contents[contents.length - 1].parts.push({ text: instruction });
       else contents.push({ role: 'user', parts: [{ text: instruction }] });
       const payload = await send({
         contents,
-        generationConfig: { thinkingConfig, maxOutputTokens, responseMimeType: 'application/json', responseJsonSchema: toGeminiJsonSchema(schema) },
+        generationConfig: { thinkingConfig: { thinkingLevel: meta.final_effort }, maxOutputTokens, responseMimeType: 'application/json', responseJsonSchema: toGeminiJsonSchema(schema) },
       }, instruction.startsWith('FORMAT REPAIR ONLY.') ? 'repair' : 'final');
       usedResponseJsonSchema = true;
       if (typeof payload?.modelVersion === 'string' && payload.modelVersion) resolvedModel = payload.modelVersion;
@@ -242,7 +253,7 @@ export async function runGemini({
       return textOf(candidate);
     };
     const result = await finishReviewText({ initialText: textOf(lastCandidate), schema, canRequest: () => turns < Math.max(1, maxTurns), request });
-    const finalMeta = finalizeMeta({ num_turns: turns, tool_calls: toolCalls, resolved_model: resolvedModel, used_response_json_schema: usedResponseJsonSchema, format_repair: meta.format_repair || result.repaired === true });
+    const finalMeta = finalizeMeta({ num_turns: turns, tool_calls: toolCalls, resolved_model: resolvedModel, used_response_json_schema: usedResponseJsonSchema, format_repair: meta.format_repair || result.repaired === true, format_normalization: result.normalized === true });
     if (!result.ok) return failure('malformed', `Gemini structured result did not match the review schema: ${result.error}`, finalMeta);
     return { ok: true, structured: result.structured, errorKind: 'none', error: null, meta: finalMeta };
   } catch (error) {

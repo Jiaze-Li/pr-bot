@@ -7,7 +7,7 @@
 // One reserved turn can recover an incomplete final output or repair overlong descriptive fields.
 import { randomUUID } from 'node:crypto';
 import {
-  baseMeta, checkBudgetCap, createTurnTrace, estimateCostUsd, explorationTurnLimit, failure, finishReviewText, normalizeBaseUrl, num, priceFromEnv, readToolDeclarations, reviewLengthInstruction, statusClass,
+  baseMeta, checkBudgetCap, createTurnTrace, estimateCostUsd, explorationDeadline, explorationTurnLimit, failure, finishReviewText, normalizeBaseUrl, num, priceFromEnv, readToolDeclarations, reviewLengthInstruction, statusClass,
 } from './provider-common.mjs';
 
 export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
@@ -40,12 +40,28 @@ export function deepseekEffort(env = process.env) {
 // JSON Output on this API is `json_object`, not `json_schema`: the exact shape has to be stated in the prompt and the
 // answer has to be validated here. The schema instruction is derived from the real schema, not written by hand.
 export function schemaInstruction(schema) {
+  // Concrete shape examples help JSON-mode models follow field names; they are not findings or coverage claims.
+  const example = {
+    summary: 'Example summary',
+    findings: [{ severity: 'P2', title: 'Example title', path: 'src/example.js', failure_path: 'When X occurs, Y returns incorrectly, causing Z; see symbol A.' }],
+    prior_findings: [{ id: 'F001', verification: 'FIXED', evidence: 'Example evidence' }],
+    coverage: { complete: true, reviewedPaths: ['src/example.js'], unreviewedPaths: [], note: '' },
+  };
+  if (schema?.properties?.revision_impact) {
+    example.revision_impact = { reuse_safe: true, scope: 'local', evidence: 'Example impact evidence', checked_paths: ['src/example.js'] };
+  }
+  const findingKeys = Object.keys(schema?.properties?.findings?.items?.properties ?? {});
+  const failureLimit = schema?.properties?.findings?.items?.properties?.failure_path?.maxLength;
   return [
-    'Return ONLY one JSON object. No prose, no markdown fences, no commentary before or after it.',
+    'Use tools only while gathering necessary review evidence. Once review is complete: Return ONLY one JSON object. No prose, no markdown fences, no commentary before or after it.',
     'The object must match this JSON Schema exactly; do not add properties that are not listed:',
     JSON.stringify(schema),
+    'Illustrative JSON shape only; never copy its example findings, paths, prior verdicts or coverage. Use empty arrays where appropriate:',
+    JSON.stringify(example),
+    findingKeys.length ? `Each finding has only these keys: ${findingKeys.join(', ')}. Put all supporting evidence in failure_path, not a separate note or extra field.` : '',
+    Number.isInteger(failureLimit) && failureLimit >= 200 ? `Aim for at most ${Math.floor(failureLimit * 0.75)} characters in failure_path; the actual hard limit is ${failureLimit}. State the trigger, wrong behavior, consequence and decisive evidence once, without repeating it. Do not omit a material finding to fit the target.` : '',
     reviewLengthInstruction(schema),
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
 
 const toolNames = (toolGateway) => new Set(readToolDeclarations(toolGateway).map((t) => t.name));
@@ -62,6 +78,8 @@ function toolDeclarations(toolGateway) {
 export async function runDeepSeek({
   prompt, schema, toolGateway, env = process.env, maxTurns = 14, maxBudgetUsd = null, timeoutMs = 8 * 60 * 1000,
   model = deepseekModel(env), effort = deepseekEffort(env), fetchImpl = fetch, maxOutputTokens = DEFAULT_MAX_OUTPUT_TOKENS, signal = null,
+  // Experimental, opt-in only: the real OpenCode Go combination of tools + thinking + JSON mode needs validation.
+  explorationJsonMode = false,
 }) {
   if (!toolGateway) throw new Error('a tool gateway is required: the model never gets native tools');
   const startedAt = Date.now();
@@ -115,15 +133,18 @@ export async function runDeepSeek({
     return meta;
   };
   const deadline = startedAt + Math.max(1000, timeoutMs);
+  const exploreUntil = explorationDeadline(startedAt, deadline);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1000, timeoutMs));
 
   const call = async (body, phase) => {
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) throw Object.assign(new Error(`DeepSeek timed out after ${timeoutMs}ms`), { kind: 'timeout' });
+    const remaining = (phase === 'explore' ? exploreUntil : deadline) - Date.now();
+    const stageTimeout = () => phase === 'explore' && !signal?.aborted && Date.now() < deadline;
+    if (remaining <= 0 || signal?.aborted) throw Object.assign(new Error(`DeepSeek timed out after ${timeoutMs}ms`), { kind: 'timeout', explorationTimeout: stageTimeout() && remaining <= 0 });
+    const requestTimeout = AbortSignal.timeout(Math.max(1, Math.floor(remaining)));
     let response;
     const bodyText = JSON.stringify(body);
-    trace.begin(phase, Buffer.byteLength(bodyText, 'utf8'), remaining);
+    trace.begin(phase, Buffer.byteLength(bodyText, 'utf8'), Math.max(0, deadline - Date.now()));
     try {
       response = await fetchImpl(`${baseUrl}/chat/completions`, {
         method: 'POST',
@@ -134,13 +155,13 @@ export async function runDeepSeek({
         },
         ...(go ? { redirect: 'error' } : {}),
         body: bodyText,
-        signal: signal ? AbortSignal.any([AbortSignal.timeout(remaining), signal]) : AbortSignal.timeout(remaining),
+        signal: signal ? AbortSignal.any([requestTimeout, signal]) : requestTimeout,
       });
     } catch (error) {
       const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError' || controller.signal.aborted;
       trace.end(timedOut ? 'timeout_before_headers' : 'network_error');
       throw Object.assign(new Error(timedOut ? `DeepSeek timed out after ${timeoutMs}ms` : `DeepSeek request failed: ${error?.message ?? error}`),
-        { kind: timedOut ? 'timeout' : 'execution' });
+        { kind: timedOut ? 'timeout' : 'execution', explorationTimeout: timedOut && requestTimeout.aborted && stageTimeout() });
     }
     trace.headers(response.status);
     if (!response.ok) {
@@ -156,7 +177,7 @@ export async function runDeepSeek({
     } catch (error) {
       const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError' || controller.signal.aborted;
       trace.end(timedOut ? 'timeout_reading_body' : 'unreadable_body');
-      if (timedOut) throw Object.assign(new Error(`DeepSeek timed out after ${timeoutMs}ms`), { kind: 'timeout' });
+      if (timedOut) throw Object.assign(new Error(`DeepSeek timed out after ${timeoutMs}ms`), { kind: 'timeout', explorationTimeout: requestTimeout.aborted && stageTimeout() });
       throw Object.assign(new Error(`DeepSeek returned an unreadable response: ${error?.message ?? error}`), { kind: 'execution' });
     }
   };
@@ -188,11 +209,20 @@ export async function runDeepSeek({
     // request or the API rejects the conversation with 400.
     // Reserve a final answer and (when the turn budget permits) one length-only format repair.
     for (; turns < explorationTurnLimit(maxTurns);) {
+      if (turns > 0 && Date.now() >= exploreUntil) { meta.exploration_stop_reason = 'wall_time'; break; }
       turns += 1;
-      const payload = await call({
-        model, messages, tools, thinking, reasoning_effort: effort === 'none' ? undefined : effort,
-        max_tokens: maxOutputTokens,
-      }, 'explore');
+      let payload;
+      try {
+        payload = await call({
+          model, messages, tools, thinking, reasoning_effort: effort === 'none' ? undefined : effort,
+          ...(explorationJsonMode ? { response_format: { type: 'json_object' } } : {}),
+          max_tokens: maxOutputTokens,
+        }, 'explore');
+      } catch (error) {
+        // The timed-out request added no assistant message. Prior completed tool exchanges remain intact.
+        if (turns > 1 && error.explorationTimeout && !signal?.aborted) { meta.exploration_stop_reason = 'wall_time'; break; }
+        throw error;
+      }
       if (typeof payload?.model === 'string' && payload.model) resolvedModel = payload.model;
       addUsage(payload?.usage);
       noteTurn(payload);
@@ -306,7 +336,7 @@ export async function runDeepSeek({
       }
     };
     const result = await finishReviewText({ initialText: lastContent, schema, canRequest: () => !meta.truncation_recovery && turns < Math.max(1, maxTurns), request });
-    const finalMeta = finalizeMeta({ num_turns: turns, tool_calls: toolCalls, resolved_model: resolvedModel, format_repair: meta.format_repair || result.repaired === true });
+    const finalMeta = finalizeMeta({ num_turns: turns, tool_calls: toolCalls, resolved_model: resolvedModel, format_repair: meta.format_repair || result.repaired === true, format_normalization: result.normalized === true });
     if (!result.ok) return failure('malformed', `DeepSeek structured result did not match the review schema: ${result.error}`, finalMeta);
     return { ok: true, structured: result.structured, errorKind: 'none', error: null, meta: finalMeta };
   } catch (error) {

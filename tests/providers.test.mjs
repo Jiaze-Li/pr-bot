@@ -2,12 +2,12 @@
 // error classification. No network and no real model: fetch is scripted, the tool gateway is a stub.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RESULT_SCHEMA } from '../scripts/review.mjs';
+import { RESULT_SCHEMA, REVISION_RESULT_SCHEMA } from '../scripts/review.mjs';
 import { ReadOnlyToolGateway } from '../scripts/tool-gateway.mjs';
 import { runDeepSeek, deepseekBaseUrl, deepseekModel, OPENCODE_GO_BASE_URL, DEFAULT_OPENCODE_GO_MODEL, schemaInstruction } from '../scripts/deepseek-provider.mjs';
 import { providerCredentialProblem } from '../scripts/model-provider.mjs';
 import { runGemini, toGeminiJsonSchema, geminiBaseUrl } from '../scripts/gemini-provider.mjs';
-import { lengthRepairPlan, validateResult } from '../scripts/provider-common.mjs';
+import { explorationDeadline, lengthRepairPlan, validateResult } from '../scripts/provider-common.mjs';
 
 const VALID = {
   summary: 'One file reviewed; the retry path is correct.',
@@ -484,6 +484,47 @@ test('both providers reserve the final turn when exploration keeps requesting to
   assert.match(gmFinal.contents.at(-1).parts.at(-1).text, /coverage.unreviewedPaths/);
 });
 
+test('wall-clock reservation leaves finalization time and preserves prior completed tool exchanges', async () => {
+  assert.equal(explorationDeadline(0, 480_000), 320_000);
+  assert.equal(explorationDeadline(0, 900_000), 720_000);
+  const partial = { ...VALID, coverage: { complete: false, reviewedPaths: ['src/a.js'], unreviewedPaths: ['src/b.js'], note: 'Time limit.' } };
+  for (const [run, e, read, reply] of [
+    [runDeepSeek, env, deepseekReply({ toolCalls: [{ id: 'c1', type: 'function', function: { name: 'Read', arguments: '{"file_path":"src/a.js"}' } }] }), deepseekReply({ content: JSON.stringify(partial) })],
+    [runGemini, geminiEnv, geminiReply({ parts: [{ functionCall: { name: 'Read', args: { file_path: 'src/a.js' }, id: 'c1' }, thoughtSignature: 's1' }] }), geminiReply({ parts: [{ text: JSON.stringify(partial) }] })],
+  ]) {
+    const gw = gateway();
+    const bodies = [];
+    const fetchImpl = async (_url, init) => {
+      const body = JSON.parse(init.body);
+      bodies.push(body);
+      if (bodies.length === 1) return read;
+      if (bodies.length === 2) return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('stage timeout did not fire')), 2000);
+        const stop = () => { clearTimeout(timer); reject(init.signal.reason); };
+        if (init.signal.aborted) stop();
+        else init.signal.addEventListener('abort', stop, { once: true });
+      });
+      assert.equal(bodies.length, 3);
+      return reply;
+    };
+    const outcome = await run({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gw, env: e, fetchImpl, timeoutMs: 1000 });
+    assert.equal(outcome.ok, true, outcome.error);
+    assert.deepEqual(outcome.structured, partial);
+    assert.equal(outcome.meta.exploration_stop_reason, 'wall_time');
+    assert.deepEqual(outcome.meta.timing.turns.map(x => x.phase), ['explore', 'explore', 'final']);
+    assert.equal(outcome.meta.timing.turns[1].outcome, 'timeout_before_headers');
+    assert.equal(gw.calls.length, 1);
+    const final = bodies[2];
+    if (run === runDeepSeek) {
+      assert.equal(final.tool_choice, 'none');
+      assert.ok(final.messages.some(m => m.role === 'tool' && m.tool_call_id === 'c1'));
+    } else {
+      assert.equal(final.tools, undefined);
+      assert.ok(final.contents.some(c => c.parts.some(p => p.functionResponse?.id === 'c1')));
+    }
+  }
+});
+
 test('a one-turn budget is final-output-only for both providers', async () => {
   const dsFetch = scriptedFetch([deepseekReply({ content: JSON.stringify(VALID) })]);
   const ds = await runDeepSeek({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env, fetchImpl: dsFetch, maxTurns: 1 });
@@ -524,6 +565,46 @@ test('length repair accepts only overlong descriptive fields, not changes to fin
   ]) assert.equal(plan.accepts(changed), false);
   assert.equal(lengthRepairPlan({ ...original, findings: [{ ...original.findings[0], severity: 'P9' }] }, RESULT_SCHEMA), null);
   assert.equal(lengthRepairPlan({ ...original, extra: 1 }, RESULT_SCHEMA), null);
+});
+
+test('#270: known descriptive alias is folded losslessly, or repaired once with all protected fields intact', async () => {
+  const note = 'The write happens after the early return.';
+  const withNote = (value) => ({ ...value, findings: [{ ...value.findings[0], failure_path_note: note }] });
+  const merged = { ...SHORTENED, findings: [{ ...SHORTENED.findings[0], failure_path: findingText + '\n' + note }] };
+  for (const [run, e, reply] of [
+    [runDeepSeek, env, (v) => deepseekReply({ content: JSON.stringify(v) })],
+    [runGemini, geminiEnv, (v) => geminiReply({ parts: [{ text: JSON.stringify(v) }] })],
+  ]) {
+    const directFetch = scriptedFetch([reply(withNote(SHORTENED))]);
+    const direct = await run({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: e, fetchImpl: directFetch, maxTurns: 1 });
+    assert.equal(direct.ok, true, direct.error);
+    assert.deepEqual(direct.structured, merged);
+    assert.equal(direct.meta.format_normalization, true);
+    assert.equal(directFetch.calls.length, 1);
+    const f = scriptedFetch([reply(withNote(OVERLONG)), reply(merged)]);
+    const r = await run({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: e, fetchImpl: f });
+    assert.equal(r.ok, true, r.error);
+    assert.deepEqual(r.structured, merged);
+    assert.equal(r.meta.format_repair, true);
+    assert.equal(r.meta.format_normalization, false);
+    assert.equal(f.calls.length, 2);
+    const instruction = run === runDeepSeek ? f.calls[1].body.messages.at(-1).content : f.calls[1].body.contents.at(-1).parts.at(-1).text;
+    assert.match(instruction, /failure_path_note/);
+    assert.equal(run === runDeepSeek ? f.calls[1].body.reasoning_effort : f.calls[1].body.generationConfig.thinkingConfig.thinkingLevel, 'low');
+    for (const bad of [
+      { ...withNote(OVERLONG), extra: true },
+      { ...withNote(OVERLONG), findings: [{ ...withNote(OVERLONG).findings[0], failure_path_note: 42 }] },
+      { ...withNote(OVERLONG), findings: [{ ...withNote(OVERLONG).findings[0], severity: 'P9' }] },
+    ]) {
+      const invalid = scriptedFetch([reply(bad)]);
+      const result = await run({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: e, fetchImpl: invalid });
+      assert.equal(result.errorKind, 'malformed');
+      assert.equal(invalid.calls.length, 1);
+    }
+    const drop = scriptedFetch([reply(withNote(OVERLONG)), reply(VALID)]);
+    assert.equal((await run({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: e, fetchImpl: drop })).ok, false);
+    assert.equal(drop.calls.length, 2);
+  }
 });
 
 test('both providers reserve and charge a single format repair after tool exploration and final output', async () => {
@@ -688,6 +769,27 @@ test('a no-tool exploration answer truncated by length uses the same single reco
   }
 });
 
+test('experimental exploration JSON mode keeps thinking and tools, accepts a valid direct answer without an extra final request', async () => {
+  for (const enabled of [false, true]) {
+    const f = scriptedFetch([
+      deepseekReply({ reasoning: 'Read evidence.', toolCalls: [{ id: 'c1', type: 'function', function: { name: 'Read', arguments: '{"file_path":"src/a.js"}' } }] }),
+      deepseekReply({ content: JSON.stringify(VALID) }),
+    ]);
+    const gw = gateway();
+    const r = await runDeepSeek({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gw, env, fetchImpl: f, explorationJsonMode: enabled });
+    assert.equal(r.ok, true, r.error);
+    assert.deepEqual(r.structured, VALID);
+    assert.equal(f.calls.length, 2);
+    assert.equal(gw.calls.length, 1);
+    for (const { body } of f.calls) {
+      assert.deepEqual(body.response_format, enabled ? { type: 'json_object' } : undefined);
+      assert.equal(body.thinking.type, 'enabled');
+      assert.ok(body.tools.length > 0);
+      assert.equal(body.tool_choice, undefined);
+    }
+  }
+});
+
 test('direct valid exploration answers report their actual reasoning effort without another request', async () => {
   for (const effort of ['high', 'max', 'none']) {
     const f = scriptedFetch([deepseekReply({ content: JSON.stringify(VALID) })]);
@@ -712,6 +814,14 @@ test('the shared validator enforces the review schema the Claude SDK would have 
 test('schema instructions are generated from the real schema', () => {
   assert.match(schemaInstruction(RESULT_SCHEMA), /JSON only|Return ONLY one JSON object/);
   assert.match(schemaInstruction(RESULT_SCHEMA), /"prior_findings"/);
+  assert.match(schemaInstruction(RESULT_SCHEMA), /Each finding has only these keys: severity, title, path, failure_path/);
+  assert.match(schemaInstruction(RESULT_SCHEMA), /Aim for at most 450 characters/);
+  for (const schema of [RESULT_SCHEMA, REVISION_RESULT_SCHEMA]) {
+    const lines = schemaInstruction(schema).split('\n');
+    const i = lines.findIndex(line => line.startsWith('Illustrative JSON shape only'));
+    assert.ok(i >= 0);
+    assert.equal(validateResult(JSON.parse(lines[i + 1]), schema).ok, true);
+  }
   const gemini = toGeminiJsonSchema(RESULT_SCHEMA);
   assert.equal(gemini.properties.summary.minLength, undefined);
   assert.equal(gemini.properties.findings.maxItems, undefined);

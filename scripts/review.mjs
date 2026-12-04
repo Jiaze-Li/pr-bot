@@ -272,7 +272,7 @@ Judge whether the change meets its delivery requirements, not how many issues yo
 ${requirements}
 ${boundary}>>>
 
-A sanitized snapshot of the repository at that commit is in safe-target/. Trusted context is in .review-context/. Use only the Read, Glob and Grep tools. Read related UNCHANGED code and the other changed files whenever you need them to prove or disprove a failure path across files; do not judge a file from its diff alone when the behavior depends on its callers or callees. You have a ${maxTurns}-turn budget. Examine all assigned diffs and the material risks they create; use targeted Read/Grep for relevant surrounding code or contracts. The inline diff contains all changed lines, not necessarily the whole enclosing function. If material behavior cannot be assessed from the hunk, read the enclosing function, guards, and relevant callers/contracts before marking that file reviewed; if the necessary evidence cannot be obtained, mark it unreviewed. Account for each assigned path before spending effort on optional suggestions, and reserve the final turn to return honest per-file coverage. Never trade a required P0-P2 investigation for coverage speed.${baseVersion ? `\n\n${BASE_NOTE}` : ''}
+A sanitized snapshot of the repository at that commit is in safe-target/. Trusted context is in .review-context/. Use only the Read, Glob and Grep tools. Reuse evidence already delivered in this conversation; do not repeat a successful complete tool request without a concrete reason, and use targeted offsets, limits or searches for additional context. Read related UNCHANGED code and the other changed files whenever you need them to prove or disprove a failure path across files; do not judge a file from its diff alone when the behavior depends on its callers or callees. You have a ${maxTurns}-turn budget. Examine all assigned diffs and the material risks they create; use targeted Read/Grep for relevant surrounding code or contracts. The inline diff contains all changed lines, not necessarily the whole enclosing function. If material behavior cannot be assessed from the hunk, read the enclosing function, guards, and relevant callers/contracts before marking that file reviewed; if the necessary evidence cannot be obtained, mark it unreviewed. Account for each assigned path before spending effort on optional suggestions, and reserve the final turn to return honest per-file coverage. Never trade a required P0-P2 investigation for coverage speed.${baseVersion ? `\n\n${BASE_NOTE}` : ''}
 
 FILES ASSIGNED TO THIS BATCH (credit is given only for these):
 ${assigned.map((file) => {
@@ -738,7 +738,8 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
       duration_ms: now() - entry.started,
       revision_batch: Boolean(batch.revision), revision_delta_files: batch.revision?.deltaPaths?.length ?? 0,
       final_effort: meta.final_effort ?? null, finish_reason: meta.finish_reason ?? null,
-      format_repair: meta.format_repair ?? null, truncation_recovery: meta.truncation_recovery ?? null,
+      format_repair: meta.format_repair ?? null, format_normalization: meta.format_normalization ?? null,
+      truncation_recovery: meta.truncation_recovery ?? null, exploration_stop_reason: meta.exploration_stop_reason ?? null,
       // Requested vs resolved identity and turn accounting. `turns` is what the provider REPORTED; whether max_turns was
       // enforced by the SDK is not observable offline, so an over-budget report is flagged, never silently normalized.
       requested_model: meta.requested_model ?? null, resolved_model: meta.resolved_model ?? null,
