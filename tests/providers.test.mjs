@@ -632,7 +632,7 @@ test('both providers reserve and charge a single format repair after tool explor
   const gmFetch = scriptedFetch([
     ...[1, 2].map((i) => geminiReply({ parts: [{ functionCall: { name: 'Read', args: { file_path: 'src/a.js' }, id: `c${i}` }, thoughtSignature: `sig${i}` }] })),
     geminiReply({ parts: [{ text: JSON.stringify(OVERLONG) }], usage: { promptTokenCount: 1000, candidatesTokenCount: 200 } }),
-    geminiReply({ parts: [{ text: JSON.stringify(SHORTENED) }], usage: { promptTokenCount: 500, candidatesTokenCount: 100 } }),
+    geminiReply({ parts: [{ text: JSON.stringify(REPLACEMENT) }], usage: { promptTokenCount: 500, candidatesTokenCount: 100 } }),
   ]);
   const gmGateway = gateway();
   const gm = await runGemini({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gmGateway, env: geminiEnv, fetchImpl: gmFetch, maxTurns: 4 });
@@ -679,7 +679,7 @@ test('format repair rejects dropped findings, cannot retry again, and respects r
     ]],
     [runGemini, { ...geminiEnv, GEMINI_INPUT_PRICE_PER_MTOK: '1', GEMINI_OUTPUT_PRICE_PER_MTOK: '2' }, [
       geminiReply({ parts: [{ text: JSON.stringify(OVERLONG) }], usage: { promptTokenCount: 100_000, candidatesTokenCount: 50_000 } }),
-      geminiReply({ parts: [{ text: JSON.stringify(SHORTENED) }], usage: { promptTokenCount: 300_000, candidatesTokenCount: 100_000 } }),
+      geminiReply({ parts: [{ text: JSON.stringify(REPLACEMENT) }], usage: { promptTokenCount: 300_000, candidatesTokenCount: 100_000 } }),
     ]],
   ]) {
     const r = await run({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: e, fetchImpl: scriptedFetch(replies), maxTurns: 3, maxBudgetUsd: 0.5 });
