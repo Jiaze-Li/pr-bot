@@ -14,7 +14,7 @@ You get one bot comment (the only record) and the `claude-review-bot/review` com
 
 | Status | Meaning |
 | --- | --- |
-| IN_PROGRESS | the current round is being reviewed (sequential batches, with resumption) |
+| IN_PROGRESS | the current round is being reviewed (bounded batches, with resumption) |
 | CHANGES_REQUESTED | round 1 or 2 is complete and found unresolved P0/P1/P2: fix them together and push once for the next round  |
 | READY | the current commit is completely reviewed and has no unresolved P0/P1/P2 |
 | STOPPED | automatic review cannot continue; the comment says why and what is unreviewed |
@@ -31,6 +31,10 @@ There is no round limit or lifetime attempt budget: every legal HEAD can be revi
 ## Configuration
 
 Secrets: `APP_PRIVATE_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `DEEPSEEK_API_KEY`, `OPENCODE_GO_API_KEY`, `GEMINI_API_KEY`, `CLOUDFLARE_*` (Worker deploy). Variables: `APP_ID`, optional `REQUIRE_STATUS_CHECK=true`, optional `REVIEW_MAX_TURNS` (14), `REVIEW_MAX_BUDGET_USD` (0.5), `REVIEW_TIMEOUT_MS` (480000) per model execution. A repository can skip files with a `.reviewbotignore` read from the PR's base commit.
+
+### Review concurrency
+
+`REVIEW_PARALLELISM` is an optional repository Variable setting the maximum simultaneous model executions **within one PR review workflow**. Use a positive safe integer (for example, 2 or 3); absent or invalid values use 1. There is no separate fixed concurrency ceiling. The existing per-workflow eight-attempt budget, time limit, independent-batch eligibility, serial revision/blocker/segment checks, and exact-scope validation still apply. Rate limiting or provider unavailability reduces concurrency to one for the rest of that run. This is not a global provider concurrency limit; separate PR workflows can overlap.
 
 ### Review model
 

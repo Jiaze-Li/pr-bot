@@ -629,7 +629,9 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
 
   // Bounded parallel execution. ONE scheduler owns planning, claiming, counting and every state write; the slots only call
   // the model. Results are settled one at a time against the LATEST state, so completion order cannot change the merge.
-  let slots = Math.min(2, Math.max(1, Math.floor(Number(env.REVIEW_PARALLELISM) || 1))); // drops to 1 for the rest of the run on rate limiting or unavailability
+  // Configuration is the concurrency ceiling; the existing per-run attempt budget still bounds total launches.
+  const configuredSlots = Number(env.REVIEW_PARALLELISM);
+  let slots = Number.isSafeInteger(configuredSlots) && configuredSlots > 0 ? configuredSlots : 1; // drops to 1 for the rest of the run on rate limiting or unavailability
   const inflight = new Set();
   const cancelObsolete = (live) => {
     // Release requests immediately, then close the OLD scope through the existing state store.

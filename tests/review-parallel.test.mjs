@@ -61,6 +61,97 @@ test('two slots: never more than two calls, a finished slot is refilled at once,
   assert.equal(gh.writtenStates().filter((w) => w.completed_rounds === 1).length, 1);
 });
 
+test('configured concurrency is not capped at two or three: independent batches refill free slots', async () => {
+  for (const slots of [3, 4]) {
+    const gh = fakeGithub();
+    const provider = gatedProvider(call => model.ok({ assigned: call.assigned }));
+    const done = review({ gh, provider, ctx: makeContext(files(50)), env: { REVIEW_PARALLELISM: String(slots) } });
+    await until(() => provider.started() >= slots);
+    assert.equal(provider.started(), slots);
+    assert.equal(provider.maxActive(), slots);
+    await provider.release(2);
+    await until(() => provider.started() >= slots + 1);
+    assert.equal(provider.started(), slots + 1, 'a free slot refills while the first call is still in flight');
+    for (let n = 1; n <= 5; n++) {
+      if (n !== 2) {
+        await until(() => provider.started() >= n);
+        await provider.release(n);
+      }
+    }
+    assert.equal((await done).status, 'READY');
+    assert.equal(provider.maxActive(), slots);
+    assert.equal(stateOf(gh).attempts_used, 5);
+    const assigned = provider.calls.flatMap(c => c.assigned);
+    assert.equal(assigned.length, 50);
+    assert.equal(new Set(assigned).size, 50);
+    assert.equal(stateOf(gh).completed_rounds, 1);
+  }
+});
+
+test('invalid concurrency settings safely use one slot', async () => {
+  for (const value of ['', '0', '-1', '2.5', 'NaN', 'Infinity', '9007199254740992']) {
+    const gh = fakeGithub();
+    const provider = gatedProvider(call => model.ok({ assigned: call.assigned }));
+    const done = review({ gh, provider, ctx: makeContext(files(20)), env: { REVIEW_PARALLELISM: value } });
+    await until(() => provider.started() >= 1);
+    await settle();
+    assert.equal(provider.started(), 1, `invalid value ${value}`);
+    await provider.release(1);
+    await until(() => provider.started() >= 2);
+    await provider.release(2);
+    assert.equal((await done).status, 'READY');
+    assert.equal(provider.maxActive(), 1);
+  }
+});
+
+test('a concurrency setting above the per-run attempt budget cannot bypass it', async () => {
+  const gh = fakeGithub();
+  const provider = gatedProvider(call => model.ok({ assigned: call.assigned }));
+  const done = review({ gh, provider, ctx: makeContext(files(90)), env: { REVIEW_PARALLELISM: '100' } });
+  await until(() => provider.started() >= 8);
+  assert.equal(provider.started(), 8);
+  for (let n = 1; n <= 8; n++) await provider.release(n);
+  assert.equal((await done).status, 'IN_PROGRESS');
+  assert.equal(provider.started(), 8);
+  assert.equal(stateOf(gh).attempts_used, 8);
+  assert.equal(stateOf(gh).continuation_pending, true);
+  assert.equal(stateOf(gh).reviewed_files.length, 80);
+});
+
+test('scope changes cancel every configured in-flight slot, including the third', async () => {
+  const gh = fakeGithub({ head: sha('a') });
+  const provider = gatedProvider(call => model.ok({ assigned: call.assigned }));
+  provider.canFallback = true;
+  const done = review({ gh, provider, ctx: makeContext(files(40)), env: { REVIEW_PARALLELISM: '3' }, scopePollMs: 5 });
+  await until(() => provider.started() === 3);
+  gh.head = sha('b');
+  await until(() => provider.calls.every(call => call.signal.aborted));
+  assert.equal((await done).status, 'STOPPED');
+  assert.equal(provider.started(), 3);
+  assert.equal(stateOf(gh).attempts_used, 3);
+  assert.deepEqual(stateOf(gh).reviewed_files, []);
+});
+
+test('rate limiting drains existing three-slot work before serial scheduling resumes', async () => {
+  const gh = fakeGithub();
+  const provider = gatedProvider(call => call.n === 1
+    ? { ok: false, error: 'HTTP 429 too many requests', errorKind: 'execution' }
+    : model.ok({ assigned: call.assigned }));
+  const done = review({ gh, provider, ctx: makeContext(files(30)), env: { REVIEW_PARALLELISM: '3' } });
+  await until(() => provider.started() === 3);
+  await provider.release(1);
+  await settle();
+  assert.equal(provider.started(), 3);
+  await provider.release(2);
+  await settle();
+  assert.equal(provider.started(), 3, 'no new work while one existing call remains active');
+  await provider.release(3);
+  await until(() => provider.started() >= 4);
+  await provider.release(4);
+  assert.equal((await done).status, 'READY');
+  assert.equal(provider.started(), 4);
+});
+
 test('completion order does not change the merged state', async () => {
   const run = async (order) => {
     const gh = fakeGithub();
