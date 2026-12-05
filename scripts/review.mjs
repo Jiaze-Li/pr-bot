@@ -613,7 +613,6 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
   let consecutiveUnproductive = 0;
   let productiveAttempts = 0; // review progress: new coverage or definitive blocker evidence
   let schedulingAttempts = 0; // scheduling progress: a file moved toward being parked; lets a run continue, never counts as review evidence
-  const unitFailureTotal = (st) => Object.values(st?.unit_failures ?? {}).reduce((n, v) => n + v, 0);
   let lastFailureKind = null;
   // Accepted no-credit results already persist per-file unit_failures. Keep only
   // unusable-execution backoff in memory; it is not review evidence and is not persisted.
@@ -881,11 +880,9 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
       verdict_changes: applied.state.findings.filter((f) => before.has(f.id) && (before.get(f.id).verification !== f.verification || before.get(f.id).checked_head_sha !== f.checked_head_sha || before.get(f.id).severity !== f.severity)).map((f) => ({ id: f.id, from: before.get(f.id).verification, to: f.verification, severity_from: before.get(f.id).severity, severity_to: f.severity })),
     });
     if (applied.overflow) return finish(overflowState(applied.state, now()));
-    if (!applied.progress) {
-      consecutiveUnproductive += 1; lastFailureKind = 'no_progress';
-      if (unitFailureTotal(applied.state) > unitFailureTotal(claimed)) schedulingAttempts += 1; // bounded: UNIT_LIMIT per file
-    }
-    else { consecutiveUnproductive = 0; lastFailureKind = null; productiveAttempts += 1; }
+    if (applied.progress) { consecutiveUnproductive = 0; lastFailureKind = null; productiveAttempts += 1; }
+    else if (applied.schedulingProgress) { schedulingAttempts += 1; lastFailureKind = 'no_progress'; }
+    else { consecutiveUnproductive += 1; lastFailureKind = 'no_progress'; }
     // A usable result leaves accepted coverage/backoff to applyBatch's per-file
     // accounting. Do not reset a different in-flight batch's execution backoff.
     for (const file of batch.assigned) executionShrink.delete(file);

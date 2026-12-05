@@ -457,7 +457,7 @@ export function applyBatch({ state, assigned, output, needsRead, reads, now, sco
   else delete next.partial_spans;
 
   next.reason = `Review round ${state.completed_rounds + 1} in progress: attempt ${state.attempts_used}, ${nextCovered.size}/${state.scope.total_files} file(s) reviewed.`;
-  return { state: next, credited, overflow, progress };
+  return { state: next, credited, overflow, progress, schedulingProgress };
 }
 
 export function overflowState(state, now) {
