@@ -370,7 +370,7 @@ test('a partly credited batch does not stop the free slot from taking the next i
   const run = review({ gh, provider, ctx: makeContext(files(30)), env: PAR });
   await settle();
   assert.equal(provider.started(), 2);
-  await provider.release(2); // partial credit shrinks later batches, but call 1 is still running
+  await provider.release(2); // partial credit affects only those retry files, not fresh work
   await settle();
   assert.equal(provider.started(), 3, 'the free slot is refilled while call 1 is still in flight');
   assert.equal(provider.maxActive(), 2);
@@ -394,4 +394,45 @@ test('a rate-limited response drops the rest of the run to one slot', async () =
   await run;
   // after the 429 only one call was ever in flight at a time
   assert.ok(provider.calls.length >= 3);
+});
+
+test('three slots: incomplete batches shrink only their unresolved files; independent successes do not reset retry backoff', async () => {
+  const gh = fakeGithub();
+  const names = files(40);
+  const provider = gatedProvider(call => call.n === 3
+    ? model.ok({ assigned: call.assigned, reviewed: call.assigned.slice(0, 4), unreviewed: call.assigned.slice(4), complete: false })
+    : model.ok({ assigned: call.assigned }));
+  const done = review({ gh, provider, ctx: makeContext(names), env: { REVIEW_PARALLELISM: '3' } });
+  await until(() => provider.started() === 3);
+  assert.deepEqual(provider.calls[2].assigned, names.slice(20, 30));
+  await provider.release(3);
+  await until(() => provider.started() === 4);
+  assert.deepEqual(provider.calls[3].assigned, names.slice(30), 'fresh batch keeps its full normal capacity');
+  await provider.release(2);
+  await until(() => provider.started() === 5);
+  assert.deepEqual(provider.calls[4].assigned, names.slice(24, 29), 'only unresolved files retry at half capacity');
+  await provider.release(1);
+  await until(() => provider.started() === 6);
+  assert.deepEqual(provider.calls[5].assigned, names.slice(29, 30));
+  for (const n of [4, 5, 6]) await provider.release(n);
+  assert.equal((await done).status, 'READY');
+  const credited = provider.calls.flatMap(c => c.n === 3 ? c.assigned.slice(0, 4) : c.assigned);
+  assert.deepEqual(credited.sort(), names, 'every file is credited once, with no omissions');
+  assert.equal(provider.maxActive(), 3);
+  assert.equal(stateOf(gh).completed_rounds, 1);
+  assert.equal(stateOf(gh).attempts_used, 6);
+});
+
+test('unusable execution shrinks only its own files, without adding accepted-result unit failures', async () => {
+  const gh = fakeGithub();
+  const names = files(30);
+  const provider = scriptedProvider(c => c.n === 1 ? model.fail('unusable') : model.ok({ assigned: c.assigned }));
+  const result = await review({ gh, provider, ctx: makeContext(names) });
+  assert.equal(result.status, 'READY');
+  assert.deepEqual(provider.calls.map(c => c.assigned), [
+    names.slice(0, 10), names.slice(10, 20), names.slice(20),
+    names.slice(0, 5), names.slice(5, 10),
+  ]);
+  assert.ok(gh.writtenStates().every(s => s.unit_failures === undefined), 'execution errors are not accepted no-credit results');
+  assert.equal(stateOf(gh).attempts_used, 5);
 });
