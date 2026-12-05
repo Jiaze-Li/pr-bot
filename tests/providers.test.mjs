@@ -546,25 +546,27 @@ const OVERLONG = {
   findings: [{ severity: 'P2', title: 'Missing persistence', path: 'src/a.js', failure_path: (findingText + ' ').repeat(10) }],
 };
 const SHORTENED = { ...OVERLONG, findings: [{ ...OVERLONG.findings[0], failure_path: findingText }] };
+const REPLACEMENT = { f0: findingText };
 
-test('length repair accepts only overlong descriptive fields, not changes to findings, verdicts or coverage', () => {
+test('field-only repair merges exactly the overlong fields and leaves protected data untouched', () => {
   const original = { ...OVERLONG, prior_findings: [{ id: 'F001', verification: 'STILL_OPEN', evidence: 'Still reproducible.' }] };
   const repaired = { ...SHORTENED, prior_findings: original.prior_findings };
+  const before = structuredClone(original);
   const plan = lengthRepairPlan(original, RESULT_SCHEMA);
   assert.ok(plan);
   assert.match(plan.instruction, /\$\.findings\[0\]\.failure_path: maximum 600 characters/);
-  assert.equal(plan.accepts(repaired), true);
+  assert.deepEqual(plan.repairSchema.required, ['f0']);
+  assert.deepEqual(plan.merge(REPLACEMENT), repaired);
+  assert.deepEqual(original, before, 'original is not mutated');
   for (const changed of [
-    { ...repaired, findings: [] },
-    { ...repaired, findings: [{ ...repaired.findings[0], severity: 'P3' }] },
-    { ...repaired, findings: [{ ...repaired.findings[0], path: 'src/b.js' }] },
-    { ...repaired, findings: [{ ...repaired.findings[0], title: 'different title' }] },
-    { ...repaired, findings: [{ ...repaired.findings[0], failure_path: '  ' }] },
-    { ...repaired, coverage: { ...repaired.coverage, complete: false, unreviewedPaths: ['src/b.js'] } },
-    { ...repaired, prior_findings: [{ ...original.prior_findings[0], verification: 'FIXED' }] },
-  ]) assert.equal(plan.accepts(changed), false);
+    {}, repaired, { f0: findingText, findings: [] }, { f0: findingText, severity: 'P3' },
+    { f0: '  ' }, { f0: 1 }, { f0: OVERLONG.findings[0].failure_path },
+    { f0: findingText, coverage: { complete: false } }, { f0: findingText, prior_findings: [] },
+    JSON.parse('{"f0":"valid replacement","__proto__":{}}'),
+  ]) assert.equal(plan.merge(changed), null);
   assert.equal(lengthRepairPlan({ ...original, findings: [{ ...original.findings[0], severity: 'P9' }] }, RESULT_SCHEMA), null);
   assert.equal(lengthRepairPlan({ ...original, extra: 1 }, RESULT_SCHEMA), null);
+  assert.equal(lengthRepairPlan(JSON.parse(JSON.stringify(original).replace(/}$/, ',"__proto__":{}}')), RESULT_SCHEMA), null);
 });
 
 test('#270: known descriptive alias is folded losslessly, or repaired once with all protected fields intact', async () => {
@@ -581,7 +583,7 @@ test('#270: known descriptive alias is folded losslessly, or repaired once with 
     assert.deepEqual(direct.structured, merged);
     assert.equal(direct.meta.format_normalization, true);
     assert.equal(directFetch.calls.length, 1);
-    const f = scriptedFetch([reply(withNote(OVERLONG)), reply(merged)]);
+    const f = scriptedFetch([reply(withNote(OVERLONG)), reply({ f0: findingText + '\n' + note })]);
     const r = await run({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: e, fetchImpl: f });
     assert.equal(r.ok, true, r.error);
     assert.deepEqual(r.structured, merged);
@@ -589,7 +591,7 @@ test('#270: known descriptive alias is folded losslessly, or repaired once with 
     assert.equal(r.meta.format_normalization, false);
     assert.equal(f.calls.length, 2);
     const instruction = run === runDeepSeek ? f.calls[1].body.messages.at(-1).content : f.calls[1].body.contents.at(-1).parts.at(-1).text;
-    assert.match(instruction, /failure_path_note/);
+    assert.ok(instruction.includes(note), 'repair receives the folded material evidence');
     assert.equal(run === runDeepSeek ? f.calls[1].body.reasoning_effort : f.calls[1].body.generationConfig.thinkingConfig.thinkingLevel, 'low');
     for (const bad of [
       { ...withNote(OVERLONG), extra: true },
@@ -611,7 +613,7 @@ test('both providers reserve and charge a single format repair after tool explor
   const dsFetch = scriptedFetch([
     ...[1, 2].map((i) => deepseekReply({ reasoning: 'read', toolCalls: [{ id: `c${i}`, type: 'function', function: { name: 'Read', arguments: '{"file_path":"src/a.js"}' } }] })),
     deepseekReply({ content: JSON.stringify(OVERLONG), reasoning: 'reviewed', usage: { prompt_tokens: 1000, completion_tokens: 200 } }),
-    deepseekReply({ content: JSON.stringify(SHORTENED), usage: { prompt_tokens: 500, completion_tokens: 100 } }),
+    deepseekReply({ content: JSON.stringify(REPLACEMENT), usage: { prompt_tokens: 500, completion_tokens: 100 } }),
   ]);
   const dsGateway = gateway();
   const ds = await runDeepSeek({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: dsGateway, env, fetchImpl: dsFetch, maxTurns: 4 });
@@ -630,7 +632,7 @@ test('both providers reserve and charge a single format repair after tool explor
   const gmFetch = scriptedFetch([
     ...[1, 2].map((i) => geminiReply({ parts: [{ functionCall: { name: 'Read', args: { file_path: 'src/a.js' }, id: `c${i}` }, thoughtSignature: `sig${i}` }] })),
     geminiReply({ parts: [{ text: JSON.stringify(OVERLONG) }], usage: { promptTokenCount: 1000, candidatesTokenCount: 200 } }),
-    geminiReply({ parts: [{ text: JSON.stringify(SHORTENED) }], usage: { promptTokenCount: 500, candidatesTokenCount: 100 } }),
+    geminiReply({ parts: [{ text: JSON.stringify(REPLACEMENT) }], usage: { promptTokenCount: 500, candidatesTokenCount: 100 } }),
   ]);
   const gmGateway = gateway();
   const gm = await runGemini({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gmGateway, env: geminiEnv, fetchImpl: gmFetch, maxTurns: 4 });
@@ -642,6 +644,8 @@ test('both providers reserve and charge a single format repair after tool explor
   assert.equal(gm.meta.output_tokens, 300);
   assert.equal(gmGateway.calls.length, 2);
   assert.equal(gmFetch.calls.at(-1).body.tools, undefined);
+  assert.deepEqual(gmFetch.calls.at(-1).body.generationConfig.responseJsonSchema.required, ['f0']);
+  assert.deepEqual(Object.keys(gmFetch.calls.at(-1).body.generationConfig.responseJsonSchema.properties), ['f0']);
   assert.match(gmFetch.calls.at(-1).body.contents.at(-1).parts.at(-1).text, /FORMAT REPAIR ONLY/);
   assert.equal(gmFetch.calls.at(-1).body.contents.at(-2).parts[0].text, JSON.stringify(OVERLONG));
   assert.match(gmFetch.calls[0].body.contents[0].parts[1].text, /findings\[\]\.failure_path <= 600 characters/);
@@ -652,7 +656,7 @@ test('format repair rejects dropped findings, cannot retry again, and respects r
     [runDeepSeek, env, (v) => deepseekReply({ content: JSON.stringify(v) })],
     [runGemini, geminiEnv, (v) => geminiReply({ parts: [{ text: JSON.stringify(v) }] })],
   ]) {
-    for (const bad of [{ ...SHORTENED, findings: [] }, OVERLONG]) {
+    for (const bad of [{ ...SHORTENED, findings: [] }, { f0: OVERLONG.findings[0].failure_path }, {}, { ...REPLACEMENT, severity: 'P3' }]) {
       const f = scriptedFetch([reply(OVERLONG), reply(bad), reply(SHORTENED)]);
       const r = await run({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: e, fetchImpl: f, maxTurns: 14 });
       assert.equal(r.ok, false);
@@ -671,11 +675,11 @@ test('format repair rejects dropped findings, cannot retry again, and respects r
   for (const [run, e, replies] of [
     [runDeepSeek, { ...env, DEEPSEEK_INPUT_PRICE_PER_MTOK: '1', DEEPSEEK_OUTPUT_PRICE_PER_MTOK: '2' }, [
       deepseekReply({ content: JSON.stringify(OVERLONG), usage: { prompt_tokens: 100_000, completion_tokens: 50_000 } }),
-      deepseekReply({ content: JSON.stringify(SHORTENED), usage: { prompt_tokens: 300_000, completion_tokens: 100_000 } }),
+      deepseekReply({ content: JSON.stringify(REPLACEMENT), usage: { prompt_tokens: 300_000, completion_tokens: 100_000 } }),
     ]],
     [runGemini, { ...geminiEnv, GEMINI_INPUT_PRICE_PER_MTOK: '1', GEMINI_OUTPUT_PRICE_PER_MTOK: '2' }, [
       geminiReply({ parts: [{ text: JSON.stringify(OVERLONG) }], usage: { promptTokenCount: 100_000, candidatesTokenCount: 50_000 } }),
-      geminiReply({ parts: [{ text: JSON.stringify(SHORTENED) }], usage: { promptTokenCount: 300_000, candidatesTokenCount: 100_000 } }),
+      geminiReply({ parts: [{ text: JSON.stringify(REPLACEMENT) }], usage: { promptTokenCount: 300_000, candidatesTokenCount: 100_000 } }),
     ]],
   ]) {
     const r = await run({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: e, fetchImpl: scriptedFetch(replies), maxTurns: 3, maxBudgetUsd: 0.5 });
@@ -683,6 +687,74 @@ test('format repair rejects dropped findings, cannot retry again, and respects r
     assert.equal(r.errorKind, 'budget');
     assert.equal(r.meta.num_turns, 2);
   }
+});
+
+
+test('#280: failure_path and prior evidence are repaired together without rewriting any review claims', async () => {
+  const evidence = 'The current guard clears the busy flag on the original error path; the new test exercises that branch.';
+  const original = { ...OVERLONG, prior_findings: [{ id: 'F001', verification: 'FIXED', evidence: (evidence + ' ').repeat(6) }] };
+  const expected = { ...SHORTENED, prior_findings: [{ ...original.prior_findings[0], evidence }] };
+  for (const [run, e, reply] of [
+    [runDeepSeek, env, (v) => deepseekReply({ content: JSON.stringify(v) })],
+    [runGemini, geminiEnv, (v) => geminiReply({ parts: [{ text: JSON.stringify(v) }] })],
+  ]) {
+    const f = scriptedFetch([reply(original), reply({ f0: findingText, f1: evidence })]);
+    const r = await run({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: e, fetchImpl: f, maxTurns: 3 });
+    assert.equal(r.ok, true, r.error);
+    assert.deepEqual(r.structured, expected);
+    assert.equal(r.meta.format_repair, true);
+    assert.equal(f.calls.length, 2);
+    const incomplete = scriptedFetch([reply(original), reply(REPLACEMENT)]);
+    const rejected = await run({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: e, fetchImpl: incomplete });
+    assert.equal(rejected.errorKind, 'malformed');
+    assert.equal(incomplete.calls.length, 2, 'missing field is rejected, not repaired again');
+  }
+});
+
+test('#280: coverage_note folds losslessly; coverage claims and unrelated structural errors stay protected', async () => {
+  const note = 'Reviewed the assigned files; extra context was inspected.';
+  const withAlias = { ...VALID, coverage_note: note, coverage: { ...VALID.coverage, note: 'Original note.' } };
+  const expected = { ...VALID, coverage: { ...VALID.coverage, note: 'Original note.\n' + note } };
+  const missingNote = structuredClone(withAlias);
+  delete missingNote.coverage.note;
+  for (const [run, e, reply] of [
+    [runDeepSeek, env, (v) => deepseekReply({ content: JSON.stringify(v) })],
+    [runGemini, geminiEnv, (v) => geminiReply({ parts: [{ text: JSON.stringify(v) }] })],
+  ]) {
+    for (const [input, output] of [[withAlias, expected], [missingNote, { ...VALID, coverage: { ...VALID.coverage, note } }]]) {
+      const f = scriptedFetch([reply(input)]);
+      const r = await run({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: e, fetchImpl: f, maxTurns: 1 });
+      assert.equal(r.ok, true, r.error);
+      assert.deepEqual(r.structured, output);
+      assert.equal(r.meta.format_normalization, true);
+      assert.equal(f.calls.length, 1);
+    }
+    const long = { ...withAlias, coverage_note: note.repeat(10) };
+    const f = scriptedFetch([reply(long), reply({ f0: 'Original note. ' + note })]);
+    const r = await run({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: e, fetchImpl: f });
+    assert.equal(r.ok, true, r.error);
+    assert.deepEqual(r.structured, { ...VALID, coverage: { ...VALID.coverage, note: 'Original note. ' + note } });
+    assert.equal(f.calls.length, 2);
+    for (const bad of [
+      { ...withAlias, coverage_note: 7 }, { ...withAlias, coverage: {} },
+      { ...withAlias, extra: true }, { ...withAlias, coverage: { ...VALID.coverage, note: 7 } },
+      { ...withAlias, coverage: { ...VALID.coverage, complete: 'true' } },
+    ]) {
+      const invalid = scriptedFetch([reply(bad)]);
+      const rejected = await run({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: e, fetchImpl: invalid });
+      assert.equal(rejected.errorKind, 'malformed');
+      assert.equal(invalid.calls.length, 1);
+    }
+  }
+});
+
+test('field-only repair preserves the entire revision impact object and rejects unrelated revision schema errors', () => {
+  const impact = { reuse_safe: true, scope: 'local', evidence: 'Read the current modified function and its call site.', checked_paths: ['src/a.js'] };
+  const original = { ...OVERLONG, revision_impact: impact };
+  const plan = lengthRepairPlan(original, REVISION_RESULT_SCHEMA);
+  assert.deepEqual(plan.merge(REPLACEMENT), { ...SHORTENED, revision_impact: impact });
+  assert.equal(plan.merge({ ...REPLACEMENT, revision_impact: { ...impact, reuse_safe: false } }), null);
+  assert.equal(lengthRepairPlan({ ...original, revision_impact: { ...impact, scope: 'unknown' } }, REVISION_RESULT_SCHEMA), null);
 });
 
 

@@ -54,7 +54,7 @@ export function schemaInstruction(schema) {
   const failureLimit = schema?.properties?.findings?.items?.properties?.failure_path?.maxLength;
   return [
     'Use tools only while gathering necessary review evidence. Once review is complete: Return ONLY one JSON object. No prose, no markdown fences, no commentary before or after it.',
-    'The object must match this JSON Schema exactly; do not add properties that are not listed:',
+    'For normal review output the object must match this JSON Schema exactly; do not add properties that are not listed. The only exception is a later host-generated FORMAT REPAIR ONLY. request, which supplies its own replacement-string schema and requires only that small object:',
     JSON.stringify(schema),
     'Illustrative JSON shape only; never copy its example findings, paths, prior verdicts or coverage. Use empty arrays where appropriate:',
     JSON.stringify(example),
