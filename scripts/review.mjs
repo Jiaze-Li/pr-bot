@@ -823,7 +823,8 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
     // Fallback is for EXECUTION failure only: the provider could not produce a usable result. A result the model did
     // produce (even a weak review, or one whose coverage claim cannot be credited) is never re-rolled on another model.
     if (!parsed.ok) emitDiagnostics(log, { ...diagnostic, result_accepted: false, new_finding_ids: [], verdict_changes: [], credited_files: 0 });
-    if (!parsed.ok && !outcome?.ok && (isProviderUnavailable(outcome) || /\b429\b|rate.?limit|too many requests/i.test(String(outcome?.error ?? '')))) slots = 1; // never amplify pressure on a provider that is limiting us
+    const providerPressure = !parsed.ok && !outcome?.ok && (isProviderUnavailable(outcome) || /\b429\b|rate.?limit|too many requests/i.test(String(outcome?.error ?? '')));
+    if (providerPressure) slots = 1; // never amplify pressure on a provider that is limiting us
     if (!parsed.ok && !outcome?.ok && isProviderUnavailable(outcome)) {
       unavailableProviders.add(batch.isFallback ? 'fallback' : 'primary');
     }
@@ -842,7 +843,9 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
       current = failAttempt(claimed, now());
       consecutiveUnproductive += 1;
       lastFailureKind = 'technical_failure';
-      for (const file of batch.assigned) executionShrink.set(file, Math.min(localShrink(claimed, file) + 1, 4));
+      // A provider-wide limit is not evidence that the assigned files are too hard.
+      // Keep the serial downgrade, rather than increasing the number of requests.
+      if (!providerPressure) for (const file of batch.assigned) executionShrink.set(file, Math.min(localShrink(claimed, file) + 1, 4));
       await store.write(current);
       continue;
     }
