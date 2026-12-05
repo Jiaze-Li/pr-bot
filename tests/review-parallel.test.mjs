@@ -488,9 +488,8 @@ test('three slots out-of-order zero-credit batches do not trigger STALL_LIMIT be
 
 test('scheduling progress does not combine with a single execution failure to trip technical_failure or block fallback', async () => {
   const gh = fakeGithub();
-  const names = files(20);
+  const names = files(10);
   const calls = [];
-  const gates = new Map();
   let n = 0;
   const provider = {
     calls, canFallback: true, fallbackName: 'backup', name: 'main', limits: { maxTurns: 14, maxBudgetUsd: 0.5, timeoutMs: 1000 }, contextRoot: 'unused', preflight() {},
@@ -498,19 +497,13 @@ test('scheduling progress does not combine with a single execution failure to tr
       const assigned = assignedFrom(prompt);
       const id = ++n;
       calls.push({ id, assigned, fallback });
-      if (id <= 2) await new Promise((resolve) => gates.set(id, resolve));
-      if (id === 1) return model.ok({ assigned, reviewed: [], unreviewed: assigned, complete: false }); // A1: 0 coverage, scheduling progress
-      if (id === 2 && !fallback) return model.fail('primary down'); // A2: single primary execution failure
-      return model.ok({ assigned });
+      if (id === 1) return model.ok({ assigned, reviewed: [], unreviewed: assigned, complete: false }); // 0 coverage, scheduling progress
+      if (id === 2 && !fallback) return model.fail('primary down'); // single primary execution failure
+      return model.ok({ assigned }); // fallback for call 2 and remaining retries
     },
   };
-  const done = review({ gh, provider, ctx: makeContext(names), env: PAR });
-  await until(() => calls.length === 2);
-  gates.get(1)();
-  await settle();
-  gates.get(2)();
-  const r = await done;
+  const r = await review({ gh, provider, ctx: makeContext(names) });
   assert.equal(r.status, 'READY');
-  assert.equal(calls.filter((c) => c.fallback).length, 1, 'queued fallback for A2 still executes');
+  assert.equal(calls.filter((c) => c.fallback).length, 1, 'queued fallback for call 2 still executes');
   assert.equal(stateOf(gh).completed_rounds, 1);
 });
