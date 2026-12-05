@@ -626,14 +626,9 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
     // Revision impact proof must retain its original joint assignment.
     if (revision || remaining.length === 0) return nextBatch({ remaining, ...options });
     const levels = new Map(remaining.map(file => [file, localShrink(state, file)]));
-    const sameScopeState = state?.head_sha === head && sameScope(state.scope, scope);
-    const stalled = sameScopeState ? state.stalled_attempts : 0;
-    // Fresh work keeps normal capacity. When consecutive no-progress attempts approach STALL_LIMIT,
-    // prioritize the highest backoff level so stuck files can reach UNIT_LIMIT and park instead of
-    // exhausting STALL_LIMIT across untouched fresh batches.
-    const shrink = stalled >= STALL_LIMIT - (UNIT_LIMIT - 1)
-      ? Math.max(...levels.values())
-      : Math.min(...levels.values());
+    // Fresh work keeps normal capacity. Retry only files at the selected backoff
+    // level together; another batch's success cannot clear their backoff.
+    const shrink = Math.min(...levels.values());
     return nextBatch({ remaining: remaining.filter(file => levels.get(file) === shrink), ...options, shrink });
   };
   let batchNo = 0;

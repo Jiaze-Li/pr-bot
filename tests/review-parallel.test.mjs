@@ -436,3 +436,52 @@ test('unusable execution shrinks only its own files, without adding accepted-res
   assert.ok(gh.writtenStates().every(s => s.unit_failures === undefined), 'execution errors are not accepted no-credit results');
   assert.equal(stateOf(gh).attempts_used, 5);
 });
+
+test('three slots out-of-order zero-credit batches do not trigger STALL_LIMIT before UNIT_LIMIT parks hard files', async () => {
+  const gh = fakeGithub();
+  const names = files(40);
+  const hard = new Set(names.slice(0, 36));
+  const provider = gatedProvider(call => call.assigned.some(f => hard.has(f))
+    ? model.ok({ assigned: call.assigned, reviewed: [], unreviewed: call.assigned, complete: false })
+    : model.ok({ assigned: call.assigned }));
+  const done = review({ gh, provider, ctx: makeContext(names), env: { REVIEW_PARALLELISM: '3' } });
+  await until(() => provider.started() === 3); // A1 (0..9), A2 (10..19), A3 (20..29)
+
+  // A1 -> 0 coverage, launches fresh A4 (30..39)
+  await provider.release(1);
+  await until(() => provider.started() === 4);
+  assert.deepEqual(provider.calls[3].assigned, names.slice(30));
+
+  // A2 -> 0 coverage, launches retry A5 (0..4)
+  await provider.release(2);
+  await until(() => provider.started() === 5);
+  assert.deepEqual(provider.calls[4].assigned, names.slice(0, 5));
+
+  // A3 -> 0 coverage, launches retry A6 (5..9)
+  await provider.release(3);
+  await until(() => provider.started() === 6);
+  assert.deepEqual(provider.calls[5].assigned, names.slice(5, 10));
+
+  // A4, A5, A6 all return 0 coverage; none has reached UNIT_LIMIT yet, but scheduling progress prevents STALL_LIMIT
+  await provider.release(4);
+  await provider.release(5);
+  await provider.release(6);
+  await until(() => provider.started() === 8);
+  await provider.release(7);
+  await provider.release(8);
+
+  const first = await done;
+  assert.equal(first.status, 'IN_PROGRESS', 'scheduling progress keeps the run alive instead of tripping STALL_LIMIT');
+  assert.equal(stateOf(gh).stalled_attempts, 0);
+  assert.ok(first.continuationAttempt > 0);
+
+  let r = first;
+  while (r.continuationAttempt) {
+    r = await review({ gh, provider: scriptedProvider(c => c.assigned.some(f => hard.has(f))
+      ? model.ok({ assigned: c.assigned, reviewed: [], unreviewed: c.assigned, complete: false })
+      : model.ok({ assigned: c.assigned })), ctx: makeContext(names), env: { REVIEW_PARALLELISM: '3' } });
+  }
+  assert.equal(r.status, 'STOPPED');
+  assert.equal(stateOf(gh).stop_code, 'no_progress');
+  assert.equal(stateOf(gh).reviewed_files.length, 4, 'normal files still complete after hard files park');
+});

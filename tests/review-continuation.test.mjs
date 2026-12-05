@@ -154,7 +154,7 @@ test('first evidence-backed verification of a pending blocker counts as progress
 });
 
 
-test('a productive slice with one final zero-credit attempt continues without erasing its stall', async () => {
+test('a productive slice with one final zero-credit attempt continues without counting scheduling progress as a stall', async () => {
   const gh = fakeGithub(), ctx = makeContext(files(81));
   const provider = scriptedProvider(c => c.n === 8
     ? model.ok({ assigned: c.assigned, reviewed: [], unreviewed: c.assigned, complete: false, findings: [p3] })
@@ -163,7 +163,7 @@ test('a productive slice with one final zero-credit attempt continues without er
   assert.equal(first.continuationAttempt, 8);
   const checkpoint = stateOf(gh);
   assert.equal(checkpoint.status, 'IN_PROGRESS');
-  assert.equal(checkpoint.stalled_attempts, 1);
+  assert.equal(checkpoint.stalled_attempts, 0, 'scheduling progress toward parking does not count as a true stall');
   assert.equal(checkpoint.reviewed_files.length, 70);
   assert.equal(checkpoint.attempts_used, 8);
   assert.equal(evaluateComment({ repo: REPO, prNumber: PR, localHead: gh.head, currentHead: gh.head, currentMergeBase: MERGE_BASE, authorLogin: BOT_LOGIN, authorType: 'Bot', body: renderComment(checkpoint) }).decision, 'WAIT');
