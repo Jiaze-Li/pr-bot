@@ -421,13 +421,16 @@ export function applyBatch({ state, assigned, output, needsRead, reads, now, sco
   // Work-unit circuit breaker: a file that gets no new credit in UNIT_LIMIT accepted results is parked, so it cannot block the rest.
   const unitFailures = { ...(state.unit_failures ?? {}) };
   let newlyBlocked = false;
+  let schedulingProgress = false;
   if (sortedScope) {
     for (const file of assigned) {
       const idx = String(sortedScope.indexOf(file));
       if (idx === '-1') continue;
       const advanced = (nextCovered.has(file) && !prevCovered.has(file)) || (segment?.file === file && segmentAdvanced);
       if (advanced) { delete unitFailures[idx]; continue; }
-      unitFailures[idx] = (unitFailures[idx] ?? 0) + 1;
+      const prevFailures = unitFailures[idx] ?? 0;
+      unitFailures[idx] = prevFailures + 1;
+      if (prevFailures < UNIT_LIMIT) schedulingProgress = true;
       if (unitFailures[idx] === UNIT_LIMIT) newlyBlocked = true;
     }
   }
@@ -436,7 +439,9 @@ export function applyBatch({ state, assigned, output, needsRead, reads, now, sco
     ...state,
     findings,
     reviewed_files: useBitset ? [] : [...nextCovered].sort(),
-    stalled_attempts: progress || newlyBlocked ? 0 : state.stalled_attempts + 1,
+    // Review progress or parking resets stall count; bounded scheduling progress toward UNIT_LIMIT
+    // neither resets prior stalls nor counts as a true stall.
+    stalled_attempts: progress || newlyBlocked ? 0 : (schedulingProgress ? state.stalled_attempts : state.stalled_attempts + 1),
     updated_at: iso(now),
     claimed_at: iso(now),
   };
@@ -452,7 +457,7 @@ export function applyBatch({ state, assigned, output, needsRead, reads, now, sco
   else delete next.partial_spans;
 
   next.reason = `Review round ${state.completed_rounds + 1} in progress: attempt ${state.attempts_used}, ${nextCovered.size}/${state.scope.total_files} file(s) reviewed.`;
-  return { state: next, credited, overflow, progress };
+  return { state: next, credited, overflow, progress, schedulingProgress };
 }
 
 export function overflowState(state, now) {

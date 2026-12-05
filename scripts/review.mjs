@@ -613,9 +613,23 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
   let consecutiveUnproductive = 0;
   let productiveAttempts = 0; // review progress: new coverage or definitive blocker evidence
   let schedulingAttempts = 0; // scheduling progress: a file moved toward being parked; lets a run continue, never counts as review evidence
-  const unitFailureTotal = (st) => Object.values(st?.unit_failures ?? {}).reduce((n, v) => n + v, 0);
   let lastFailureKind = null;
-  let shrink = 0;
+  // Accepted no-credit results already persist per-file unit_failures. Keep only
+  // unusable-execution backoff in memory; it is not review evidence and is not persisted.
+  const executionShrink = new Map();
+  const localShrink = (state, file) => Math.min(4, Math.max(
+    executionShrink.get(file) ?? 0,
+    state?.head_sha === head && sameScope(state.scope, scope) ? failuresOf(state, file) : 0,
+  ));
+  const selectBatch = (remaining, options, state) => {
+    // Revision impact proof must retain its original joint assignment.
+    if (revision || remaining.length === 0) return nextBatch({ remaining, ...options });
+    const levels = new Map(remaining.map(file => [file, localShrink(state, file)]));
+    // Fresh work keeps normal capacity. Retry only files at the selected backoff
+    // level together; another batch's success cannot clear their backoff.
+    const shrink = Math.min(...levels.values());
+    return nextBatch({ remaining: remaining.filter(file => levels.get(file) === shrink), ...options, shrink });
+  };
   let batchNo = 0;
   const unavailableProviders = new Set();
   // A failed execution retries the SAME batch with the fallback provider. Each execution is recorded as an attempt.
@@ -692,7 +706,7 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
       if (!overlapping && !retry && launchable.length === 0) break;
       let planned = null;
       if (overlapping && !retry) { // an oversized (segmented) file is never run beside another batch
-        const assigned = nextBatch({ remaining: launchable, ...batchOptions, shrink });
+        const assigned = selectBatch(launchable, batchOptions, current);
         if (assigned.length === 1 && !revision && needsSegment(current, assigned[0])) break;
         planned = assigned;
       }
@@ -714,7 +728,7 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
       let batch = pendingFallbacks.shift() ?? null;
       if (!batch) {
         batchNo += 1;
-        const assigned = planned ?? nextBatch({ remaining: launchable, ...batchOptions, shrink });
+        const assigned = planned ?? selectBatch(launchable, batchOptions, claimed);
         let diffText;
         let needsRead;
         let segment = null;
@@ -808,7 +822,8 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
     // Fallback is for EXECUTION failure only: the provider could not produce a usable result. A result the model did
     // produce (even a weak review, or one whose coverage claim cannot be credited) is never re-rolled on another model.
     if (!parsed.ok) emitDiagnostics(log, { ...diagnostic, result_accepted: false, new_finding_ids: [], verdict_changes: [], credited_files: 0 });
-    if (!parsed.ok && !outcome?.ok && (isProviderUnavailable(outcome) || /\b429\b|rate.?limit|too many requests/i.test(String(outcome?.error ?? '')))) slots = 1; // never amplify pressure on a provider that is limiting us
+    const providerPressure = !parsed.ok && !outcome?.ok && (isProviderUnavailable(outcome) || /\b429\b|rate.?limit|too many requests/i.test(String(outcome?.error ?? '')));
+    if (providerPressure) slots = 1; // never amplify pressure on a provider that is limiting us
     if (!parsed.ok && !outcome?.ok && isProviderUnavailable(outcome)) {
       unavailableProviders.add(batch.isFallback ? 'fallback' : 'primary');
     }
@@ -827,7 +842,9 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
       current = failAttempt(claimed, now());
       consecutiveUnproductive += 1;
       lastFailureKind = 'technical_failure';
-      shrink = Math.min(shrink + 1, 4);
+      // A provider-wide limit is not evidence that the assigned files are too hard.
+      // Keep the serial downgrade, rather than increasing the number of requests.
+      if (!providerPressure) for (const file of batch.assigned) executionShrink.set(file, Math.min(localShrink(claimed, file) + 1, 4));
       await store.write(current);
       continue;
     }
@@ -863,12 +880,12 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
       verdict_changes: applied.state.findings.filter((f) => before.has(f.id) && (before.get(f.id).verification !== f.verification || before.get(f.id).checked_head_sha !== f.checked_head_sha || before.get(f.id).severity !== f.severity)).map((f) => ({ id: f.id, from: before.get(f.id).verification, to: f.verification, severity_from: before.get(f.id).severity, severity_to: f.severity })),
     });
     if (applied.overflow) return finish(overflowState(applied.state, now()));
-    if (!applied.progress) {
-      consecutiveUnproductive += 1; lastFailureKind = 'no_progress';
-      if (unitFailureTotal(applied.state) > unitFailureTotal(claimed)) schedulingAttempts += 1; // bounded: UNIT_LIMIT per file
-    }
-    else { consecutiveUnproductive = 0; lastFailureKind = null; productiveAttempts += 1; }
-    shrink = batch.revision && !proof ? 0 : applied.credited.length < batch.assigned.length ? Math.min(shrink + 1, 4) : 0;
+    if (applied.progress) { consecutiveUnproductive = 0; lastFailureKind = null; productiveAttempts += 1; }
+    else if (applied.schedulingProgress) { schedulingAttempts += 1; lastFailureKind = 'no_progress'; }
+    else { consecutiveUnproductive += 1; lastFailureKind = 'no_progress'; }
+    // A usable result leaves accepted coverage/backoff to applyBatch's per-file
+    // accounting. Do not reset a different in-flight batch's execution backoff.
+    for (const file of batch.assigned) executionShrink.delete(file);
 
     if (proof || isCovered(applied.state, scopeFiles)) {
       // Same HEAD with a moved merge base is not a valid conclusion on the current diff.

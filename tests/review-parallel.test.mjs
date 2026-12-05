@@ -370,7 +370,7 @@ test('a partly credited batch does not stop the free slot from taking the next i
   const run = review({ gh, provider, ctx: makeContext(files(30)), env: PAR });
   await settle();
   assert.equal(provider.started(), 2);
-  await provider.release(2); // partial credit shrinks later batches, but call 1 is still running
+  await provider.release(2); // partial credit affects only those retry files, not fresh work
   await settle();
   assert.equal(provider.started(), 3, 'the free slot is refilled while call 1 is still in flight');
   assert.equal(provider.maxActive(), 2);
@@ -394,4 +394,116 @@ test('a rate-limited response drops the rest of the run to one slot', async () =
   await run;
   // after the 429 only one call was ever in flight at a time
   assert.ok(provider.calls.length >= 3);
+});
+
+test('three slots: incomplete batches shrink only their unresolved files; independent successes do not reset retry backoff', async () => {
+  const gh = fakeGithub();
+  const names = files(40);
+  const provider = gatedProvider(call => call.n === 3
+    ? model.ok({ assigned: call.assigned, reviewed: call.assigned.slice(0, 4), unreviewed: call.assigned.slice(4), complete: false })
+    : model.ok({ assigned: call.assigned }));
+  const done = review({ gh, provider, ctx: makeContext(names), env: { REVIEW_PARALLELISM: '3' } });
+  await until(() => provider.started() === 3);
+  assert.deepEqual(provider.calls[2].assigned, names.slice(20, 30));
+  await provider.release(3);
+  await until(() => provider.started() === 4);
+  assert.deepEqual(provider.calls[3].assigned, names.slice(30), 'fresh batch keeps its full normal capacity');
+  await provider.release(2);
+  await until(() => provider.started() === 5);
+  assert.deepEqual(provider.calls[4].assigned, names.slice(24, 29), 'only unresolved files retry at half capacity');
+  await provider.release(1);
+  await until(() => provider.started() === 6);
+  assert.deepEqual(provider.calls[5].assigned, names.slice(29, 30));
+  for (const n of [4, 5, 6]) await provider.release(n);
+  assert.equal((await done).status, 'READY');
+  const credited = provider.calls.flatMap(c => c.n === 3 ? c.assigned.slice(0, 4) : c.assigned);
+  assert.deepEqual(credited.sort(), names, 'every file is credited once, with no omissions');
+  assert.equal(provider.maxActive(), 3);
+  assert.equal(stateOf(gh).completed_rounds, 1);
+  assert.equal(stateOf(gh).attempts_used, 6);
+});
+
+test('unusable execution shrinks only its own files, without adding accepted-result unit failures', async () => {
+  const gh = fakeGithub();
+  const names = files(30);
+  const provider = scriptedProvider(c => c.n === 1 ? model.fail('unusable') : model.ok({ assigned: c.assigned }));
+  const result = await review({ gh, provider, ctx: makeContext(names) });
+  assert.equal(result.status, 'READY');
+  assert.deepEqual(provider.calls.map(c => c.assigned), [
+    names.slice(0, 10), names.slice(10, 20), names.slice(20),
+    names.slice(0, 5), names.slice(5, 10),
+  ]);
+  assert.ok(gh.writtenStates().every(s => s.unit_failures === undefined), 'execution errors are not accepted no-credit results');
+  assert.equal(stateOf(gh).attempts_used, 5);
+});
+
+test('three slots out-of-order zero-credit batches do not trigger STALL_LIMIT before UNIT_LIMIT parks hard files', async () => {
+  const gh = fakeGithub();
+  const names = files(40);
+  const hard = new Set(names.slice(0, 36));
+  const provider = gatedProvider(call => call.assigned.some(f => hard.has(f))
+    ? model.ok({ assigned: call.assigned, reviewed: [], unreviewed: call.assigned, complete: false })
+    : model.ok({ assigned: call.assigned }));
+  const done = review({ gh, provider, ctx: makeContext(names), env: { REVIEW_PARALLELISM: '3' } });
+  await until(() => provider.started() === 3); // A1 (0..9), A2 (10..19), A3 (20..29)
+
+  // A1 -> 0 coverage, launches fresh A4 (30..39)
+  await provider.release(1);
+  await until(() => provider.started() === 4);
+  assert.deepEqual(provider.calls[3].assigned, names.slice(30));
+
+  // A2 -> 0 coverage, launches retry A5 (0..4)
+  await provider.release(2);
+  await until(() => provider.started() === 5);
+  assert.deepEqual(provider.calls[4].assigned, names.slice(0, 5));
+
+  // A3 -> 0 coverage, launches retry A6 (5..9)
+  await provider.release(3);
+  await until(() => provider.started() === 6);
+  assert.deepEqual(provider.calls[5].assigned, names.slice(5, 10));
+
+  // A4, A5, A6 all return 0 coverage; none has reached UNIT_LIMIT yet, but scheduling progress prevents STALL_LIMIT
+  await provider.release(4);
+  await provider.release(5);
+  await provider.release(6);
+  await until(() => provider.started() === 8);
+  await provider.release(7);
+  await provider.release(8);
+
+  const first = await done;
+  assert.equal(first.status, 'IN_PROGRESS', 'scheduling progress keeps the run alive instead of tripping STALL_LIMIT');
+  assert.equal(stateOf(gh).stalled_attempts, 0);
+  assert.ok(first.continuationAttempt > 0);
+
+  let r = first;
+  while (r.continuationAttempt) {
+    r = await review({ gh, provider: scriptedProvider(c => c.assigned.some(f => hard.has(f))
+      ? model.ok({ assigned: c.assigned, reviewed: [], unreviewed: c.assigned, complete: false })
+      : model.ok({ assigned: c.assigned })), ctx: makeContext(names), env: { REVIEW_PARALLELISM: '3' } });
+  }
+  assert.equal(r.status, 'STOPPED');
+  assert.equal(stateOf(gh).stop_code, 'no_progress');
+  assert.equal(stateOf(gh).reviewed_files.length, 4, 'normal files still complete after hard files park');
+});
+
+test('scheduling progress does not combine with a single execution failure to trip technical_failure or block fallback', async () => {
+  const gh = fakeGithub();
+  const names = files(10);
+  const calls = [];
+  let n = 0;
+  const provider = {
+    calls, canFallback: true, fallbackName: 'backup', name: 'main', limits: { maxTurns: 14, maxBudgetUsd: 0.5, timeoutMs: 1000 }, contextRoot: 'unused', preflight() {},
+    async run({ prompt, fallback }) {
+      const assigned = assignedFrom(prompt);
+      const id = ++n;
+      calls.push({ id, assigned, fallback });
+      if (id === 1) return model.ok({ assigned, reviewed: [], unreviewed: assigned, complete: false }); // 0 coverage, scheduling progress
+      if (id === 2 && !fallback) return model.fail('primary down'); // single primary execution failure
+      return model.ok({ assigned }); // fallback for call 2 and remaining retries
+    },
+  };
+  const r = await review({ gh, provider, ctx: makeContext(names) });
+  assert.equal(r.status, 'READY');
+  assert.equal(calls.filter((c) => c.fallback).length, 1, 'queued fallback for call 2 still executes');
+  assert.equal(stateOf(gh).completed_rounds, 1);
 });

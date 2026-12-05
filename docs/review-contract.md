@@ -17,7 +17,7 @@ One conversation comment per PR, authored by the review App (`jiaze-claude-revie
   "completed_head_sha": null,        // HEAD of the latest completed round on the CURRENT diff, else null (also null while a concluded round is being redone after the merge-base moved)
   "attempts_used": 1,                // model executions started (recorded BEFORE the call; failures are not refunded)
   "attempt_budget": 40,              // optional legacy field; no longer a hard gate
-  "stalled_attempts": 0,             // consecutive attempts without new coverage, segment progress, or definitive blocker verification
+  "stalled_attempts": 0,             // consecutive true stalls (attempts without review progress or scheduling progress toward unit_failures parking)
   "scope": { "merge_base_sha": "...", "files_sha256": "...", "total_files": 26, "skipped_files": 0, "requirements_sha256": "..." }, // requirements digest optional for legacy
   "completed_baseline": { "head_sha": "...", "merge_base_sha": "...", "files_sha256": "...", "total_files": 26, "skipped_files": 0, "requirements_sha256": "...", "review_kind": "full" }, // optional; only after a completed round; absent while its baseline is unknown
   "reviewed_files": [],              // files credited so far in the current scope (empty when coverage_bitset is used or once a round completes)

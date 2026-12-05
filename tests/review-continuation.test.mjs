@@ -25,7 +25,7 @@ const pause = async (gh = fakeGithub()) => {
 const resumeEnv = (gh) => ({ CONTINUATION_ATTEMPT: String(stateOf(gh).attempts_used) });
 const queue = (gh, dispatch, extra = {}) => dispatchContinuation({ env: envFor(gh, resumeEnv(gh)), github: gh, dispatch, log: () => {}, ...extra });
 
-test('#249: eight successful attempts, 30/35 credited, same-HEAD continuation completes the remaining five', async () => {
+test('#249: eight successful attempts, fresh work stays full-sized and same-HEAD continuation completes the remaining three', async () => {
   const gh = fakeGithub();
   const names = files(35);
   const sizes = [...Array(6).fill(11300), ...Array(4).fill(17000), ...Array(5).fill(13600), ...Array(3).fill(22600), ...Array(2).fill(34000), ...Array(5).fill(13600), ...Array(3).fill(10000), ...Array(3).fill(13000), ...Array(4).fill(17000)];
@@ -36,11 +36,12 @@ test('#249: eight successful attempts, 30/35 credited, same-HEAD continuation co
   const provider = scriptedProvider(c => c.n === 7 ? model.ok({ assigned: c.assigned, reviewed: c.assigned.slice(0,3), unreviewed: c.assigned.slice(3), complete: false }) : model.ok({ assigned: c.assigned, findings: c.n === 4 ? [p3] : [] }));
   const first = await run({ gh, ctx, provider });
   const checkpoint = stateOf(gh);
-  assert.deepEqual(provider.calls.map(c => c.assigned.length), [6,4,5,3,2,5,6,2]);
+  assert.deepEqual(provider.calls.map(c => c.assigned.length), [6,4,5,3,2,5,6,4]);
+  assert.deepEqual(provider.calls[7].assigned, names.slice(31), 'fresh files are not shrunk by attempt 7');
   assert.equal(first.continuationAttempt, 8);
   assert.equal(checkpoint.status, 'IN_PROGRESS');
   assert.equal(checkpoint.continuation_pending, true);
-  assert.equal(checkpoint.reviewed_files.length, 30);
+  assert.equal(checkpoint.reviewed_files.length, 32);
   assert.equal(checkpoint.completed_rounds, 0);
   assert.equal(checkpoint.stalled_attempts, 0);
   assert.equal(gh.statuses.at(-1).state, 'pending');
@@ -153,7 +154,7 @@ test('first evidence-backed verification of a pending blocker counts as progress
 });
 
 
-test('a productive slice with one final zero-credit attempt continues without erasing its stall', async () => {
+test('a productive slice with one final zero-credit attempt continues without counting scheduling progress as a stall', async () => {
   const gh = fakeGithub(), ctx = makeContext(files(81));
   const provider = scriptedProvider(c => c.n === 8
     ? model.ok({ assigned: c.assigned, reviewed: [], unreviewed: c.assigned, complete: false, findings: [p3] })
@@ -162,7 +163,7 @@ test('a productive slice with one final zero-credit attempt continues without er
   assert.equal(first.continuationAttempt, 8);
   const checkpoint = stateOf(gh);
   assert.equal(checkpoint.status, 'IN_PROGRESS');
-  assert.equal(checkpoint.stalled_attempts, 1);
+  assert.equal(checkpoint.stalled_attempts, 0, 'scheduling progress toward parking does not count as a true stall');
   assert.equal(checkpoint.reviewed_files.length, 70);
   assert.equal(checkpoint.attempts_used, 8);
   assert.equal(evaluateComment({ repo: REPO, prNumber: PR, localHead: gh.head, currentHead: gh.head, currentMergeBase: MERGE_BASE, authorLogin: BOT_LOGIN, authorType: 'Bot', body: renderComment(checkpoint) }).decision, 'WAIT');
@@ -170,7 +171,8 @@ test('a productive slice with one final zero-credit attempt continues without er
   assert.equal((await queue(gh, async x => { inputs = x; })).action, 'queued');
   const resumed = scriptedProvider(all);
   assert.equal((await run({ gh, ctx, provider: resumed, extra: { CONTINUATION_ATTEMPT: inputs.continuation_attempt } })).status, 'READY');
-  assert.equal(stateOf(gh).attempts_used, 10);
+  assert.deepEqual(resumed.calls.map(c => c.assigned.length), [1, 5, 5], 'persisted no-credit backoff stays local across continuation');
+  assert.equal(stateOf(gh).attempts_used, 11);
   assert.equal(stateOf(gh).completed_rounds, 1);
   assert.equal(stateOf(gh).stalled_attempts, 0);
   assert.deepEqual(resumed.calls.flatMap(c => c.assigned).sort(), files(81).filter(x => !checkpoint.reviewed_files.includes(x)).sort());
