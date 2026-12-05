@@ -42,10 +42,8 @@ export function deepseekEffort(env = process.env) {
 export function schemaInstruction(schema) {
   // Concrete shape examples help JSON-mode models follow field names; they are not findings or coverage claims.
   const example = {
-    summary: 'Example summary',
     findings: [{ severity: 'P2', title: 'Example title', path: 'src/example.js', failure_path: 'When X occurs, Y returns incorrectly, causing Z; see symbol A.' }],
-    prior_findings: [{ id: 'F001', verification: 'FIXED', evidence: 'Example evidence' }],
-    coverage: { complete: true, reviewedPaths: ['src/example.js'], unreviewedPaths: [], note: '' },
+    coverage: { complete: true, reviewedPaths: ['src/example.js'], unreviewedPaths: [] },
   };
   if (schema?.properties?.revision_impact) {
     example.revision_impact = { reuse_safe: true, scope: 'local', evidence: 'Example impact evidence', checked_paths: ['src/example.js'] };
@@ -58,6 +56,7 @@ export function schemaInstruction(schema) {
     JSON.stringify(schema),
     'Illustrative JSON shape only; never copy its example findings, paths, prior verdicts or coverage. Use empty arrays where appropriate:',
     JSON.stringify(example),
+    'Omit optional summary and coverage.note unless useful. Include prior_findings only for supported historical verdicts; its absence does not verify any finding. Always explicitly return findings and coverage.',
     findingKeys.length ? `Each finding has only these keys: ${findingKeys.join(', ')}. Put all supporting evidence in failure_path, not a separate note or extra field.` : '',
     Number.isInteger(failureLimit) && failureLimit >= 200 ? `Aim for at most ${Math.floor(failureLimit * 0.75)} characters in failure_path; the actual hard limit is ${failureLimit}. State the trigger, wrong behavior, consequence and decisive evidence once, without repeating it. Do not omit a material finding to fit the target.` : '',
     reviewLengthInstruction(schema),

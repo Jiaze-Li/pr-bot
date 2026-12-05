@@ -295,7 +295,9 @@ export function nextUncoveredSegment(chunk, coveredSpans, maxSegmentBytes, maxRe
 
 export function parseBatchOutput(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, error: 'model output is not an object' };
-  if (!Array.isArray(raw.findings) || !Array.isArray(raw.prior_findings)) return { ok: false, error: 'model output lacks findings or prior_findings' };
+  // No prior verdict submitted means no change to any historical finding, never FIXED.
+  const priorFindings = Object.hasOwn(raw, 'prior_findings') ? raw.prior_findings : [];
+  if (!Array.isArray(raw.findings) || !Array.isArray(priorFindings)) return { ok: false, error: 'model output lacks findings or has invalid prior_findings' };
   const c = raw.coverage;
   if (!c || typeof c.complete !== 'boolean' || !Array.isArray(c.reviewedPaths) || !Array.isArray(c.unreviewedPaths)) return { ok: false, error: 'model output has no usable coverage report' };
   const findings = [];
@@ -305,7 +307,7 @@ export function parseBatchOutput(raw) {
     findings.push({ severity: f.severity, title: clamp(f.title.trim(), 200), path: clamp(f.path, 1000), failure_path: clamp(typeof f.failure_path === 'string' ? f.failure_path.trim() : '', 600) });
   }
   const verdicts = new Map();
-  for (const p of raw.prior_findings) {
+  for (const p of priorFindings) {
     if (!p || typeof p.id !== 'string' || !['FIXED', 'STILL_OPEN', 'UNCERTAIN'].includes(p.verification)) return { ok: false, error: 'model output contains a malformed prior finding verdict' };
     // A definitive verdict needs evidence; a bare claim is only uncertainty, not contrary evidence.
     const verification = p.verification !== 'UNCERTAIN' && !String(p.evidence ?? '').trim() ? 'UNCERTAIN' : p.verification;

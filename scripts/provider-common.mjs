@@ -5,7 +5,7 @@
 // provider module resolves them by name. Adding a fourth would be a code change, not a registration.
 
 // Close exploration before the last allowed request. Return honest partial coverage, not a guessed verdict.
-export const FINAL_REVIEW_INSTRUCTION = 'Return the final review now as one JSON object matching the review schema exactly. No more tools are available. Report only files actually reviewed; list every remaining assigned file in coverage.unreviewedPaths and set coverage.complete=false if any remain. Preserve supported findings and prior-finding verdicts; do not invent coverage or evidence. JSON only.';
+export const FINAL_REVIEW_INSTRUCTION = 'Return the final review now as one JSON object matching the review schema exactly. No more tools are available. Always return findings and coverage. Include prior_findings for supported historical verdicts; omit optional summary and coverage.note unless useful. Report only files actually reviewed; list every remaining assigned file in coverage.unreviewedPaths and set coverage.complete=false if any remain. Preserve supported findings and prior-finding verdicts; do not invent coverage or evidence. JSON only.';
 
 export const RESULT_ERROR_KINDS = Object.freeze(['none', 'config', 'unavailable', 'timeout', 'turns', 'budget', 'malformed', 'execution']);
 
@@ -178,6 +178,52 @@ export function lengthRepairPlan(original, schema) {
   };
 }
 
+
+/** Re-deliver missing core result fields, not an entire second review.
+ * Only absent findings / coverage (including required coverage children) are eligible.
+ * All supplied fields must already validate; missing revision proof, mixed invalid
+ * types / unknown fields / overlong text still fail closed under the existing policy.
+ */
+function missingCorePlan(original, schema) {
+  if (!original || typeof original !== 'object' || Array.isArray(original)) return null;
+  const missing = (value, s) => (s?.required ?? []).filter(key => !Object.hasOwn(value, key));
+  const root = missing(original, schema);
+  if (root.some(key => !['findings', 'coverage'].includes(key))) return null;
+  const coverage = original.coverage;
+  const coverageSchema = schema.properties?.coverage;
+  const nested = coverage && typeof coverage === 'object' && !Array.isArray(coverage) ? missing(coverage, coverageSchema) : [];
+  if (!root.length && !nested.length) return null;
+  const withoutMissing = (s, keys) => ({ ...s, required: (s.required ?? []).filter(key => !keys.includes(key)) });
+  const partial = withoutMissing(schema, root);
+  if (nested.length) partial.properties = { ...schema.properties, coverage: withoutMissing(coverageSchema, nested) };
+  if (!validateResult(original, partial).ok) return null;
+
+  const select = (s, keys) => ({
+    type: 'object', additionalProperties: false,
+    properties: Object.fromEntries(keys.map(key => [key, s.properties[key]])), required: keys,
+  });
+  const repairSchema = select(schema, root);
+  if (nested.length) {
+    repairSchema.properties.coverage = select(coverageSchema, nested);
+    repairSchema.required = [...root, 'coverage'];
+  }
+  return {
+    instruction: [
+      'FORMAT REPAIR ONLY. The previous review result omitted required fields. Return ONLY the missing fields matching the repair schema; do not rewrite any field already supplied.',
+      'Use the review evidence and completed analysis already in this conversation. No tools or new review. Do not invent findings or coverage; an empty findings array must be an explicit result of the review, not a placeholder. Report unexamined files as unreviewed. If you cannot honestly recover the missing information, do not claim success.',
+      'Repair JSON Schema: ' + JSON.stringify(repairSchema),
+    ].join('\n'),
+    repairSchema,
+    merge(replacements) {
+      if (!validateResult(replacements, repairSchema).ok) return null;
+      const merged = structuredClone(original);
+      for (const key of root) merged[key] = replacements[key];
+      for (const key of nested) merged.coverage[key] = replacements.coverage[key];
+      return validateResult(merged, schema).ok ? merged : null;
+    },
+  };
+}
+
 function inspectReviewText(text, schema) {
   let value;
   if (!text?.trim()) return { parsed: false, error: 'empty structured result' };
@@ -200,9 +246,9 @@ export async function finishReviewText({ initialText, schema, canRequest, reques
     result = inspectReviewText(await request([FINAL_REVIEW_INSTRUCTION, reviewLengthInstruction(schema)].filter(Boolean).join('\n')), schema);
   }
   if (result.ok) return { ok: true, structured: result.value };
-  // Unparseable or other structurally invalid results cannot enter repair. Only the known descriptive aliases
-  // and explicitly permitted overlong strings may change.
-  const plan = result.parsed ? lengthRepairPlan(result.value, schema) : null;
+  // Keep one repair allowance: known descriptive aliases/length errors or missing-only core
+  // fields. Never rewrite supplied claims, synthesize findings/coverage, or accept other schema errors.
+  const plan = result.parsed ? (lengthRepairPlan(result.value, schema) ?? missingCorePlan(result.value, schema)) : null;
   if (!plan) return { ok: false, error: result.error };
   // An alias that fits the existing schema is a lossless host normalization, not a new model request.
   if (plan.direct) return { ok: true, structured: plan.direct, repaired: true, normalized: true };

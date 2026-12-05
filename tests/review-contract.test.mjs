@@ -137,3 +137,22 @@ test('a retired attempt_budget is never emitted, so attempts above it stay consu
   assert.equal(parseComment(renderComment(state)).value.attempt_budget, undefined);
   assert.equal(parseComment(renderComment(state)).value.attempts_used, 34);
 });
+
+test('omitted prior_findings is no new verdict and cannot clear a historical blocker on a new HEAD', () => {
+  const paths = ['a.js', 'b.js'];
+  const coverage = { complete: true, reviewedPaths: paths, unreviewedPaths: [] };
+  const finding = { severity: 'P2', title: 'Lost record', path: 'a.js', failure_path: 'An early return skips persistence.' };
+  const apply = (state, raw) => {
+    const parsed = parseBatchOutput(raw);
+    assert.equal(parsed.ok, true);
+    return concludeRound(applyBatch({ state, assigned: paths, output: parsed.value, scopeFiles: paths, needsRead: new Map(), reads: new Map(), now: 2 }).state, 2);
+  };
+  const first = apply(base(), { findings: [finding], coverage });
+  assert.equal(first.status, 'CHANGES_REQUESTED');
+  const next = claimAttempt({ prev: first, repo: REPO, prNumber: 5, head: sha('b'), scope, now: 3 });
+  const second = apply(next, { findings: [], coverage });
+  assert.equal(second.status, 'CHANGES_REQUESTED');
+  assert.equal(second.findings[0].verification, 'UNCERTAIN');
+  assert.equal(parseBatchOutput({ coverage }).ok, false, 'findings cannot be omitted');
+  assert.equal(parseBatchOutput({ findings: [], coverage, prior_findings: null }).ok, false);
+});

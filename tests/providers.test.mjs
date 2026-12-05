@@ -873,6 +873,84 @@ test('direct valid exploration answers report their actual reasoning effort with
   }
 });
 
+
+test('minimal review result omits nonessential text and absent prior verdicts without repair', async () => {
+  const minimal = { findings: [], coverage: { complete: true, reviewedPaths: ['src/a.js'], unreviewedPaths: [] } };
+  for (const [run, e, reply] of [
+    [runDeepSeek, env, v => deepseekReply({ content: JSON.stringify(v) })],
+    [runGemini, geminiEnv, v => geminiReply({ parts: [{ text: JSON.stringify(v) }] })],
+  ]) {
+    const f = scriptedFetch([reply(minimal)]);
+    const r = await run({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: e, fetchImpl: f, maxTurns: 1 });
+    assert.equal(r.ok, true, r.error);
+    assert.deepEqual(r.structured, minimal);
+    assert.equal(f.calls.length, 1);
+  }
+  assert.equal(validateResult({ ...minimal, prior_findings: null }, RESULT_SCHEMA).ok, false);
+  assert.equal(validateResult({ ...minimal, findings: undefined }, RESULT_SCHEMA).ok, false);
+  assert.equal(validateResult({ findings: [] }, RESULT_SCHEMA).ok, false);
+});
+
+test('#152: missing-only core fields get one tool-disabled re-delivery, retaining supplied claims', async () => {
+  const finding = { severity: 'P2', title: 'Missing persistence', path: 'src/a.js', failure_path: findingText };
+  const coverage = { complete: false, reviewedPaths: ['src/a.js'], unreviewedPaths: ['src/b.js'] };
+  const examples = [
+    [{ summary: 'Original summary only' }, { findings: [finding], coverage }, { summary: 'Original summary only', findings: [finding], coverage }],
+    [{ findings: [finding], coverage: { reviewedPaths: ['src/a.js'] } }, { coverage: { complete: false, unreviewedPaths: ['src/b.js'] } }, { findings: [finding], coverage }],
+  ];
+  for (const [run, e, reply] of [
+    [runDeepSeek, env, v => deepseekReply({ content: JSON.stringify(v) })],
+    [runGemini, geminiEnv, v => geminiReply({ parts: [{ text: JSON.stringify(v) }] })],
+  ]) {
+    for (const [original, patch, expected] of examples) {
+      const f = scriptedFetch([reply(original), reply(patch)]);
+      const r = await run({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: e, fetchImpl: f, maxTurns: 3 });
+      assert.equal(r.ok, true, r.error);
+      assert.deepEqual(r.structured, expected);
+      assert.equal(r.meta.format_repair, true);
+      assert.equal(f.calls.length, 2);
+      if (run === runDeepSeek) {
+        assert.equal(f.calls[1].body.tool_choice, 'none');
+        assert.match(f.calls[1].body.messages.at(-1).content, /omitted required fields/);
+      } else {
+        assert.equal(f.calls[1].body.tools, undefined);
+        assert.deepEqual(f.calls[1].body.generationConfig.responseJsonSchema.required, Object.keys(patch));
+      }
+    }
+    const partial = examples[1][0];
+    for (const bad of [
+      { ...examples[1][1], findings: [] },
+      { coverage: { ...coverage, reviewedPaths: ['src/b.js'] } },
+      { coverage: { complete: true } }, {},
+    ]) {
+      const f = scriptedFetch([reply(partial), reply(bad)]);
+      const r = await run({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: e, fetchImpl: f });
+      assert.equal(r.errorKind, 'malformed');
+      assert.equal(f.calls.length, 2, 'only one repair; supplied findings and coverage cannot be replaced');
+    }
+    for (const bad of [
+      { summary: 'x', findings: null }, { summary: 'x', extra: true },
+      { findings: [finding], coverage: { complete: 'yes' } },
+    ]) {
+      const f = scriptedFetch([reply(bad)]);
+      const r = await run({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: e, fetchImpl: f });
+      assert.equal(r.errorKind, 'malformed');
+      assert.equal(f.calls.length, 1, 'not missing-only; existing invalid claims remain fail closed');
+    }
+    const f = scriptedFetch([reply({ summary: 'x' })]);
+    const r = await run({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: e, fetchImpl: f, maxTurns: 1 });
+    assert.equal(r.errorKind, 'malformed');
+    assert.equal(f.calls.length, 1, 'no remaining turn, never fabricate core fields');
+  }
+});
+
+test('missing revision proof is not inferred or repaired as ordinary missing core fields', async () => {
+  const f = scriptedFetch([deepseekReply({ content: JSON.stringify(VALID) })]);
+  const r = await runDeepSeek({ prompt: 'p', schema: REVISION_RESULT_SCHEMA, toolGateway: gateway(), env, fetchImpl: f });
+  assert.equal(r.errorKind, 'malformed');
+  assert.equal(f.calls.length, 1);
+});
+
 // ---------------------------------------------------------------- shared validation
 
 test('the shared validator enforces the review schema the Claude SDK would have enforced', () => {
