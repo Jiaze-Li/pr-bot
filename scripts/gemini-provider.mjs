@@ -225,7 +225,7 @@ export async function runGemini({
     const textOf = (candidate) => (candidate?.content?.parts ?? [])
       .map((part) => (typeof part?.text === 'string' ? part.text : '')).join('').trim();
     let usedResponseJsonSchema = false;
-    const request = async (instruction) => {
+    const request = async (instruction, responseSchema = schema) => {
       const repairing = instruction.startsWith('FORMAT REPAIR ONLY.');
       if (repairing) meta.format_repair = true;
       meta.final_effort = repairing && ['medium', 'high'].includes(effort) ? 'low' : effort;
@@ -234,7 +234,7 @@ export async function runGemini({
       else contents.push({ role: 'user', parts: [{ text: instruction }] });
       const payload = await send({
         contents,
-        generationConfig: { thinkingConfig: { thinkingLevel: meta.final_effort }, maxOutputTokens, responseMimeType: 'application/json', responseJsonSchema: toGeminiJsonSchema(schema) },
+        generationConfig: { thinkingConfig: { thinkingLevel: meta.final_effort }, maxOutputTokens, responseMimeType: 'application/json', responseJsonSchema: toGeminiJsonSchema(responseSchema) },
       }, instruction.startsWith('FORMAT REPAIR ONLY.') ? 'repair' : 'final');
       usedResponseJsonSchema = true;
       if (typeof payload?.modelVersion === 'string' && payload.modelVersion) resolvedModel = payload.modelVersion;
