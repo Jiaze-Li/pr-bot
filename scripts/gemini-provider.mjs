@@ -51,7 +51,7 @@ export function geminiEffort(env = process.env) {
 // -> { ok, structured, errorKind, error, meta }
 export async function runGemini({
   prompt, schema, toolGateway, env = process.env, maxTurns = 14, maxBudgetUsd = null, timeoutMs = 8 * 60 * 1000,
-  model = geminiModel(env), effort = geminiEffort(env), fetchImpl = fetch, maxOutputTokens = 32_768, signal = null, transcript = null,
+  model = geminiModel(env), effort = geminiEffort(env), fetchImpl = fetch, maxOutputTokens = 32_768, signal = null, transcript = null, revisionReadFeedback = null,
 }) {
   if (!toolGateway) throw new Error('a tool gateway is required: the model never gets native tools');
   const startedAt = Date.now();
@@ -218,6 +218,10 @@ export async function runGemini({
         }
         responses.push({ functionResponse: { name, response: { output }, ...(id ? { id } : {}) } });
       }
+      if (revisionReadFeedback && turns < explorationTurnLimit(maxTurns) &&
+          turns === Math.max(1, explorationTurnLimit(maxTurns) - 2)) {
+        responses.push({ text: revisionReadFeedback(true) });
+      }
       contents.push({ role: 'user', parts: responses });
       if (Buffer.byteLength(JSON.stringify(contents), 'utf8') >= MAX_CONTEXT_BYTES - RESERVE_BYTES) break;
     }
@@ -228,6 +232,7 @@ export async function runGemini({
     const request = async (instruction, responseSchema = schema) => {
       const repairing = instruction.startsWith('FORMAT REPAIR ONLY.');
       if (repairing) meta.format_repair = true;
+      if (!repairing && revisionReadFeedback) instruction += '\n' + revisionReadFeedback(false);
       meta.final_effort = repairing && ['medium', 'high'].includes(effort) ? 'low' : effort;
       turns += 1;
       if (contents[contents.length - 1]?.role === 'user') contents[contents.length - 1].parts.push({ text: instruction });

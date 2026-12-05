@@ -78,7 +78,7 @@ export async function runDeepSeek({
   prompt, schema, toolGateway, env = process.env, maxTurns = 14, maxBudgetUsd = null, timeoutMs = 8 * 60 * 1000,
   model = deepseekModel(env), effort = deepseekEffort(env), fetchImpl = fetch, maxOutputTokens = DEFAULT_MAX_OUTPUT_TOKENS, signal = null,
   // Experimental, opt-in only: the real OpenCode Go combination of tools + thinking + JSON mode needs validation.
-  explorationJsonMode = false,
+  explorationJsonMode = false, revisionReadFeedback = null,
 }) {
   if (!toolGateway) throw new Error('a tool gateway is required: the model never gets native tools');
   const startedAt = Date.now();
@@ -279,6 +279,12 @@ export async function runDeepSeek({
           content: result?.ok ? String(result.content ?? '') : String(result?.error ?? 'Tool execution failed'),
         });
       }
+      // One in-context reminder, with up to two existing exploration turns left.
+      // No additional request or tool budget; preserve the completed tool exchanges.
+      if (revisionReadFeedback && turns < explorationTurnLimit(maxTurns) &&
+          turns === Math.max(1, explorationTurnLimit(maxTurns) - 2)) {
+        messages.push({ role: 'user', content: revisionReadFeedback(true) });
+      }
     }
     // Stage B: lower reasoning effort; keep prior reasoning and tools (disabled with tool_choice).
     // A truncated final answer is not a verdict. One reserved turn may complete it; never retry an accepted
@@ -293,6 +299,7 @@ export async function runDeepSeek({
         instruction = recoveryInstruction;
       }
       meta.final_effort = finalEffort ?? 'none';
+      if (!repairing && revisionReadFeedback) instruction += '\n' + revisionReadFeedback(false);
       for (;;) {
         turns += 1;
         const payload = await call({

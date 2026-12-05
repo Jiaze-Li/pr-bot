@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateAttempts, requirementsHash, revisionCandidates, revisionProof } from '../scripts/review-planning.mjs';
+import { allocateAttempts, requirementsHash, revisionCandidates, revisionProof, revisionReadHint } from '../scripts/review-planning.mjs';
 import { attemptLimit, validateState, renderComment, BOT_LOGIN } from '../scripts/review-contract.mjs';
 import { makeScope, countBatches, planBatches, BATCH_LIMITS } from '../scripts/review-engine.mjs';
 import { createGithubClient, loadContext, runReview } from '../scripts/review.mjs';
@@ -362,4 +362,33 @@ test('packing honors file count, Read limits and isolated oversized diffs', () =
     assert.ok(batch.reduce((n,f) => n + reads[f], 0) <= 4);
     if (!batch.includes('src/a.js')) assert.ok(batch.reduce((n,f) => n + sizes[f], 0) <= BATCH_LIMITS.targetBytes);
   }
+});
+
+test('revision proof canonicalizes only unambiguous observed current Read aliases', () => {
+  const plan = { mode: 'revision', files: ['a'], changed: ['a'], baseline_head_sha: sha('a') };
+  const state = { reviewed_files: ['a'], head_sha: sha('b'), findings: [] };
+  const output = { coverage: { complete: true, unreviewedPaths: [] }, revision_impact: { ...localImpact, checked_paths: ['safe-target/a'] } };
+  const reads = new Map([['safe:a', { spans: [[1,5]] }], ['base:a', { spans: [[1,5]] }]]);
+  let counts;
+  const proof = revisionProof({ plan, state, output, reads, readAliases: new Map([['safe-target/a', 'safe:a']]), onReadCheck: x => { counts = x; } });
+  assert.deepEqual(proof.impact_checked_paths, ['a']);
+  assert.equal(counts.canonicalized_paths, 1);
+  assert.equal(counts.unresolved_paths, 0);
+  for (const readAliases of [new Map(), new Map([['safe-target/a', 'base:a']]), new Map([['safe-target/a', null]]), new Map([['safe-target/a', 'safe:unread']])]) {
+    assert.equal(revisionProof({ plan, state, output, reads, readAliases }), null);
+  }
+  assert.equal(revisionProof({ plan, state, output, reads: new Map([['base:a', { spans: [[1,5]] }]]), readAliases: new Map([['safe-target/a', 'safe:a']]) }), null);
+  const ambiguous = new Map(reads);
+  ambiguous.set('safe:safe-target/a', { spans: [[1,5]] });
+  assert.equal(revisionProof({ plan, state, output, reads: ambiguous, readAliases: new Map([['safe-target/a', 'safe:a']]) }), null);
+});
+
+test('revision checkpoint names observed current paths and missing required paths, never old or diff Reads', () => {
+  const plan = { changed: ['a', 'b'], files: ['a', 'b'] };
+  const reads = new Map([['safe:a', { spans: [[1,5]] }], ['safe:outside', { spans: [[2,3]] }], ['safe:empty', { spans: [] }], ['base:b', { spans: [[1,5]] }], ['ctx:pr.diff', { spans: [[1,5]] }]]);
+  const hint = revisionReadHint(plan, reads, true);
+  const data = JSON.parse(hint.split('\n')[1]);
+  assert.deepEqual(data, { current_repo_relative_reads: ['a','outside'], changed_without_current_read: ['b'], outside_assignment_reads: ['outside'] });
+  assert.match(hint, /obtain missing relevant/);
+  assert.match(revisionReadHint(plan, reads, false), /reuse_safe=false/);
 });

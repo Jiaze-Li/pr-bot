@@ -21,7 +21,7 @@ import {
   parseBatchOutput, planRun, readCallsFor, readCallsForChunk, readCovers, stopRun, stoppedState, pauseRun, matchesContinuation,
 } from './review-engine.mjs';
 import { DEFAULT_IGNORE, assertDiffCoverage, decodeGitPath, matchesIgnore, parseIgnorePatterns, splitDiffByFile } from './review-shards.mjs';
-import { extractRequirementsContract, requirementsHash, revisionCandidates, revisionDeltaChunks, revisionProof } from './review-planning.mjs';
+import { extractRequirementsContract, requirementsHash, revisionCandidates, revisionDeltaChunks, revisionProof, revisionReadHint } from './review-planning.mjs';
 
 const API = 'https://api.github.com';
 
@@ -278,7 +278,7 @@ ${boundary}>>>
 
 A sanitized snapshot of the repository at that commit is in safe-target/. Trusted context is in .review-context/. Use only the Read, Glob and Grep tools. Reuse evidence already delivered in this conversation; do not repeat a successful complete tool request without a concrete reason, and use targeted offsets, limits or searches for additional context. Read related UNCHANGED code and the other changed files whenever you need them to prove or disprove a failure path across files; do not judge a file from its diff alone when the behavior depends on its callers or callees. You have a ${maxTurns}-turn budget. Examine all assigned diffs and the material risks they create; use targeted Read/Grep for relevant surrounding code or contracts. The inline diff contains all changed lines, not necessarily the whole enclosing function. If material behavior cannot be assessed from the hunk, read the enclosing function, guards, and relevant callers/contracts before marking that file reviewed; if the necessary evidence cannot be obtained, mark it unreviewed. Account for each assigned path before spending effort on optional suggestions, and reserve the final turn to return honest per-file coverage. Never trade a required P0-P2 investigation for coverage speed.${baseVersion ? `\n\n${BASE_NOTE}` : ''}
 
-FILES ASSIGNED TO THIS BATCH (credit is given only for these):
+${revision ? 'Revision evidence first: plan required current-file Reads before spending turns on other context. For local impact, Read relevant lines of every changed current file under safe-target/; for cross_file impact, Read the relevant outside dependency. Use repository-relative checked_paths without the safe-target/ prefix. Do not claim a Read from an inline diff or old file. Changed current paths (data): ' + JSON.stringify(revision.changed) + '\n\n' : ''}FILES ASSIGNED TO THIS BATCH (credit is given only for these):
 ${assigned.map((file) => {
   if (segment && segment.file === file) {
     return `- ${file}  (diff too large for one batch; segment lines ${segment.from}-${segment.to} of ${segment.totalFrom}-${segment.totalTo}: Read .review-context/pr.diff lines ${segment.from}-${segment.to}, in chunks if needed; every line of this segment must be delivered by the tool before credit. ${READ_CURSOR_NOTE})`;
@@ -308,7 +308,7 @@ Severity: P0 catastrophic; P1 high-impact bug/security; P2 normal actionable bug
 
 // The reads that count as coverage evidence are the gateway's own log of successful Read calls: which real file,
 // which lines. They belong to the execution that produced the result, so each execution gets a fresh gateway.
-function collectReads(toolGateway) {
+function collectReads(toolGateway, aliases = null) {
   const reads = new Map();
   const keyOf = (file) => {
     for (const [prefix, root] of [['safe', toolGateway.safeRoot], ['base', toolGateway.baseRoot], ['ctx', toolGateway.contextRoot]]) {
@@ -324,6 +324,11 @@ function collectReads(toolGateway) {
     const known = reads.get(key) ?? { total: entry.read.totalLines, spans: [] };
     known.spans.push([entry.read.from, entry.read.to]);
     reads.set(key, known);
+    const raw = entry.input?.file_path;
+    if (aliases && typeof raw === 'string' && raw) {
+      // Exact spelling from a successful gateway Read. Ambiguous aliases fail closed.
+      aliases.set(raw, aliases.has(raw) && aliases.get(raw) !== key ? null : key);
+    }
   }
   return reads;
 }
@@ -351,7 +356,7 @@ export async function createProvider({ env = process.env, cwd = process.cwd(), r
   const baseRoot = path.resolve(env.BASE_REPO_DIR ?? 'base-target');
   const hasBase = (() => { try { return fs.statSync(baseRoot).isDirectory(); } catch { return false; } })();
 
-  async function execute(entry, { prompt, ignore, fallback = false, schema = RESULT_SCHEMA, signal = null }) {
+  async function execute(entry, { prompt, ignore, fallback = false, schema = RESULT_SCHEMA, signal = null, revision = null }) {
     const toolGateway = new ReadOnlyToolGateway({
       safeRoot, contextRoot, baseRoot: hasBase ? baseRoot : null, cwd, ignorePatterns: ignore, maxCalls: limits.maxTurns * 4,
       allowedContextFiles: ['pr.diff', 'changed-files.txt', 'diff-stat.txt', 'pr.json', 'skipped-files.txt'],
@@ -361,20 +366,29 @@ export async function createProvider({ env = process.env, cwd = process.cwd(), r
     });
     const call = entry.injected ?? providerRunner(entry.name);
     const transcript = entry.name === 'claude' || entry.name === 'gemini' ? createTranscriptSink() : null;
+    const roots = { safeRoot, contextRoot, cwd, baseRoot: hasBase ? baseRoot : null };
+    // The same evidence rules apply while the model context is live. Gemini
+    // results clipped in transit cannot qualify as Reads.
+    const revisionReadFeedback = revision && entry.name !== 'claude' ? toolsAvailable => {
+      const delivered = collectReads(toolGateway);
+      const reads = transcript ? intersectReads(delivered, visibleReadsFromTranscript(transcript, roots).reads) : delivered;
+      return revisionReadHint(revision, reads, toolsAvailable);
+    } : null;
     const outcome = await call({
-      prompt, schema, toolGateway, cwd, env, model: entry.model, fallback, signal, transcript,
+      prompt, schema, toolGateway, cwd, env, model: entry.model, fallback, signal, transcript, revisionReadFeedback,
       maxTurns: limits.maxTurns, maxBudgetUsd: limits.maxBudgetUsd, timeoutMs: limits.timeoutMs,
     });
-    const delivered = collectReads(toolGateway);
+    const readAliases = revision ? new Map() : null;
+    const delivered = collectReads(toolGateway, readAliases);
     // Claude's runner returns its sink; Gemini fills the sink it is given with what it really sent the model.
     outcome.transcript ??= entry.name === 'gemini' ? transcript : undefined;
     if (!outcome.transcript) { // no transcript: this provider's loop inlines every tool result, so delivery is visibility
-      return { ...outcome, transcript: undefined, reads: delivered, read_evidence: { source: 'gateway_delivery', cap_bytes: toolGateway.maxCallReadBytes } };
+      return { ...outcome, transcript: undefined, reads: delivered, ...(readAliases ? { readAliases } : {}), read_evidence: { source: 'gateway_delivery', cap_bytes: toolGateway.maxCallReadBytes } };
     }
     // Credit rests on lines the Gateway delivered AND the model saw. A result that cannot be attributed or lacks the Gateway
     // footer counts for nothing (unknown is never credit).
-    const visible = visibleReadsFromTranscript(outcome.transcript, { safeRoot, contextRoot, cwd, baseRoot: hasBase ? baseRoot : null });
-    return { ...outcome, transcript: undefined, reads: intersectReads(delivered, visible.reads), read_evidence: {
+    const visible = visibleReadsFromTranscript(outcome.transcript, roots);
+    return { ...outcome, transcript: undefined, reads: intersectReads(delivered, visible.reads), ...(readAliases ? { readAliases } : {}), read_evidence: {
       source: 'model_transcript', cap_bytes: toolGateway.maxCallReadBytes, anomalies: visible.anomalies.length, results_seen: outcome.transcript.results.length,
       ...compareDeliveryToVisibility(delivered, visible.reads),
     } };
@@ -395,9 +409,9 @@ export async function createProvider({ env = process.env, cwd = process.cwd(), r
       }
       if (!fs.existsSync(safeRoot)) throw new Error('safe source snapshot is missing');
     },
-    async run({ prompt, ignore, fallback = false, schema = RESULT_SCHEMA, signal = null }) {
+    async run({ prompt, ignore, fallback = false, schema = RESULT_SCHEMA, signal = null, revision = null }) {
       const entry = fallback && selected.fallback ? selected.fallback : selected.primary;
-      const outcome = await execute(entry, { prompt, ignore, fallback, schema, signal });
+      const outcome = await execute(entry, { prompt, ignore, fallback, schema, signal, revision });
       return { ...outcome, meta: { ...(outcome.meta ?? {}), provider: outcome.meta?.provider ?? entry.name } };
     },
   };
@@ -762,7 +776,7 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
       const entry = { batch, attempt: claimed.attempts_used, started: now(), parallelSafe: batch.parallelSafe === true, abort };
       entry.promise = (async () => {
         try {
-          entry.outcome = await provider.run({ prompt: batch.prompt, ignore, fallback: batch.isFallback, schema: batch.revision ? REVISION_RESULT_SCHEMA : RESULT_SCHEMA, signal: abort.signal });
+          entry.outcome = await provider.run({ prompt: batch.prompt, ignore, fallback: batch.isFallback, schema: batch.revision ? REVISION_RESULT_SCHEMA : RESULT_SCHEMA, signal: abort.signal, revision: batch.revision });
         } catch (error) {
           entry.outcome = { ok: false, error: `Review attempt crashed: ${String(error.message).slice(0, 200)}`, errorKind: 'exception' };
         }
@@ -855,8 +869,9 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
     // Delta-only credit is tentative: a rejected impact proof cannot grant full PR
     // coverage. Keep findings, verified blockers and genuine full-diff credit only.
     let proofRejection = null;
-    const proof = batch.revision ? revisionProof({ plan: batch.revision, state: applied.state, output: outcome.structured, reads, scopeFiles,
-      onReject: reason => { proofRejection = reason; } }) : null;
+    let revisionReadCheck = null;
+    const proof = batch.revision ? revisionProof({ plan: batch.revision, state: applied.state, output: outcome.structured, reads, readAliases: outcome.readAliases, scopeFiles,
+      onReject: reason => { proofRejection = reason; }, onReadCheck: counts => { revisionReadCheck = counts; } }) : null;
     if (batch.revision && !proof && batch.revision.deltaPaths.length) {
       applied = applyBatch({ state: claimed, assigned: batch.assigned.filter(f => !batch.revision.deltaPaths.includes(f)),
         output: parsed.value, needsRead: batch.needsRead, reads, now: batchNow, scopeFiles });
@@ -866,6 +881,7 @@ export async function runReview({ env = process.env, github, provider, loadCtx =
     emitDiagnostics(log, {
       ...diagnostic, result_accepted: true, credited_files: applied.credited.length,
       revision_reuse: batch.revision ? (proof ? 'accepted' : proofRejection) : null,
+      revision_read_check: revisionReadCheck,
       coverage_diagnostics: {
         assigned_diff_bytes: batch.diffBytes,
         reported_complete: parsed.value.coverage.complete,

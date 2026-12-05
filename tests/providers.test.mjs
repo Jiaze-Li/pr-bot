@@ -1160,3 +1160,27 @@ test('cancel signal aborts the Claude query', async () => {
   assert.equal(abortSignal.aborted, true);
   assert.equal(outcome.ok, false);
 });
+
+test('revision evidence feedback uses existing exploration and final turns, not new requests', async () => {
+  const valid = { ...VALID, revision_impact: { reuse_safe: true, scope: 'local', evidence: 'Relevant current-file lines establish the bounded impact.', checked_paths: ['src/a.js'] } };
+  const tool = i => deepseekReply({ reasoning: 'read current context', toolCalls: [{ id: 'rev' + i, type: 'function', function: { name: 'Read', arguments: '{"file_path":"src/a.js"}' } }] });
+  const dsFetch = scriptedFetch([tool(1), tool(2), deepseekReply({ content: JSON.stringify(valid) })]);
+  const dsHints = [];
+  const ds = await runDeepSeek({ prompt: 'p', schema: REVISION_RESULT_SCHEMA, toolGateway: gateway(), env, fetchImpl: dsFetch, maxTurns: 4, revisionReadFeedback: available => { dsHints.push(available); return available ? 'REVISION CHECKPOINT' : 'REVISION FINAL'; } });
+  assert.equal(ds.ok, true, ds.error);
+  assert.deepEqual(dsHints, [true, false]);
+  assert.equal(dsFetch.calls.length, 3);
+  assert.match(dsFetch.calls[1].body.messages.at(-1).content, /REVISION CHECKPOINT/);
+  assert.match(dsFetch.calls[2].body.messages.at(-1).content, /REVISION FINAL/);
+  assert.equal(dsFetch.calls[2].body.tool_choice, 'none');
+  const gmTool = i => geminiReply({ parts: [{ functionCall: { name: 'Read', args: { file_path: 'src/a.js' }, id: 'rev' + i }, thoughtSignature: 'rev-sig-' + i }] });
+  const gmFetch = scriptedFetch([gmTool(1), gmTool(2), geminiReply({ parts: [{ text: JSON.stringify(valid) }] })]);
+  const gmHints = [];
+  const gm = await runGemini({ prompt: 'p', schema: REVISION_RESULT_SCHEMA, toolGateway: gateway(), env: geminiEnv, fetchImpl: gmFetch, maxTurns: 4, revisionReadFeedback: available => { gmHints.push(available); return available ? 'REVISION CHECKPOINT' : 'REVISION FINAL'; } });
+  assert.equal(gm.ok, true, gm.error);
+  assert.deepEqual(gmHints, [true, false]);
+  assert.equal(gmFetch.calls.length, 3);
+  assert.match(gmFetch.calls[1].body.contents.at(-1).parts.at(-1).text, /REVISION CHECKPOINT/);
+  assert.match(gmFetch.calls[2].body.contents.at(-1).parts.at(-1).text, /REVISION FINAL/);
+  assert.equal(gmFetch.calls[2].body.tools, undefined);
+});
