@@ -202,9 +202,9 @@ test('incremental eligibility, unsafe legacy rejection, and offline --replay CLI
   const partialPrior = { ...fullPrior, coverage: { kind: 'partial' } };
   assert.equal(selectIncrementalScope({ priorState: partialPrior, mergeBaseSha: BASE, requirementsSha256: 'a'.repeat(64), requirementsTruncated: false, isAncestor: true, deltaChunks: deltaChunk, fullDiffPaths: new Set(['a.js']) }).kind, 'full');
 
-  // Unsafe legacy v2, malformed, and conflicting comments are rejected rather than silently discarded
-  const v2Open = [{ id: 1, type: 'Bot', login: 'jiaze-claude-review-bot[bot]', body: `${MARKER}\n\`\`\`json\n{"schema_version":2,"repo":"owner/repo","pr_number":123,"status":"CHANGES_REQUESTED","findings":[{"severity":"P1","verification":"OPEN"}]}\n\`\`\`\n` }];
-  const ghUnsafe = makeMockGithub({ pr: { state: 'open', draft: false, head_sha: H1, base_sha: BASE, title: 'T', body: 'B' }, comments: v2Open });
+  // Any legacy v2 record (even concluded/corrupted without findings), malformed, or conflicting comment is rejected rather than silently discarded
+  const v2ReadyNoFindings = [{ id: 1, type: 'Bot', login: 'jiaze-claude-review-bot[bot]', body: `${MARKER}\n\`\`\`json\n{"schema_version":2,"repo":"owner/repo","pr_number":123,"status":"READY"}\n\`\`\`\n` }];
+  const ghUnsafe = makeMockGithub({ pr: { state: 'open', draft: false, head_sha: H1, base_sha: BASE, title: 'T', body: 'B' }, comments: v2ReadyNoFindings });
   const unsafePlan = await planLiteReview({ env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', HEAD_SHA: H1 }, github: ghUnsafe });
   assert.equal(unsafePlan.action, 'stopped');
   assert.equal(unsafePlan.run, false);
@@ -213,8 +213,8 @@ test('incremental eligibility, unsafe legacy rejection, and offline --replay CLI
     github: ghUnsafe,
     provider: { limits: { maxTurns: 14 }, name: 'deepseek', fallbackName: null, canFallback: false, async run() { throw new Error('must not run'); } },
     loadCtx: () => ({ changedFiles: ['a.js'], diffText: makeDiff('a.js', ['+1']), ignoreText: '' }),
-  }), /Refusing to overwrite unsafe review state/);
-  assert.equal(ghUnsafe.getComments()[0].body, v2Open[0].body);
+  }), /Refusing to overwrite unsafe review state: legacy v2 review comment requires manual cleanup/);
+  assert.equal(ghUnsafe.getComments()[0].body, v2ReadyNoFindings[0].body);
 
   // Offline --replay CLI
   const tmp = path.join(os.tmpdir(), `lite-replay-${Date.now()}.json`);

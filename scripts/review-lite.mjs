@@ -4,7 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   SCHEMA_VERSION_V3, BOT_LOGIN, WARNING_CODES, FIELD_LIMITS, MAX_EXECUTIONS,
-  normalizeLogin, sameRepo, parseComment, isBlockingV3, extractRequirementsAndEvidence,
+  normalizeLogin, parseComment, isBlockingV3, extractRequirementsAndEvidence,
   validateV3State, commitStatusForV3, renderV3Comment,
 } from './review-lite-contract.mjs';
 import { packBatches, selectIncrementalScope, computeCoverage } from './review-lite-plan.mjs';
@@ -35,15 +35,9 @@ function resolveLiteParallelism(env = {}, fallback = DEFAULT_PARALLELISM) {
 
 const resolveBotLogin = (env = {}) => env.EXPECTED_REVIEW_AUTHOR || env.BOT_LOGIN || BOT_LOGIN;
 
-function unsafeLegacyReason(read, { repo, prNumber }) {
+function unsafeLegacyReason(read) {
   if (read.kind === 'none' || read.kind === 'ok') return null;
-  if (read.kind === 'legacy_v2') {
-    const s = read.state;
-    const concluded = ['READY', 'CHANGES_REQUESTED'].includes(s?.status);
-    const hasOpenV2 = Array.isArray(s?.findings) && s.findings.some((f) => ['P0', 'P1', 'P2'].includes(f?.severity) && f?.verification !== 'FIXED');
-    if (concluded && !hasOpenV2 && sameRepo(s?.repo, repo) && s?.pr_number === prNumber) return null;
-    return 'legacy v2 comment has open blockers or is not concluded';
-  }
+  if (read.kind === 'legacy_v2') return 'legacy v2 review comment requires manual cleanup before v3 review';
   return read.reason ?? read.kind;
 }
 
@@ -170,7 +164,7 @@ export async function planLiteReview({ env = process.env, github, log = console.
     return { action: 'noop', run: false, revisionBase: null, reason };
   }
   const read = readLiteComments(await github.readRecords(), { botLogin, repo, prNumber });
-  const legacyErr = unsafeLegacyReason(read, { repo, prNumber });
+  const legacyErr = unsafeLegacyReason(read);
   if (legacyErr) {
     log(`lite plan ${repo}#${prNumber}: stopped: ${legacyErr}`);
     return { action: 'stopped', run: false, revisionBase: null, reason: legacyErr };
@@ -206,7 +200,7 @@ export async function abortLiteReview({ env = process.env, github, reason = 'wor
   const botLogin = resolveBotLogin(env);
   const pr = await github.getPr();
   const read = readLiteComments(await github.readRecords(), { botLogin, repo, prNumber });
-  const legacyErr = unsafeLegacyReason(read, { repo, prNumber });
+  const legacyErr = unsafeLegacyReason(read);
   if (legacyErr) {
     log(`lite plan ${repo}#${prNumber}: stopped: ${legacyErr}`);
     return { action: 'stopped', run: false, revisionBase: null, reason: legacyErr };
@@ -269,7 +263,7 @@ export async function runLiteReview({
     return { action: 'skip', reason: 'stale HEAD' };
   }
   if (pr.state !== 'open' || pr.draft) return { action: 'noop', reason: 'PR is closed or draft' };
-  const legacyErr = unsafeLegacyReason(read, { repo, prNumber });
+  const legacyErr = unsafeLegacyReason(read);
   if (legacyErr) {
     if (!noPublish) {
       try { await github.postStatus(headSha, { state: 'error', description: `Review blocked: ${legacyErr}`.slice(0, 140) }); } catch { /* best effort */ }

@@ -137,19 +137,16 @@ test('single-path v3 routing runs by default without target selector', async () 
   assert.equal(plan.run, true);
 });
 
-test('unsafe legacy v2 open blockers and malformed state are rejected without overwriting', async () => {
-  const openBlockerBody = makeLegacyV2Comment({
-    status: 'CHANGES_REQUESTED',
-    findings: [{ id: 'F1', severity: 'P1', title: 'bug', path: 'a.js', verification: 'OPEN' }],
-  });
-  const ghOpen = makeGithub({ comments: [{ body: openBlockerBody }] });
-  const planOpen = await routeReviewCommand({
+test('any legacy v2 state (including concluded READY) and malformed state are rejected without overwriting', async () => {
+  const readyBody = makeLegacyV2Comment({ status: 'READY', findings: [] });
+  const ghReadyV2 = makeGithub({ comments: [{ body: readyBody }] });
+  const planReadyV2 = await routeReviewCommand({
     mode: 'plan',
     env: { TARGET_REPO: REPO, PR_NUMBER: String(PR_NUM), HEAD_SHA: HEAD_1 },
-    github: ghOpen,
+    github: ghReadyV2,
   });
-  assert.equal(planOpen.action, 'stopped');
-  assert.equal(planOpen.run, false);
+  assert.equal(planReadyV2.action, 'stopped');
+  assert.equal(planReadyV2.run, false);
 
   const malformedBody = `${MARKER}\n\`\`\`json\n{not-json\n\`\`\`\n`;
   const ghBad = makeGithub({ comments: [{ body: malformedBody }] });
