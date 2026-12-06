@@ -68,7 +68,7 @@ export function normalizeLiteOutput(raw) {
     normalized ||= t.changed;
   }
   if (Array.isArray(out.not_examined)) {
-    out.not_examined = out.not_examined.map((p) => (typeof p === 'string' ? p.replace(/[\r\n\t]+/g, ' ').slice(0, 100) : p));
+    out.not_examined = out.not_examined.map((p) => (typeof p === 'string' ? p.replace(/[\r\n\t]+/g, ' ').slice(0, FIELD_LIMITS.path) : p));
   }
   if (Array.isArray(out.findings)) {
     const next = [];

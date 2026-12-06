@@ -463,3 +463,50 @@ test('real context path triggers incremental review when revision-range and revi
   assert.equal(resForce.state.coverage.files_total, 2);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('F001/F002/F003 regressions: unstarted batches, split-file failed batch, and 220-char not_examined path', async () => {
+  const { computeCoverage } = await import('../scripts/review-lite-plan.mjs');
+  const { validateV3State } = await import('../scripts/review-lite-contract.mjs');
+
+  // F001: 2 planned batches, only batch 1 started
+  const c2 = [{ path: 'a.js', bytes: 100 }, { path: 'b.js', bytes: 100 }];
+  const pb2 = [{ index: 1, paths: ['a.js'] }, { index: 2, paths: ['b.js'] }];
+  const cov1 = computeCoverage({ scopeChunks: c2, plannedBatches: pb2, startedBatches: [pb2[0]], batchOutcomes: new Map([[1, { usable: true, partial: false }]]), preUnassigned: [] });
+  assert.equal(cov1.coverage.files_assigned, 1);
+  assert.equal(cov1.coverage.files_unassigned, 1);
+  assert.equal(cov1.coverage.files_assigned + cov1.coverage.files_unassigned + cov1.coverage.files_failed, 2);
+
+  // F002: 1 file split across 2 batches, batch 1 usable, batch 2 failed -> counted once in failed
+  const cSplit = [{ path: 'big.js', bytes: 90000 }];
+  const pbSplit = [{ index: 1, paths: ['big.js'] }, { index: 2, paths: ['big.js'] }];
+  const outSplit = new Map([[1, { usable: true, partial: false }], [2, { usable: false, partial: false }]]);
+  const cov2 = computeCoverage({ scopeChunks: cSplit, plannedBatches: pbSplit, startedBatches: pbSplit, batchOutcomes: outSplit, preUnassigned: [] });
+  assert.equal(cov2.coverage.files_assigned, 0);
+  assert.equal(cov2.coverage.files_failed, 1);
+  assert.equal(cov2.coverage.files_assigned + cov2.coverage.files_unassigned + cov2.coverage.files_failed, 1);
+
+  // F003: 220-char assigned path in not_examined -> usable partial; coverage display path <= 100 chars
+  const long220 = `${'d/'.repeat(105)}file.js`.slice(0, 220);
+  const ev = evaluateExecution({
+    outcome: { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: false, not_examined: [long220] } },
+    assignedPaths: [long220, 'other.js'],
+    assignedBlockerIds: [],
+  });
+  assert.equal(ev.usable, true);
+  assert.equal(ev.partial, true);
+  assert.deepEqual(ev.notExamined, [long220]);
+  const cov3 = computeCoverage({
+    scopeChunks: [{ path: long220, bytes: 100 }, { path: 'other.js', bytes: 100 }],
+    plannedBatches: [{ index: 1, paths: [long220, 'other.js'] }],
+    startedBatches: [{ index: 1, paths: [long220, 'other.js'] }],
+    batchOutcomes: new Map([[1, { usable: true, partial: true }]]),
+    preUnassigned: [],
+    notExaminedPaths: ev.notExamined,
+  });
+  assert.ok(cov3.coverage.not_examined_paths[0].length <= 100);
+  assert.equal(validateV3State({
+    schema_version: 3, repo: 'owner/repo', pr_number: 1, head_sha: H1, status: 'READY', reason: 'ok',
+    scope: { merge_base_sha: BASE, requirements_sha256: 'a'.repeat(64), requirements_truncated: false, files_sha256: 'b'.repeat(64), total_files: 2, skipped_files: 0 },
+    review: { kind: 'full' }, ...cov3, execution: { elapsed_seconds: 5, warnings: [] }, evidence: { status: 'absent' }, findings: [], run_id: '1', updated_at: '2026-12-06T00:00:00Z',
+  }), null);
+});

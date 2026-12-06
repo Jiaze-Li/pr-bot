@@ -180,35 +180,53 @@ export function selectIncrementalScope({ priorState, mergeBaseSha, requirementsS
 
 const sanitizeDisplayPath = (p) => String(p ?? '').replace(/[\r\n\t]+/g, ' ').slice(0, DISPLAY_PATH_MAX);
 
-export function computeCoverage({ scopeChunks, startedBatches, batchOutcomes, preUnassigned, notExaminedPaths = [] }) {
+export function computeCoverage({ scopeChunks, plannedBatches = [], startedBatches = [], batchOutcomes, preUnassigned, notExaminedPaths = [] }) {
   const bytesByPath = new Map(scopeChunks.map((c) => [c.path, c.bytes]));
   const bytesTotal = scopeChunks.reduce((s, c) => s + c.bytes, 0);
 
-  const failedSet = new Set();
-  const assignedSet = new Set();
-  const unstartedList = [...preUnassigned];
+  const startedSet = new Set(startedBatches.map((b) => b.index));
+  const unstartedPaths = new Set();
+  const failedPathsSet = new Set();
+  const usablePathsSet = new Set();
 
   let usableCount = 0;
   let partialCount = 0;
   let failedCount = 0;
 
-  for (const batch of startedBatches) {
-    const out = batchOutcomes.get(batch.index);
-    if (!out) {
-      for (const p of batch.paths) unstartedList.push({ path: p, bytes: bytesByPath.get(p) ?? 0, overLimit: false });
+  for (const batch of plannedBatches) {
+    if (!startedSet.has(batch.index) || !batchOutcomes.has(batch.index)) {
+      for (const p of batch.paths) unstartedPaths.add(p);
       continue;
     }
+    const out = batchOutcomes.get(batch.index);
     if (out.usable) {
       usableCount += 1;
       if (out.partial) partialCount += 1;
-      for (const p of batch.paths) assignedSet.add(p);
+      for (const p of batch.paths) usablePathsSet.add(p);
     } else {
       failedCount += 1;
-      for (const p of batch.paths) failedSet.add(p);
+      for (const p of batch.paths) failedPathsSet.add(p);
     }
   }
 
-  const unassignedPathsSorted = [...unstartedList]
+  // Partition every file in scopeChunks into exactly one bucket: failed > unassigned > assigned.
+  const preMap = new Map(preUnassigned.map((u) => [u.path, u]));
+  const failedSet = new Set();
+  const unassignedList = [];
+  const assignedSet = new Set();
+
+  for (const c of scopeChunks) {
+    if (failedPathsSet.has(c.path)) {
+      failedSet.add(c.path);
+    } else if (preMap.has(c.path) || unstartedPaths.has(c.path) || !usablePathsSet.has(c.path)) {
+      const pre = preMap.get(c.path);
+      unassignedList.push({ path: c.path, bytes: bytesByPath.get(c.path) ?? c.bytes, overLimit: Boolean(pre?.overLimit) });
+    } else {
+      assignedSet.add(c.path);
+    }
+  }
+
+  const unassignedPathsSorted = [...unassignedList]
     .sort((a, b) => (Number(b.overLimit) - Number(a.overLimit)) || (b.bytes - a.bytes) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const bytesUnassigned = unassignedPathsSorted.reduce((s, u) => s + u.bytes, 0);
   const filesUnassigned = unassignedPathsSorted.length;

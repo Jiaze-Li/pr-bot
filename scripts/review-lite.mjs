@@ -396,7 +396,7 @@ export async function runLiteReview({
     scopeAbortReason = scopeAbortReason ?? 'scope changed before final publish';
   }
 
-  const { batches, coverage } = computeCoverage({ scopeChunks, startedBatches, batchOutcomes, preUnassigned, notExaminedPaths: allNotExamined });
+  const { batches, coverage } = computeCoverage({ scopeChunks, plannedBatches, startedBatches, batchOutcomes, preUnassigned, notExaminedPaths: allNotExamined });
   if (prInactiveStop || scopeAbortReason) {
     const merged = mergeLiteFindings({ priorFindings, blockerClaims, newFindings: rawNewFindings, headSha, assignedBlockerIds, unverifiedBlockerIds, applyResolutions: false });
     const code = stopPrecedence({ pr_inactive: prInactiveStop, scope_changed: Boolean(scopeAbortReason) });
