@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { RESULT_SCHEMA, buildPrompt } from '../scripts/review.mjs';
+import { LITE_RESULT_SCHEMA as RESULT_SCHEMA } from '../scripts/review-lite-output.mjs';
+import { buildLitePrompt } from '../scripts/review-lite.mjs';
 import { ReadOnlyToolGateway } from '../scripts/tool-gateway.mjs';
 import { runDeepSeek, OPENCODE_GO_BASE_URL, DEFAULT_OPENCODE_GO_MODEL } from '../scripts/deepseek-provider.mjs';
 import { runGemini } from '../scripts/gemini-provider.mjs';
@@ -197,9 +198,9 @@ test('live DeepSeek: recognize a fixed control-flow bug, retain a true ownership
       return `diff --git a/${file} b/${file}\n--- /dev/null\n+++ b/${file}\n@@ -0,0 +1,${lines.length} @@\n${lines.map(line => '+' + line).join('\n')}`;
     }).join('\n');
     const prior = [{ id: 'F001', severity: 'P2', path: 'reminder.js', title: 'Deferred reminder lost', failure_path: 'When the window is open, notify sets pending and immediately persists the new fingerprint; quitting before close then loses the reminder.' }];
-    const prompt = buildPrompt({ repo: 'fixture/review-cases', prNumber: 1, head: 'a'.repeat(40), round: 2,
-      pr: { title: 'Fix deferred reminder and enforce ownership', body: 'A changed fingerprint must not be persisted while its reminder is deferred. Persisted fingerprint is restored on restart and notify is called. Ingest uses a map of committed operations; retrying the same operation for the same sample is idempotent, but a replay for a different confirmed sample must reject. The ownership table is intentionally a relation-only fixture; its sole tested constraint is at most one sample owner for a source asset ID. Assume valid nonempty source and sample IDs and a single writer. No further schema or UI is in scope.' },
-      assigned, diffText, needsRead: new Map(), otherFiles: [], pendingBlockers: prior, batchNo: 1, maxTurns: 8 });
+    const prompt = buildLitePrompt({ repo: 'fixture/review-cases', prNumber: 1, headSha: 'a'.repeat(40), reviewKind: 'incremental',
+      requirementsText: 'Fix deferred reminder and enforce ownership\nA changed fingerprint must not be persisted while its reminder is deferred. Persisted fingerprint is restored on restart and notify is called. Ingest uses a map of committed operations; retrying the same operation for the same sample is idempotent, but a replay for a different confirmed sample must reject. The ownership table is intentionally a relation-only fixture; its sole tested constraint is at most one sample owner for a source asset ID. Assume valid nonempty source and sample IDs and a single writer. No further schema or UI is in scope.',
+      changedFiles: assigned, assignedPaths: assigned, diffText, blockers: prior, maxTurns: 8 });
     const gw = new ReadOnlyToolGateway({ safeRoot: root, contextRoot: null, maxCalls: 32 });
     const result = await runDeepSeek({ prompt, schema: RESULT_SCHEMA, toolGateway: gw, env: liveEnv(['DEEPSEEK_API_KEY', 'DEEPSEEK_BASE_URL', 'DEEPSEEK_MODEL', 'DEEPSEEK_REASONING_EFFORT']), maxTurns: 8, timeoutMs: 120_000 });
     assert.equal(result.ok, true, result.error);

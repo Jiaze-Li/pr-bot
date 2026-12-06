@@ -30,7 +30,7 @@ const makeValidState = (overrides = {}) => ({
 const wrapComment = (state) => `${MARKER}\n\`\`\`json\n${JSON.stringify(state)}\n\`\`\`\n`;
 
 test('pinned v3 contract fixtures match expected consumer decisions', () => {
-  const fixture = JSON.parse(fs.readFileSync(path.resolve('tests/fixtures/review-lite-contract.json'), 'utf8'));
+  const fixture = JSON.parse(fs.readFileSync(path.resolve('tests/fixtures/review-contract.json'), 'utf8'));
   for (const c of fixture.cases) {
     const res = evaluateV3Comment({
       ...c.input, authorLogin: BOT_LOGIN, authorType: 'Bot', body: wrapComment(c.input.state),

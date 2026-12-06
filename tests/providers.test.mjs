@@ -2,12 +2,58 @@
 // error classification. No network and no real model: fetch is scripted, the tool gateway is a stub.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RESULT_SCHEMA, REVISION_RESULT_SCHEMA } from '../scripts/review.mjs';
 import { ReadOnlyToolGateway } from '../scripts/tool-gateway.mjs';
 import { runDeepSeek, deepseekBaseUrl, deepseekModel, OPENCODE_GO_BASE_URL, DEFAULT_OPENCODE_GO_MODEL, schemaInstruction } from '../scripts/deepseek-provider.mjs';
 import { providerCredentialProblem } from '../scripts/model-provider.mjs';
 import { runGemini, toGeminiJsonSchema, geminiBaseUrl } from '../scripts/gemini-provider.mjs';
 import { explorationDeadline, lengthRepairPlan, validateResult } from '../scripts/provider-common.mjs';
+
+const RESULT_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  properties: {
+    summary: { type: 'string', minLength: 1, maxLength: 4000 },
+    findings: {
+      type: 'array', maxItems: 20,
+      items: {
+        type: 'object', additionalProperties: false,
+        properties: {
+          severity: { type: 'string', enum: ['P0', 'P1', 'P2', 'P3'] },
+          title: { type: 'string', minLength: 1, maxLength: 200 },
+          path: { type: 'string', minLength: 1, maxLength: 1000 },
+          failure_path: { type: 'string', maxLength: 600 },
+        },
+        required: ['severity', 'title', 'path', 'failure_path'],
+      },
+    },
+    prior_findings: {
+      type: 'array', maxItems: 40,
+      items: {
+        type: 'object', additionalProperties: false,
+        properties: { id: { type: 'string' }, verification: { type: 'string', enum: ['FIXED', 'STILL_OPEN', 'UNCERTAIN'] }, evidence: { type: 'string', maxLength: 400 } },
+        required: ['id', 'verification', 'evidence'],
+      },
+    },
+    coverage: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        complete: { type: 'boolean' },
+        reviewedPaths: { type: 'array', maxItems: 100, items: { type: 'string', maxLength: 1000 } },
+        unreviewedPaths: { type: 'array', maxItems: 100, items: { type: 'string', maxLength: 1000 } },
+        note: { type: 'string', maxLength: 300 },
+      },
+      required: ['complete', 'reviewedPaths', 'unreviewedPaths'],
+    },
+  },
+  required: ['findings', 'coverage'],
+};
+
+const REVISION_RESULT_SCHEMA = {
+  ...RESULT_SCHEMA,
+  properties: { ...RESULT_SCHEMA.properties, revision_impact: { type: 'object', additionalProperties: false,
+    properties: { reuse_safe: { type: 'boolean' }, scope: { type: 'string', enum: ['local', 'cross_file', 'uncertain'] }, evidence: { type: 'string', minLength: 1, maxLength: 600 }, checked_paths: { type: 'array', maxItems: 12, items: { type: 'string', maxLength: 1000 } } },
+    required: ['reuse_safe', 'scope', 'evidence', 'checked_paths'] } },
+  required: [...RESULT_SCHEMA.required, 'revision_impact'],
+};
 
 const VALID = {
   summary: 'One file reviewed; the retry path is correct.',

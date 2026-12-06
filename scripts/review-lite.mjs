@@ -35,13 +35,16 @@ function resolveLiteParallelism(env = {}, fallback = DEFAULT_PARALLELISM) {
 
 const resolveBotLogin = (env = {}) => env.EXPECTED_REVIEW_AUTHOR || env.BOT_LOGIN || BOT_LOGIN;
 
-export function matchesLiteTargets(repo, prNumber, rawTargets = '') {
-  const entries = String(rawTargets ?? '').split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
-  if (!entries.length) return false;
-  const r = String(repo ?? '').toLowerCase();
-  const exact = `${r}#${prNumber}`; const wild = `${r}#*`;
-  if (entries.some((e) => e.startsWith('!') && [exact, wild].includes(e.slice(1).toLowerCase()))) return false;
-  return entries.some((e) => !e.startsWith('!') && [exact, wild].includes(e.toLowerCase()));
+function unsafeLegacyReason(read, { repo, prNumber }) {
+  if (read.kind === 'none' || read.kind === 'ok') return null;
+  if (read.kind === 'legacy_v2') {
+    const s = read.state;
+    const concluded = ['READY', 'CHANGES_REQUESTED'].includes(s?.status);
+    const hasOpenV2 = Array.isArray(s?.findings) && s.findings.some((f) => ['P0', 'P1', 'P2'].includes(f?.severity) && f?.verification !== 'FIXED');
+    if (concluded && !hasOpenV2 && sameRepo(s?.repo, repo) && s?.pr_number === prNumber) return null;
+    return 'legacy v2 comment has open blockers or is not concluded';
+  }
+  return read.reason ?? read.kind;
 }
 
 export function readLiteComments(records, { botLogin = BOT_LOGIN, repo, prNumber } = {}) {
@@ -59,19 +62,7 @@ export function readLiteComments(records, { botLogin = BOT_LOGIN, repo, prNumber
   return err ? { kind: 'invalid', commentId: id, reason: err } : { kind: 'ok', commentId: id, state: s };
 }
 
-export function selectReviewEngine({ repo, prNumber, targets = '', comments = [], botLogin = BOT_LOGIN }) {
-  if (!matchesLiteTargets(repo, prNumber, targets)) return { engine: 'legacy', reason: 'not selected' };
-  const read = readLiteComments(comments, { botLogin, repo, prNumber });
-  if (read.kind === 'none' || read.kind === 'ok') return { engine: 'lite', read };
-  if (read.kind === 'legacy_v2') {
-    const s = read.state;
-    const concluded = ['READY', 'CHANGES_REQUESTED'].includes(s?.status);
-    const hasOpenV2 = Array.isArray(s?.findings) && s.findings.some((f) => ['P0', 'P1', 'P2'].includes(f?.severity) && f?.verification !== 'FIXED');
-    if (concluded && !hasOpenV2 && sameRepo(s?.repo, repo) && s?.pr_number === prNumber) return { engine: 'lite', read };
-    return { engine: 'legacy', reason: 'v2 comment has open blockers or is not concluded' };
-  }
-  return { engine: 'legacy', reason: read.reason ?? read.kind };
-}
+
 
 export function loadLiteContext({ contextRoot, readFile = null }) {
   const readReq = (name) => {
@@ -179,6 +170,11 @@ export async function planLiteReview({ env = process.env, github, log = console.
     return { action: 'noop', run: false, revisionBase: null, reason };
   }
   const read = readLiteComments(await github.readRecords(), { botLogin, repo, prNumber });
+  const legacyErr = unsafeLegacyReason(read, { repo, prNumber });
+  if (legacyErr) {
+    log(`lite plan ${repo}#${prNumber}: stopped: ${legacyErr}`);
+    return { action: 'stopped', run: false, revisionBase: null, reason: legacyErr };
+  }
   const existingState = read.kind === 'ok' ? read.state : null;
   if (existingState?.status === 'STOPPED' && existingState?.stop_code === 'findings_overflow') {
     const reason = 'findings_overflow';
@@ -210,6 +206,11 @@ export async function abortLiteReview({ env = process.env, github, reason = 'wor
   const botLogin = resolveBotLogin(env);
   const pr = await github.getPr();
   const read = readLiteComments(await github.readRecords(), { botLogin, repo, prNumber });
+  const legacyErr = unsafeLegacyReason(read, { repo, prNumber });
+  if (legacyErr) {
+    log(`lite plan ${repo}#${prNumber}: stopped: ${legacyErr}`);
+    return { action: 'stopped', run: false, revisionBase: null, reason: legacyErr };
+  }
   const existingState = read.kind === 'ok' ? read.state : null;
 
   if (env.HEAD_SHA && env.HEAD_SHA !== pr.head_sha) {
@@ -268,6 +269,13 @@ export async function runLiteReview({
     return { action: 'skip', reason: 'stale HEAD' };
   }
   if (pr.state !== 'open' || pr.draft) return { action: 'noop', reason: 'PR is closed or draft' };
+  const legacyErr = unsafeLegacyReason(read, { repo, prNumber });
+  if (legacyErr) {
+    if (!noPublish) {
+      try { await github.postStatus(headSha, { state: 'error', description: `Review blocked: ${legacyErr}`.slice(0, 140) }); } catch { /* best effort */ }
+    }
+    throw new Error(`Refusing to overwrite unsafe review state: ${legacyErr}`);
+  }
   const mergeBaseSha = await github.getMergeBase(pr.base_sha, headSha);
   const req = extractRequirementsAndEvidence(pr, headSha);
 
@@ -458,6 +466,7 @@ export async function runLiteReview({
       if (outcome?.errorKind === 'unavailable') { unavailableProviders.add(pName); addWarning(warningsMap, 'provider_unavailable', pName); }
       else if (outcome?.errorKind === 'timeout' || outcome?.meta?.exploration_stop_reason === 'wall_time') addWarning(warningsMap, 'timeout', `${pName} batch ${batch.index}`);
       else if (!ev.usable && ['execution', 'budget', 'turns', 'config'].includes(outcome?.errorKind)) addWarning(warningsMap, 'provider_error', `${pName} batch ${batch.index}`);
+      else if (!ev.usable && outcome?.errorKind === 'malformed') addWarning(warningsMap, 'malformed_output', `${pName} batch ${batch.index}: malformed`.slice(0, FIELD_LIMITS.detail));
       else if (!ev.usable && outcome?.ok) addWarning(warningsMap, 'malformed_output', `${pName} batch ${batch.index}: ${ev.reason}`.slice(0, FIELD_LIMITS.detail));
       if (ev.normalized) addWarning(warningsMap, 'output_normalized', `${pName} batch ${batch.index}`);
       if (ev.partial) addWarning(warningsMap, 'partial_declared', `batch ${batch.index}`);
@@ -571,15 +580,10 @@ async function main() {
   for (const key of ['TARGET_REPO', 'PR_NUMBER', 'GH_TOKEN']) if (!env[key]) throw new Error(`Missing required environment variable: ${key}`);
   const github = createGithubClient({ token: env.GH_TOKEN, statusToken: env.STATUS_TOKEN ?? '', target: env.TARGET_REPO, prNumber: env.PR_NUMBER, env });
   if (process.argv[2] === 'plan') {
-    const sel = selectReviewEngine({ repo: env.TARGET_REPO, prNumber: Number(env.PR_NUMBER), targets: env.REVIEW_LITE_TARGETS ?? '', comments: await github.readRecords(), botLogin: resolveBotLogin(env) });
-    if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, `engine=${sel.engine}\n`);
-    if (sel.engine === 'lite') {
-      const plan = await planLiteReview({ env, github });
-      if (env.GITHUB_OUTPUT) {
-        fs.appendFileSync(env.GITHUB_OUTPUT, `action=${plan.action}\nrun=${plan.run ? 'true' : 'false'}\nrevision_base=${plan.revisionBase ?? ''}\n`);
-      }
+    const plan = await planLiteReview({ env, github });
+    if (env.GITHUB_OUTPUT) {
+      fs.appendFileSync(env.GITHUB_OUTPUT, `action=${plan.action}\nrun=${plan.run ? 'true' : 'false'}\nrevision_base=${plan.revisionBase ?? ''}\n`);
     }
-    console.log(`selector: ${sel.engine}${sel.reason ? ` (${sel.reason})` : ''}`);
     return;
   }
   if (process.argv[2] === 'abort') {

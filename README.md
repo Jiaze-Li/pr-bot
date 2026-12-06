@@ -14,19 +14,18 @@ You get one bot comment (the only record) and the `claude-review-bot/review` com
 
 | Status | Meaning |
 | --- | --- |
-| IN_PROGRESS | the current round is being reviewed (bounded batches, with resumption) |
-| CHANGES_REQUESTED | round 1 or 2 is complete and found unresolved P0/P1/P2: fix them together and push once for the next round  |
-| READY | the current commit is completely reviewed and has no unresolved P0/P1/P2 |
-| STOPPED | automatic review cannot continue; the comment says why and what is unreviewed |
+| IN_PROGRESS | the current HEAD is being reviewed (bounded parallel batches within one workflow run) |
+| CHANGES_REQUESTED | review concluded with unresolved P0/P1/P2: fix them and push once for incremental or full re-review |
+| READY | the current commit is reviewed and has no unresolved P0/P1/P2 |
+| STOPPED | automatic review stopped; the comment says why (`stop_code`) and what is unreviewed |
 
-There is no round limit or lifetime attempt budget: every legal HEAD can be reviewed, P3 never blocks. First review covers the whole PR; a later small, bounded revision may reuse earlier coverage only after explicit read-backed impact verification, otherwise the bot reviews the full PR again. Progress, not a call count, decides whether to continue: new covered files/segments or verified blockers reset the stall counter, four attempts without progress stop that HEAD, and spent calls are still recorded. Mutable implementation/test reports in the PR body go between `<!-- pr-bot:report:begin -->` and `<!-- pr-bot:report:end -->`; only that region is ignored when deciding whether earlier evidence still applies. A file that earns no credit in 3 accepted results is parked so the rest of the PR can finish (the PR cannot be READY while it is uncovered). Coverage is tracked compactly (bitset above 200 files; measured limit about 100,000 files in one comment). Details: [docs/review-contract.md](docs/review-contract.md).
+There is no round limit or lifetime attempt budget: every legal HEAD can be reviewed, and P3 never blocks. First review covers the PR in bounded risk-ordered batches (at most 8 batches, 16 executions per run); subsequent commits on the same merge-base and requirements may run an incremental review of only the changed files and open blockers. Mutable implementation/test reports in the PR body go between `<!-- pr-bot:report:begin -->` and `<!-- pr-bot:report:end -->`; only that region is ignored when computing the requirements digest. Details: [docs/review-contract.md](docs/review-contract.md).
 
 ## Layout
 
 - `worker/` Cloudflare Worker: verifies the webhook signature and trigger permission, ignores drafts, dispatches `review.yml`.
-- `.github/workflows/review.yml` the one review workflow (plan -> exact-HEAD checkout and safe snapshot -> run).
-- `scripts/review.mjs` the executor; `review-engine.mjs` pure decisions and transitions; `review-contract.mjs` the shared contract; `model-provider.mjs` which model runs and the one fallback slot; `claude-provider.mjs` / `deepseek-provider.mjs` / `gemini-provider.mjs` the model calls; `tool-gateway.mjs` read-only tools; `read-visibility.mjs` what the model actually saw of a Read (credit follows it, not the Gateway log); `materialize-safe-tree.mjs` the sanitized snapshot (and, in old-side mode, the merge-base content of only the changed paths, read-only under `base-target/`).
-- `scripts/migrate-v1.mjs` + `migrate-v1.yml`: one-time v1 -> v2 migration (delete after the cut-over).
+- `.github/workflows/review.yml` the one review workflow (plan -> exact-HEAD checkout and safe snapshot -> run -> abort on failure/cancellation).
+- `scripts/review.mjs` CLI entrypoint (`plan`, `run`, `abort`); `review-lite.mjs` orchestration; `review-lite-plan.mjs` batch packing & incremental scope; `review-lite-output.mjs` schema validation, repair & finding merge; `review-lite-contract.mjs` schema v3 contract; `model-provider.mjs` / `claude-provider.mjs` / `deepseek-provider.mjs` / `gemini-provider.mjs` model calls; `tool-gateway.mjs` read-only tools; `materialize-safe-tree.mjs` sanitized snapshot.
 
 ## Configuration
 
@@ -34,7 +33,7 @@ Secrets: `APP_PRIVATE_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `DEEPSEEK_API_KEY`, `OPEN
 
 ### Review concurrency
 
-`REVIEW_PARALLELISM` is an optional repository Variable setting the maximum simultaneous model executions **within one PR review workflow**. Use a positive safe integer (for example, 2 or 3); absent or invalid values use 1. There is no separate fixed concurrency ceiling. The existing per-workflow eight-attempt budget, time limit, independent-batch eligibility, serial revision/blocker/segment checks, and exact-scope validation still apply. Rate limiting or provider unavailability reduces concurrency to one for the rest of that run. This is not a global provider concurrency limit; separate PR workflows can overlap.
+`REVIEW_PARALLELISM` is an optional repository Variable setting the maximum simultaneous batch executions **within one PR review workflow** (positive safe integer; defaults to `3`). Each workflow run allows up to `8` batches (`16` model executions including fallback) and a 30-minute wall-clock cap. This is not a global provider concurrency limit; separate PR workflows can overlap.
 
 ### Review model
 
@@ -51,7 +50,7 @@ The review runs one provider. An optional second provider replaces it only when 
 | `GEMINI_MODEL` | `gemini-flash-latest` | Gemini model |
 | `GEMINI_THINKING_LEVEL` | `medium` | `minimal`, `low`, `medium`, `high` |
 
-Every execution - primary or fallback - is recorded as an attempt before the call. A provider that returns 402/quota/unavailable is not re-probed in the same run (at most one probe per provider per workflow run); a later trigger probes again, so recovery needs no fake commit or manual budget. All providers get the same prompt, the same Read/Glob/Grep gateway tools, the same result schema and the same validation. Each execution logs a `REVIEW_DIAGNOSTICS` line with the provider, model, token usage, duration and a nominal cost (the SDK's own estimate, or configured per-Mtok prices, or `unknown` - never a fake zero).
+A provider that returns 402/quota/unavailable is not re-probed in the same run (at most one probe per provider per workflow run); a later trigger probes again, so recovery needs no fake commit or manual budget. All providers get the same prompt, the same Read/Glob/Grep gateway tools, the same result schema and the same validation. Each execution logs a `lite_execution` diagnostics line with batch, attempt, provider, turn/tool-call counts, and exploration stop reason.
 
 Optional nominal prices per million tokens, used only for that diagnostics estimate: `DEEPSEEK_INPUT_PRICE_PER_MTOK`, `DEEPSEEK_OUTPUT_PRICE_PER_MTOK`, `DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK`, `GEMINI_INPUT_PRICE_PER_MTOK`, `GEMINI_OUTPUT_PRICE_PER_MTOK`, `GEMINI_CACHED_INPUT_PRICE_PER_MTOK`.
 

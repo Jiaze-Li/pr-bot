@@ -1,6 +1,6 @@
-# Review result contract (schema_version 2)
+# Review result contract (schema_version 3)
 
-Owner: pr-bot. Consumers (agent-delivery) pin this file and `tests/fixtures/review-contract.json` by commit SHA. Code: `scripts/review-contract.mjs` (parse, validate, render, consumer decision) and `scripts/review-engine.mjs` (state transitions). Regenerate fixtures with `npm run review:fixtures`; check any fixtures file with `npm run test:compat -- --in <file>`.
+Owner: pr-bot. Consumers (`agent-delivery`) pin this file and `tests/fixtures/review-contract.json` by commit SHA. Code: `scripts/review-lite-contract.mjs` (parse, validate, render, consumer decision). Regenerate fixtures with `npm run review:fixtures`; check any fixtures file with `npm run test:compat -- --in <file>`.
 
 ## The one record
 
@@ -8,71 +8,63 @@ One conversation comment per PR, authored by the review App (`jiaze-claude-revie
 
 ```jsonc
 {
-  "schema_version": 2,
-  "repo": "owner/repo", "pr_number": 123,
+  "schema_version": 3,
+  "repo": "owner/repo",
+  "pr_number": 123,
   "head_sha": "<40 hex>",            // the HEAD this state describes
   "status": "IN_PROGRESS | CHANGES_REQUESTED | READY | STOPPED",
   "reason": "human readable",
-  "completed_rounds": 0,             // complete review conclusions published for this PR (auditable; no hard round-limit lock)
-  "completed_head_sha": null,        // HEAD of the latest completed round on the CURRENT diff, else null (also null while a concluded round is being redone after the merge-base moved)
-  "attempts_used": 1,                // model executions started (recorded BEFORE the call; failures are not refunded)
-  "attempt_budget": 40,              // optional legacy field; no longer a hard gate
-  "stalled_attempts": 0,             // consecutive true stalls (attempts without review progress or scheduling progress toward unit_failures parking)
-  "scope": { "merge_base_sha": "...", "files_sha256": "...", "total_files": 26, "skipped_files": 0, "requirements_sha256": "..." }, // requirements digest optional for legacy
-  "completed_baseline": { "head_sha": "...", "merge_base_sha": "...", "files_sha256": "...", "total_files": 26, "skipped_files": 0, "requirements_sha256": "...", "review_kind": "full" }, // optional; only after a completed round; absent while its baseline is unknown
-  "reviewed_files": [],              // files credited so far in the current scope (empty when coverage_bitset is used or once a round completes)
-  "coverage_bitset": "...",          // optional base64 bitset of completed sorted scope files (used when total_files > 200)
-  "partial_spans": { "0": [[1, 500]] }, // optional per-file-index reviewed diff line spans for segmented oversized files
-  "unit_failures": { "3": 2 },       // optional: accepted results without new credit per file index; at 3 the file is parked (skipped, never READY) until the HEAD or scope changes
-  "findings": [ { "id": "F001", "severity": "P0|P1|P2|P3", "title": "", "path": "", "failure_path": "", "verification": "OPEN|FIXED|STILL_OPEN|UNCERTAIN", "checked_head_sha": "<sha>" } ],
-  "updated_at": "ISO", "claimed_at": "ISO (IN_PROGRESS only)",
-  "continuation_pending": true, // optional, IN_PROGRESS checkpoint, not a model lease
-  "stop_code": "..."           // optional, STOPPED only; old comments remain valid
+  "scope": {
+    "merge_base_sha": "<40 hex>",
+    "requirements_sha256": "<64 hex>",
+    "requirements_truncated": false,
+    "files_sha256": "<64 hex>",
+    "total_files": 12,
+    "skipped_files": 0
+  },
+  "review": { "kind": "full | incremental", "from_sha": "<40 hex, incremental only>" },
+  "batches": { "total": 1, "usable": 1, "partial": 0, "failed": 0 },
+  "coverage": {                      // optional while IN_PROGRESS
+    "kind": "full | partial",
+    "files_total": 12,
+    "files_assigned": 12,
+    "files_unassigned": 0,
+    "files_failed": 0,
+    "bytes_total": 12000,
+    "bytes_unassigned": 0,
+    "unassigned_paths": [],
+    "failed_paths": [],
+    "not_examined_paths": []
+  },
+  "execution": {
+    "elapsed_seconds": 42,
+    "warnings": [ { "code": "malformed_output | output_normalized | format_repair | partial_declared | batch_failed | fallback_used | provider_unavailable | provider_error | timeout | slow_run", "count": 1, "detail": "..." } ]
+  },
+  "evidence": { "status": "used | absent | stale | oversized | invalid", "sha256": "<64 hex, used only>" },
+  "findings": [
+    { "id": "F001", "severity": "P0|P1|P2|P3", "title": "", "path": "", "failure_path": "", "verification": "OPEN|FIXED|STILL_OPEN|REFUTED|UNVERIFIED", "checked_head_sha": "<40 hex>", "note": "..." }
+  ],
+  "stop_code": "execution_failed | time_limit | findings_overflow | scope_changed | pr_inactive", // STOPPED only
+  "omitted_blockers": 0,             // optional, findings_overflow only
+  "run_id": "1001",
+  "updated_at": "ISO"
 }
 ```
 
-A blocking finding is `severity in P0..P2` and `verification != FIXED`. P3 never blocks and is not a historical verification assignment. The bot preserves prior P3 verdicts/checked HEADs, exposes only their identity for deduplication in subsequent prompts, and ignores P3 prior-verdict output; independently supported P0–P2 escalation still applies. New P3s should arise only from evidence collected for required work, not separate tool exploration. The Markdown table displays a P3 whose `checked_head_sha` differs from `head_sha` (including null) as `NOT_RECHECKED`: a historical suggestion, neither confirmed open nor confirmed fixed on this HEAD. This is display-only, not a JSON verification value; consumers must continue to read the authoritative JSON. No additional model calls or review rounds are required. `skipped_files` counts files outside the review scope (ignore rules, binary content); the comment says so.
+A blocking finding is `severity in P0..P2` and `verification` not in `['FIXED', 'REFUTED']`. P3 never blocks and is not a historical verification assignment. Up to 40 findings are retained; exceeding 40 P0–P2 blockers latches `STOPPED` with `stop_code: "findings_overflow"`.
 
-## Consumer rules (`evaluateComment`)
+## Consumer rules (`evaluateV3Comment`)
 
 Decision is one of `READY | CHANGES_REQUESTED | STOPPED | WAIT`. `WAIT` is a display result ("no usable final state yet"), never a remote status.
 
-1. The comment must be by the bot identity with type `Bot`, carry the marker and a parseable, valid `schema_version: 2` JSON for this repo and PR. Otherwise: not trusted, `WAIT`. A `schema_version: 1` document is never a pass.
-2. `head_sha` must equal both the consumer's local HEAD and the remote's current HEAD. Otherwise `WAIT`. For `READY` and `CHANGES_REQUESTED`, `scope.merge_base_sha` must also equal the PR's current merge-base (a conclusion describes one scope); otherwise `WAIT`. A trusted `STOPPED` for the current HEAD is reported as `STOPPED` whatever scope it last reviewed: the bot has stopped and said why, so waiting would never end.
+1. The comment must be authored by the trusted bot identity with type `Bot`, carry the marker, and parse as a valid `schema_version: 3` state for this repo and PR. Otherwise: `WAIT` (`fatal: true` on invalid/conflicting state).
+2. `head_sha` must equal both the consumer's local HEAD and the remote's current HEAD; otherwise `WAIT`. For `READY` and `CHANGES_REQUESTED`, `scope.merge_base_sha` and `scope.requirements_sha256` must match the current PR scope; otherwise `WAIT`. A trusted `STOPPED` for the current HEAD is reported as `STOPPED`.
 3. `IN_PROGRESS` is `WAIT`. Otherwise the decision is the status.
-4. A `READY` that contradicts its own JSON (blocking finding, `completed_head_sha != head_sha`, spent attempts exceeding a recorded allocation, or a malformed/mismatched completed baseline when present) is invalid, hence `WAIT`. The consumer must not hardcode the producer's allocation policy; legacy states remain readable.
+4. Contradictory states (e.g., `READY` with an open blocker, `coverage.kind === 'full'` with failed/unassigned/not_examined files or failed batches, or `STOPPED` without a valid `stop_code`) are rejected (`fatal: true`, `WAIT`).
 
-`STOPPED` on the current HEAD means automatic execution cannot continue; `reason` says why and what is unreviewed. Normal workflow-local attempt/time exhaustion with progress and budget is not STOPPED: it publishes an IN_PROGRESS checkpoint and queues the same workflow. Consumers of schema v2 already treat this as WAIT. If `completed_head_sha != head_sha` and budget remains, asking for a review again (`@jiaze-claude-review-bot review`) resumes it on the same PR.
+## Execution rules
 
-## Workload-scaled allocation and review baseline (schema_version 2 extension)
-
-Progress-driven scheduling replaces the retired lifetime budget and three-round limit. `attempts_used`, rounds and findings are historical and auditable only: they never gate a review. The producer no longer writes `attempt_budget` (consumers that still enforce `attempts_used <= attempt_budget` would otherwise reject a legitimate READY); an old state carrying it remains valid and the field is dropped on the next write. Legacy `budget`, `capacity` and `round_limit` stops resume on the next authorized trigger; real attempts, findings and a genuine no-progress counter are preserved. Consumers accept old states.
-
-A new completed round records its own exact immutable HEAD, merge base, reviewable file-set digest/count, skipped count and SHA-256 of the PR title/body as `completed_baseline`. Legacy conclusions without this evidence can stand under the old same-HEAD contract but cannot supply incremental coverage. In-progress legacy file coverage with no requirements digest is discarded on adopting the new scope; spend and stalls survive.
-
-The initial round is always a full review. Later distinct HEADs can use a single bounded revision batch only when the prior completed baseline has the same merge base, scope and requirements digest, an exact forward GitHub comparison proves all revision paths (fewer than the 300-file API limit, only modifications in scope, no duplicates or structural changes), all historical P0–P2 paths are in scope, the entire candidate set fits one normal batch, and the complete PR path list fits the impact prompt (at most 150 files). The candidate consists of all revision paths and historical P0–P2 paths. No claim of unchanged behavior follows merely from unchanged filenames. If any prerequisite is unavailable, review the full scope.
-
-For eligible revisions, the trusted workflow optionally fetches the exact previously completed HEAD and generates its complete Git delta to the current HEAD. The executor binds the delta to both immutable SHAs and the independently verified complete forward comparison path set. Only bounded ordinary text modifications with inline Git hunks may use the smaller delta; historical P0–P2 paths always use the full current PR diff. Missing or invalid optional delta context uses the existing full-current-file candidate path. The full current PR diff remains available for context. There is no suffix-, line-count- or severity-based bypass.
-
-The revision reviewer examines the assigned exact delta or full current PR diff, relevant current code, actual impact and all historical P0–P2s. A positive reuse verdict requires complete candidate coverage, concrete impact evidence and actual successful current-source Read calls. When impact is local to the assignment, every changed path must have a reported successful Read; no unrelated outside Read is required. When impact extends outside the assignment, the model must trace relevant outside dependencies and report successful Reads including a non-assigned path. Uncertain, unbounded or unsupported impact is not reusable. Every historical P0–P2 must still have current definitive evidence (or a newly reported blocker). Delta-only coverage is tentative: if reuse is rejected, the executor retains supported findings, definitive blocker verification and full-current-diff coverage only, then re-reviews delta-only paths as part of the full remaining scope. No delta-only or inherited coverage enters an in-progress state. An interrupted revision attempt likewise grants no new coverage. A revision batch's diagnostics record whether reuse succeeded or why it was rejected, without logging model evidence prose. This is a conservative static-review policy, not a proof of all semantic dependencies.
-
-A revision conclusion has `completed_baseline.review_kind: "revision"`, `revision_from_sha`, `reviewed_paths`, `impact_evidence` and `impact_checked_paths`; the scope still denotes the whole PR, not just the revision. A full conclusion has `review_kind: "full"`. The existing final READY conditions and three-round limit still apply. The requirement digest is also checked before crediting results and continuing a checkpoint, and when evaluating reuse on a subsequent trigger; editing metadata without triggering a review does not itself start one.
-
-## Rules the bot enforces
-
-- Non-draft PRs only. First Ready, push, review command and workflow rerun all enter the same decision (`planRun`).
-- Round = one complete review conclusion for one HEAD (full or explicitly verified revision). The workflow uses a normal three-line-context Git diff containing every changed line; the optional bounded baseline-to-HEAD delta follows the stricter revision proof and tentative-credit rules above. Unchanged surrounding functions and cross-file behavior are reviewed via targeted read-only source inspection. Direct coverage is built from sequential batches (bounded by file count and ONE shared ~70 KB diff prompt budget) and credited by the program: only files assigned to the batch, reported reviewed, not reported unreviewed; `complete=false` without naming what is missing earns no credit. Each complete per-file diff within the batch budget is included in the prompt, regardless of file status; only diffs larger than that budget require real gateway `Read` evidence covering the entire corresponding block of `.review-context/pr.diff` (segments may be combined; cut lines do not count). Reading an entire HEAD source file is optional context, never a substitute for unseen diff content. The prompt lists deleted paths so dangling references can be found with `Grep`. A file larger than the batch budget runs alone; the required diff Read calls still count against the attempt's turn budget. No file is credited solely from a model claim when its changed diff was truncated.
-- Completed rounds: no blocker -> `READY`; blocker or `UNCERTAIN` -> `CHANGES_REQUESTED` so a fix can be pushed and reviewed again. There is no hard three-round lock or PR lifetime attempt-budget lock; historical `budget`, `capacity`, and `round_limit` stops can resume under progress-driven scheduling. Incomplete required coverage never publishes `CHANGES_REQUESTED`, even with a P2 in hand.
-- Earlier blockers are re-verified on the new HEAD (`FIXED` and `STILL_OPEN` need evidence; a bare claim is `UNCERTAIN`). A blocker nobody verified is `UNCERTAIN`, never fixed. Within the same HEAD, an uncertain prior verdict remains eligible for later batches; affirmative evidence supersedes uncertainty, but conflicting affirmative failure evidence remains blocking (including newly reported OPEN findings). A later omission or uncertainty cannot undo a supported verdict. Findings are only added or escalated: IDs are stable, a repeated issue never loses to an old P3/FIXED, nothing is truncated to reach `READY`. More than 40 findings is `STOPPED`.
-- The round count and its conclusion are written in the same single comment PATCH. Before every write the comment must still be what the run last wrote; a write whose response is lost is verified by re-reading.
-- An IN_PROGRESS checkpoint with optional `continuation_pending: true` is not a claimed model lease. The trusted workflow queues one continuation with the exact HEAD and spent attempt number, rechecking Open/non-Draft, current merge base, requirements digest (when recorded) and progress. The same PR concurrency group serializes events; a stale or duplicate continuation cannot consume a changed checkpoint. Normal authorized events may also resume it. The isolated control-repository token is issued only after model execution; no new database or worker path. A known enqueue/setup failure writes STOPPED if the checkpoint is still current; hard cancellation or unavailable GitHub state may leave a checkpoint, which an authorized subsequent trigger can resume immediately (consumer polling is bounded). A provider confirmed unavailable (HTTP 402, quota, auth, service unavailable) is not re-probed within one workflow run: it gets at most one probe per run, the fallback takes over, and if none remains the run stops with `technical_failure` and preserves progress. The next authorized trigger probes again and resumes the same PR, with no fake commit or budget change. Tracking limit: one comment holds about 100,000 files (measured: 40 maximal findings plus a 50,000-file bitset is ~46 KB of 60 KB); beyond that the PR stops with `capacity` before any model call. A terminal stop may carry an optional machine-readable `stop_code`: budget, round_limit, capacity, technical_failure, no_progress, scope_changed, pr_inactive, dispatch_failed, findings_overflow. Old v2 states remain valid.
-- Same HEAD, complete, same merge-base and recorded requirements: reuse (no call, no count). Same HEAD, different merge-base or recorded requirements: the diff is new, so the old conclusion is void and the round that concluded on it is **reopened** (`completed_rounds - 1`, `completed_head_sha = null`) and redone as the current phase: it does not use up the one fix/verification opportunity, but every model attempt it takes is counted. With no attempts left the bot publishes `STOPPED` for the current HEAD with `scope.merge_base_sha` set to the current baseline. Same HEAD, incomplete: resume while budget remains. New HEAD while incomplete: current partial coverage restarts; any eligible completed baseline, attempts and findings carry over. HEAD or requirements change during an attempt: the attempt stays spent and its result is discarded.
-- While model calls are in flight, a single read-only live-PR check runs approximately every 30 seconds. A confirmed HEAD or requirements change, or closed/Draft PR, cancels all obsolete in-flight calls via the existing abort signals, writes STOPPED on the old scope, and releases the same-PR concurrency group. Claims stay spent; no coverage, verdict or fallback is produced from the cancelled calls. An unchanged scope or temporary lookup failure does not cancel work. Final scope checks remain mandatory, including the merge-base check; duplicate same-HEAD events still serialize/reuse rather than interrupting valid work.
-- Coverage plan: files still to review (full scope or eligible revision candidate) are packed into deterministic bounded batches (at most 10 files, ~70 KB of diff and the Read calls one attempt's turns allow). A file whose diff exceeds one attempt is reviewed in line segments; credit needs real Read evidence of every line, and `partial_spans` records the finished segments. There is no capacity stop for workload: execution count follows the actual workload, and a PR stops only on no progress, a physical limit (one comment tracks about 100,000 files), or an inactive PR.
-- Work-unit circuit breaker: a file that gets no new credit in 3 accepted results is parked: it is skipped so other files finish, its failure is recorded in `unit_failures`, and the PR can never be `READY` while it is uncovered. When only parked files remain the run stops with `no_progress` naming them. Parking resets on a new HEAD or scope. Execution failures (provider errors) are not charged to files.
-- Requirement identity: the digest covers the PR title and body with ONLY an explicit `<!-- pr-bot:report:begin -->`...`<!-- pr-bot:report:end -->` region removed. Put mutable implementation/test reports inside it; headings such as "Implementation Report" are NOT inferred. Unbalanced or misordered markers, or an empty remainder, fall back to the whole body.
-- Per-execution limits (not per PR): by default at most 14 turns, 8 minutes and USD 0.50 (SDK nominal estimate, not a bill). DeepSeek/Gemini reserve one third of the attempt wall clock (at most 3 minutes) for final output and the existing single format repair; if the exploration deadline expires after completed tool exchanges, finalize from those exchanges with honest partial coverage, without extending the hard deadline or retrying the timed-out request. Initial request timeouts and external cancellation remain failures. Strict result validation still applies; the explicit finding `failure_path_note` alias can be losslessly folded into `failure_path`, with one bounded compression request if needed. Other structural errors are rejected, and finding identity, prior verdicts and coverage remain protected. Diagnostics distinguish time-reserved finalization and lossless normalization. DeepSeek's prompt provides an explicit schema example and a concise failure-path target; a valid direct exploration result remains acceptable without an extra model call. Tool-disabled finalization/repair uses low effort when thinking is enabled. The manual OpenCode Go smoke tests include an experimental exploration JSON-mode probe; production keeps that option disabled until the actual gateway combination is verified. JSON mode alone does not enforce the review schema. No model switch or effort reduction in exploration is implied. One workflow run yields after 8 attempts or 30 minutes and continues automatically when it made progress; a single unproductive final execution does not erase that progress. Two consecutive unproductive executions per run or four on one HEAD stop it. Pending fallback is not silently dropped into an automatic continuation. Per-attempt diagnostics report aggregate diff size, coverage omissions, conflicts, out-of-assignment reports, missing required diff reads and ignored P3 verdicts without logging model prose or source text. Execution failures and accepted results without new coverage/evidence are distinct reasons; first definitive verification of an earlier pending P0–P2 counts as progress, repeated verdicts and P3 do not. Automatic continuation never resets attempts, findings or completed rounds.
-
-## One-time migration from schema_version 1
-
-`scripts/migrate-v1.mjs` (workflow `migrate-v1.yml`, dry-run by default) rewrites the same comment in place: `completed_rounds` is `review_runs_used` only if v1 recorded complete coverage, else 0 (a case that cannot be determined is reported, not guessed); `attempts_used = review_runs_used`; findings are kept; progress starts empty. A document that is already v2 is left untouched. Before migration the runner refuses to treat a v1 document as state.
+- Non-draft PRs only. One workflow run executes up to 8 risk-ordered batches (`MAX_EXECUTIONS = 16` including fallback) within a 30-minute wall-clock cap; there is no cross-workflow continuation.
+- Earlier open blockers are re-verified on the new HEAD (`FIXED`, `STILL_OPEN`, `REFUTED`, or `UNVERIFIED` on omitted/failed paths).
+- Requirement digest covers PR title and body with only `<!-- pr-bot:report:begin -->...<!-- pr-bot:report:end -->` stripped (bounded to 8,000 chars). Optional verification evidence inside `<!-- pr-bot:verification:begin head=<sha> -->...<!-- pr-bot:verification:end -->` is passed as an untrusted lead when `head` matches the current HEAD and size <= 4,000 chars.
+- Unsafe legacy v2 records (open blockers or non-concluded state) are rejected rather than silently discarded.
