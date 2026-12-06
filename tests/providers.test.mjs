@@ -1028,6 +1028,7 @@ test('Gemini turn ending in MAX_TOKENS or SAFETY with no function calls fails im
     assert.equal(outcome.errorKind, expectedKind);
     assert.equal(calls, 1);
     assert.match(outcome.error, new RegExp(finishReason));
+    if (finishReason === 'MAX_TOKENS') assert.equal(outcome.meta.exploration_stop_reason, 'truncated');
   }
 });
 
@@ -1187,4 +1188,16 @@ test('revision evidence feedback uses existing exploration and final turns, not 
   assert.match(gmFetch.calls[1].body.contents.at(-1).parts.at(-1).text, /REVISION CHECKPOINT/);
   assert.match(gmFetch.calls[2].body.contents.at(-1).parts.at(-1).text, /REVISION FINAL/);
   assert.equal(gmFetch.calls[2].body.tools, undefined);
+});
+
+test('tool-call budget exhaustion is distinct from a turn-limit stop in both providers', async () => {
+  const dsFetch = scriptedFetch([deepseekReply({ toolCalls: Array.from({ length: 13 }, (_, i) => ({ id: String(i), type: 'function', function: { name: 'Glob', arguments: '{}' } })) })]);
+  const gmFetch = scriptedFetch([response({ candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: Array.from({ length: 13 }, () => ({ functionCall: { name: 'Glob', args: {} } })) } }] })]);
+  const ds = await runDeepSeek({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env, fetchImpl: dsFetch, maxTurns: 3 });
+  const gm = await runGemini({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: { GEMINI_API_KEY: 'k' }, fetchImpl: gmFetch, maxTurns: 3 });
+  for (const outcome of [ds, gm]) {
+    assert.equal(outcome.errorKind, 'turns');
+    assert.equal(outcome.meta.exploration_stop_reason, 'tool_call_limit');
+    assert.equal(outcome.meta.num_turns, 1);
+  }
 });
