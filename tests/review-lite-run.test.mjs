@@ -434,6 +434,7 @@ test('real context path triggers incremental review when revision-range and revi
     execution: { elapsed_seconds: 10, warnings: [] }, evidence: { status: 'absent' }, findings: [], run_id: '40', updated_at: '2026-12-06T00:00:00Z',
   };
   const gh = makeMockGithub({ pr, comments: [{ id: '1', type: 'Bot', login: 'jiaze-claude-review-bot[bot]', body: `${MARKER}\n\`\`\`json\n${JSON.stringify(priorFullReady)}\n\`\`\`\n` }] });
+  gh.getRevisionComparison = async (from) => ({ status: 'ahead', behind_by: 0, merge_base_commit: { sha: from }, base_commit: { sha: from } });
   const res = await runLiteReview({
     env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: '41', HEAD_SHA: H2 },
     github: gh,
@@ -446,5 +447,19 @@ test('real context path triggers incremental review when revision-range and revi
   assert.equal(res.state.review.from_sha, H1);
   assert.equal(res.state.coverage.files_total, 1);
   assert.equal(res.state.coverage.files_assigned, 1);
+
+  // Force-push (diverged / behind_by > 0) must fall back to full review
+  const ghForce = makeMockGithub({ pr, comments: [{ id: '1', type: 'Bot', login: 'jiaze-claude-review-bot[bot]', body: `${MARKER}\n\`\`\`json\n${JSON.stringify(priorFullReady)}\n\`\`\`\n` }] });
+  ghForce.getRevisionComparison = async () => ({ status: 'diverged', behind_by: 1, merge_base_commit: { sha: BASE }, base_commit: { sha: H1 } });
+  const resForce = await runLiteReview({
+    env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: '42', HEAD_SHA: H2 },
+    github: ghForce,
+    provider: { limits: { maxTurns: 14 }, name: 'deepseek', fallbackName: null, canFallback: false, async run() { return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: true }, meta: { provider: 'deepseek' } }; } },
+    scopePollMs: 0,
+    loadCtx: () => loadLiteContext({ contextRoot: ctxDir }),
+  });
+  assert.equal(resForce.state.status, 'READY');
+  assert.equal(resForce.state.review.kind, 'full');
+  assert.equal(resForce.state.coverage.files_total, 2);
   fs.rmSync(dir, { recursive: true, force: true });
 });

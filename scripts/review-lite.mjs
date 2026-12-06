@@ -226,8 +226,17 @@ export async function runLiteReview({
   const priorFindings = existingState?.findings ?? [];
   const openBlockers = priorFindings.filter(isBlockingV3);
   const blockerPaths = new Set(openBlockers.map((b) => b.path));
-  const derivedInc = priorIncremental ?? (ctx.revisionDelta && existingState?.head_sha === ctx.revisionDelta.fromSha && ctx.revisionDelta.toSha === headSha
-    ? { isAncestor: true, deltaChunks: ctx.revisionDelta.chunks } : null);
+  let derivedInc = priorIncremental;
+  if (!derivedInc && ctx.revisionDelta && existingState?.head_sha === ctx.revisionDelta.fromSha && ctx.revisionDelta.toSha === headSha) {
+    let isAncestor = false;
+    if (typeof github.getRevisionComparison === 'function') {
+      try {
+        const cmp = await github.getRevisionComparison(ctx.revisionDelta.fromSha, headSha);
+        isAncestor = Boolean(cmp && cmp.status === 'ahead' && cmp.behind_by === 0 && cmp.merge_base_commit?.sha === ctx.revisionDelta.fromSha && cmp.base_commit?.sha === ctx.revisionDelta.fromSha);
+      } catch { isAncestor = false; }
+    }
+    derivedInc = { isAncestor, deltaChunks: ctx.revisionDelta.chunks };
+  }
   const incCheck = derivedInc ? selectIncrementalScope({
     priorState: existingState, mergeBaseSha, requirementsSha256: req.requirements_sha256, requirementsTruncated: req.requirements_truncated,
     isAncestor: derivedInc.isAncestor, deltaChunks: derivedInc.deltaChunks, fullDiffPaths, deltaError: derivedInc.deltaError,
