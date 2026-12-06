@@ -4,21 +4,22 @@
 // ONE bot-authored PR comment carries the whole state as a JSON block; the commit status is its projection.
 // Everything here is pure: parsing, validation, rendering, the commit-status projection and the consumer decision.
 
-export const MARKER = '<!-- agent-delivery:v1 -->'; // locator only; the schema version lives inside the JSON
+import {
+  MARKER, STATUS_CONTEXT, BOT_LOGIN, MAX_FINDINGS, MAX_COMMENT_CHARS, SEVERITIES,
+  normalizeLogin, sameRepo, safeText, parseComment,
+} from './shared-contract.mjs';
+export { MARKER, STATUS_CONTEXT, BOT_LOGIN, MAX_FINDINGS, SEVERITIES, normalizeLogin, sameRepo, parseComment };
+
 export const SCHEMA_VERSION = 2;
-export const STATUS_CONTEXT = 'claude-review-bot/review';
-export const BOT_LOGIN = 'jiaze-claude-review-bot[bot]';
 
 export const MAX_ROUNDS = 3; // legacy constant; rounds are no longer a hard gate
 export const MAX_ATTEMPTS = 30; // legacy constant; lifetime attempt budgets are retired
 export const MAX_ADAPTIVE_ATTEMPTS = 90; // legacy constant
 export const attemptLimit = (state) => state?.attempt_budget ?? MAX_ATTEMPTS;
 export const STALL_LIMIT = 4; // consecutive attempts on one HEAD without new progress
-export const MAX_FINDINGS = 40;
 // Measured: with 40 maximal findings the single comment holds a 50,000-file bitset (~46 KB of 60 KB); 300,000 does not fit.
 export const MAX_TRACKED_FILES = 100000; // physical comment-size limit, not a review policy
 export const BITSET_THRESHOLD = 200; // switch from path array to bitset above this file count
-const MAX_COMMENT_CHARS = 60000;
 
 export function encodeBitset(indices, totalFiles) {
   const bytes = new Uint8Array(Math.ceil(totalFiles / 8));
@@ -53,14 +54,11 @@ export function reviewedCount(state) {
 
 export const STATUSES = Object.freeze(['IN_PROGRESS', 'CHANGES_REQUESTED', 'READY', 'STOPPED']);
 export const STOP_CODES = Object.freeze(['budget', 'round_limit', 'capacity', 'technical_failure', 'no_progress', 'scope_changed', 'pr_inactive', 'dispatch_failed', 'findings_overflow']);
-export const SEVERITIES = Object.freeze(['P0', 'P1', 'P2', 'P3']);
 export const VERIFICATIONS = Object.freeze(['OPEN', 'FIXED', 'STILL_OPEN', 'UNCERTAIN']);
 export const DECISIONS = Object.freeze(['READY', 'CHANGES_REQUESTED', 'STOPPED', 'WAIT']);
 
 const SHA_RE = /^[0-9a-f]{40}$/;
 export const isBlocking = (f) => ['P0', 'P1', 'P2'].includes(f?.severity) && f?.verification !== 'FIXED';
-export const normalizeLogin = (login) => String(login ?? '').replace(/\[bot\]$/i, '').toLowerCase();
-export const sameRepo = (a, b) => String(a ?? '').toLowerCase() === String(b ?? '').toLowerCase();
 
 // ---------------------------------------------------------------- validation
 
@@ -162,8 +160,6 @@ export function validateState(state, expected = {}) {
 
 // ---------------------------------------------------------------- comment <-> state
 
-const safeText = (value, max) => String(value ?? '').replace(/<!--/g, '<​!--').replace(/[\r\n]+/g, ' ').replace(/\|/g, '\\|').slice(0, max);
-
 export function renderComment(input) {
   // attempt_budget is a retired field: never emit it, so a consumer that still enforces attempts_used <= attempt_budget cannot reject a legitimate result.
   const { attempt_budget, ...state } = input; // eslint-disable-line no-unused-vars
@@ -191,15 +187,6 @@ export function renderComment(input) {
   if (text.length > MAX_COMMENT_CHARS) text = `${head(progBlock, true).join('\n')}\n`;
   if (text.length > MAX_COMMENT_CHARS) throw new Error('review state does not fit in one comment');
   return text;
-}
-
-export function parseComment(body) {
-  if (typeof body !== 'string') return null;
-  const text = body.replace(/^﻿/, '').trimStart();
-  if (!text.startsWith(MARKER)) return null;
-  const match = /^\s*```json\r?\n([\s\S]*?)\r?\n```/.exec(text.slice(MARKER.length));
-  if (!match) return { error: 'marker is not followed by a JSON code block' };
-  try { return { value: JSON.parse(match[1]) }; } catch { return { error: 'state JSON does not parse' }; }
 }
 
 // Reads the authoritative state from a PR's conversation comments ({ id, source, login, type, body }). Only comments

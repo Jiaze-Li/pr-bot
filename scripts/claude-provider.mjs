@@ -5,7 +5,7 @@
 // The model runs with an isolated environment (no GitHub credentials), the tool gateway as its only tools, and hard
 // per-call limits. total_cost_usd is the SDK's own nominal estimate, never an actual bill.
 
-import { teeQuery } from './read-visibility.mjs';
+// Lazy-loaded only when transcript is provided so Lite never loads read-visibility.mjs.
 
 export const DEFAULT_MODEL = 'sonnet';
 export const DEFAULT_EFFORT = 'medium';
@@ -30,7 +30,7 @@ async function runClaudeQuery({
   if (!toolGateway) throw new Error('a tool gateway is required: the model never gets native tools');
   if (!queryImpl && !env?.CLAUDE_CODE_OAUTH_TOKEN) return failure('config', 'CLAUDE_CODE_OAUTH_TOKEN is not set', { max_turns: maxTurns });
   const rawQuery = queryImpl || (await import('@anthropic-ai/claude-agent-sdk')).query;
-  const query = transcript ? teeQuery(rawQuery, transcript) : rawQuery;
+  const query = transcript ? (await import('./read-visibility.mjs')).teeQuery(rawQuery, transcript) : rawQuery;
   const abortController = new AbortController();
   const timer = setTimeout(() => abortController.abort(), Math.max(1000, timeoutMs));
   if (signal) { if (signal.aborted) abortController.abort(); else signal.addEventListener('abort', () => abortController.abort(), { once: true }); }
