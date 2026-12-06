@@ -380,7 +380,7 @@ test('stale snapshot vs new HEAD never publishes READY', async () => {
   const livePr = { state: 'open', draft: false, head_sha: H2, base_sha: BASE, title: 'T', body: 'B' };
   const gh = makeMockGithub({ pr: livePr });
   const res = await runLiteReview({
-    env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: '30', HEAD_SHA: H1 },
+    env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: '30', HEAD_SHA: H2 },
     github: gh,
     provider: { limits: { maxTurns: 14 }, name: 'deepseek', fallbackName: null, canFallback: false, run: () => { throw new Error('must not call model'); } },
     scopePollMs: 0,

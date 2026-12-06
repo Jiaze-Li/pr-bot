@@ -19,6 +19,22 @@ export const SCOPE_POLL_MS = 30 * 1000;
 export const DEFAULT_PARALLELISM = 3;
 const sha256 = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('hex');
 
+function resolveLiteLimits(env = {}) {
+  const num = (key, fallback) => (Number.isFinite(Number(env[key])) && Number(env[key]) > 0 ? Number(env[key]) : fallback);
+  return {
+    maxTurns: Math.floor(num('REVIEW_MAX_TURNS', DEFAULT_LIMITS.maxTurns)),
+    maxBudgetUsd: num('REVIEW_MAX_BUDGET_USD', DEFAULT_LIMITS.maxBudgetUsd),
+    timeoutMs: num('REVIEW_TIMEOUT_MS', DEFAULT_LIMITS.timeoutMs),
+  };
+}
+
+function resolveLiteParallelism(env = {}, fallback = DEFAULT_PARALLELISM) {
+  const n = Number(env.REVIEW_PARALLELISM);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+}
+
+const resolveBotLogin = (env = {}) => env.EXPECTED_REVIEW_AUTHOR || env.BOT_LOGIN || BOT_LOGIN;
+
 export function matchesLiteTargets(repo, prNumber, rawTargets = '') {
   const entries = String(rawTargets ?? '').split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
   if (!entries.length) return false;
@@ -111,7 +127,7 @@ const stopPrecedence = (flags) => ['pr_inactive', 'scope_changed', 'findings_ove
 export async function createLiteProvider({ env = process.env, cwd = process.cwd(), runModel = null, runFallbackModel = null } = {}) {
   const { ReadOnlyToolGateway } = await import('./tool-gateway.mjs');
   const { resolveProviderConfig, providerRunner, providerCredentialProblem } = await import('./model-provider.mjs');
-  const limits = { ...DEFAULT_LIMITS };
+  const limits = resolveLiteLimits(env);
   const contextRoot = path.resolve(env.REVIEW_CONTEXT_DIR ?? '.review-context');
   const safeRoot = path.resolve(env.SAFE_REPO_DIR ?? 'safe-target');
   const baseRoot = path.resolve(env.BASE_REPO_DIR ?? 'base-target');
@@ -147,24 +163,113 @@ export async function createLiteProvider({ env = process.env, cwd = process.cwd(
   };
 }
 
+export async function planLiteReview({ env = process.env, github, log = console.log } = {}) {
+  const repo = env.TARGET_REPO;
+  const prNumber = Number(env.PR_NUMBER);
+  const botLogin = resolveBotLogin(env);
+  const pr = await github.getPr();
+  if (env.HEAD_SHA && env.HEAD_SHA !== pr.head_sha) {
+    const reason = `requested HEAD ${env.HEAD_SHA} is stale (current ${pr.head_sha})`;
+    log(`lite plan ${repo}#${prNumber}: skip: ${reason}`);
+    return { action: 'skip', run: false, revisionBase: null, reason };
+  }
+  if (pr.state !== 'open' || pr.draft) {
+    const reason = 'PR is closed or draft';
+    log(`lite plan ${repo}#${prNumber}: noop: ${reason}`);
+    return { action: 'noop', run: false, revisionBase: null, reason };
+  }
+  const read = readLiteComments(await github.readRecords(), { botLogin, repo, prNumber });
+  const existingState = read.kind === 'ok' ? read.state : null;
+  if (existingState?.status === 'STOPPED' && existingState?.stop_code === 'findings_overflow') {
+    const reason = 'findings_overflow';
+    log(`lite plan ${repo}#${prNumber}: stopped: ${reason}`);
+    return { action: 'stopped', run: false, revisionBase: null, reason };
+  }
+  if (existingState && ['READY', 'CHANGES_REQUESTED'].includes(existingState.status) && existingState.head_sha === pr.head_sha) {
+    const mergeBaseSha = await github.getMergeBase(pr.base_sha, pr.head_sha);
+    const req = extractRequirementsAndEvidence(pr, pr.head_sha);
+    if (existingState.scope.merge_base_sha === mergeBaseSha && existingState.scope.requirements_sha256 === req.requirements_sha256) {
+      const reason = 'existing v3 conclusion matches current scope';
+      log(`lite plan ${repo}#${prNumber}: reuse: ${reason}`);
+      return { action: 'reuse', run: false, revisionBase: null, reason };
+    }
+  }
+  const revisionBase = existingState && ['READY', 'CHANGES_REQUESTED'].includes(existingState.status)
+    && existingState.head_sha !== pr.head_sha && /^[0-9a-f]{40}$/.test(existingState.head_sha)
+    ? existingState.head_sha
+    : null;
+  const reason = revisionBase ? `incremental or re-review from ${revisionBase.slice(0, 12)}` : 'full review needed';
+  log(`lite plan ${repo}#${prNumber}: run: ${reason}`);
+  return { action: 'run', run: true, revisionBase, reason };
+}
+
+export async function abortLiteReview({ env = process.env, github, reason = 'workflow failed or cancelled', now = () => Date.now(), log = console.log } = {}) {
+  const repo = env.TARGET_REPO;
+  const prNumber = Number(env.PR_NUMBER);
+  const runId = String(env.GITHUB_RUN_ID ?? 'offline');
+  const botLogin = resolveBotLogin(env);
+  const pr = await github.getPr();
+  const read = readLiteComments(await github.readRecords(), { botLogin, repo, prNumber });
+  const existingState = read.kind === 'ok' ? read.state : null;
+
+  if (env.HEAD_SHA && env.HEAD_SHA !== pr.head_sha) {
+    log(`lite abort ${repo}#${prNumber}: skip stale HEAD ${env.HEAD_SHA} (current ${pr.head_sha})`);
+    if (existingState?.head_sha === env.HEAD_SHA && existingState?.status === 'IN_PROGRESS') {
+      try { await github.postStatus(env.HEAD_SHA, { state: 'error', description: `Review aborted: ${reason}`.slice(0, 140) }); } catch { /* best effort */ }
+    }
+    return { action: 'skip', reason: 'stale HEAD' };
+  }
+  if (pr.state !== 'open' || pr.draft) return { action: 'noop', reason: 'PR is closed or draft' };
+  if (existingState?.head_sha === pr.head_sha) {
+    if (['READY', 'CHANGES_REQUESTED', 'STOPPED'].includes(existingState.status)) {
+      return { action: 'noop', reason: `already ${existingState.status}` };
+    }
+    if (existingState.status === 'IN_PROGRESS') {
+      const stopped = {
+        ...existingState,
+        status: 'STOPPED',
+        stop_code: 'execution_failed',
+        reason: String(reason).slice(0, FIELD_LIMITS.reason),
+        findings: (existingState.findings ?? []).filter((f) => f.severity !== 'P3'),
+        run_id: runId,
+        updated_at: new Date(now()).toISOString(),
+      };
+      await github.patchComment(read.commentId, renderV3Comment(stopped));
+      try { await github.postStatus(pr.head_sha, commitStatusForV3(stopped)); } catch (e) { log(`::warning::status post failed: ${e.message}`); }
+      return { action: 'stopped', state: stopped };
+    }
+  }
+  try { await github.postStatus(pr.head_sha, { state: 'error', description: `Review stopped: ${reason}`.slice(0, 140) }); } catch (e) { log(`::warning::status post failed: ${e.message}`); }
+  return { action: 'error_status', reason };
+}
+
 export async function runLiteReview({
   env = process.env, github, provider, loadCtx, now = () => Date.now(), log = console.log,
   noPublish = false, scopePollMs = SCOPE_POLL_MS, parallelism = DEFAULT_PARALLELISM, priorIncremental = null,
 }) {
   const startedAt = now();
+  const resolvedParallelism = resolveLiteParallelism(env, parallelism);
   const repo = env.TARGET_REPO; const prNumber = Number(env.PR_NUMBER);
-  const runId = String(env.GITHUB_RUN_ID ?? 'offline'); const botLogin = env.BOT_LOGIN ?? BOT_LOGIN;
+  const runId = String(env.GITHUB_RUN_ID ?? 'offline'); const botLogin = resolveBotLogin(env);
 
   const pr = await github.getPr();
-  if (pr.state !== 'open' || pr.draft) return { action: 'noop', reason: 'PR is closed or draft' };
   const headSha = pr.head_sha;
-  const mergeBaseSha = await github.getMergeBase(pr.base_sha, headSha);
-  const req = extractRequirementsAndEvidence(pr, headSha);
-
-  const read = readLiteComments(await github.readRecords(), { botLogin, repo, prNumber });
+  const records = await github.readRecords();
+  const read = readLiteComments(records, { botLogin, repo, prNumber });
   let commentId = read.commentId ?? null;
   let lastWrittenUpdatedAt = read.state?.updated_at ?? null;
   const existingState = read.kind === 'ok' ? read.state : null;
+
+  if (env.HEAD_SHA && env.HEAD_SHA !== headSha) {
+    log(`lite review ${repo}#${prNumber}: skip stale HEAD ${env.HEAD_SHA} (current ${headSha})`);
+    if (!noPublish && existingState?.head_sha === env.HEAD_SHA && existingState?.status === 'IN_PROGRESS') {
+      try { await github.postStatus(env.HEAD_SHA, { state: 'error', description: 'Review skipped: PR HEAD moved before completion' }); } catch { /* best effort */ }
+    }
+    return { action: 'skip', reason: 'stale HEAD' };
+  }
+  if (pr.state !== 'open' || pr.draft) return { action: 'noop', reason: 'PR is closed or draft' };
+  const mergeBaseSha = await github.getMergeBase(pr.base_sha, headSha);
+  const req = extractRequirementsAndEvidence(pr, headSha);
 
   const writeState = async (state) => {
     if (noPublish) return state;
@@ -262,6 +367,16 @@ export async function runLiteReview({
     const readyState = { ...makeState('READY', 'no reviewable files or open blockers', { batches, coverage }), batches, coverage };
     await writeState(readyState);
     return { action: 'concluded', state: readyState };
+  }
+  if (typeof provider?.preflight === 'function') {
+    try {
+      provider.preflight();
+    } catch (error) {
+      if (!noPublish) {
+        try { await github.postStatus(headSha, { state: 'error', description: `Review not started: ${error.message}`.slice(0, 140) }); } catch { /* best effort */ }
+      }
+      throw error;
+    }
   }
 
   let plannedBatches; let preUnassigned = [];
@@ -375,7 +490,7 @@ export async function runLiteReview({
 
   try {
     let cursor = 0;
-    await Promise.all(Array.from({ length: Math.min(parallelism, plannedBatches.length) }, async () => {
+    await Promise.all(Array.from({ length: Math.min(resolvedParallelism, plannedBatches.length) }, async () => {
       while (cursor < plannedBatches.length && !ac.signal.aborted && overflowOmitted === 0 && (now() - startedAt) < RUN_WALL_MS) {
         const batch = plannedBatches[cursor++];
         startedBatches.push(batch);
@@ -445,13 +560,23 @@ async function main() {
   for (const key of ['TARGET_REPO', 'PR_NUMBER', 'GH_TOKEN']) if (!env[key]) throw new Error(`Missing required environment variable: ${key}`);
   const github = createGithubClient({ token: env.GH_TOKEN, statusToken: env.STATUS_TOKEN ?? '', target: env.TARGET_REPO, prNumber: env.PR_NUMBER, env });
   if (process.argv[2] === 'plan') {
-    const sel = selectReviewEngine({ repo: env.TARGET_REPO, prNumber: Number(env.PR_NUMBER), targets: env.REVIEW_LITE_TARGETS ?? '', comments: await github.readRecords() });
+    const sel = selectReviewEngine({ repo: env.TARGET_REPO, prNumber: Number(env.PR_NUMBER), targets: env.REVIEW_LITE_TARGETS ?? '', comments: await github.readRecords(), botLogin: resolveBotLogin(env) });
     if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, `engine=${sel.engine}\n`);
+    if (sel.engine === 'lite') {
+      const plan = await planLiteReview({ env, github });
+      if (env.GITHUB_OUTPUT) {
+        fs.appendFileSync(env.GITHUB_OUTPUT, `action=${plan.action}\nrun=${plan.run ? 'true' : 'false'}\nrevision_base=${plan.revisionBase ?? ''}\n`);
+      }
+    }
     console.log(`selector: ${sel.engine}${sel.reason ? ` (${sel.reason})` : ''}`);
     return;
   }
+  if (process.argv[2] === 'abort') {
+    const res = await abortLiteReview({ env, github, reason: env.WORKFLOW_OUTCOME === 'cancelled' ? 'workflow cancelled' : 'workflow failed before completion' });
+    console.log(`lite abort finished: ${res.action}`);
+    return;
+  }
   const provider = await createLiteProvider({ env });
-  provider.preflight();
   const res = await runLiteReview({ env, github, provider, loadCtx: () => loadLiteContext({ contextRoot: provider.contextRoot }) });
   console.log(`lite review finished: ${res.action}${res.state ? ` -> ${res.state.status}` : ''}`);
 }

@@ -1,0 +1,20 @@
+# PRBot V2 — workflow integration
+
+Implementation task, not a new design. Frozen [Delivery #46 contract](https://github.com/Jiaze-Li/agent-delivery/blob/cfa833c13a7948d7caf2b5d29fc4facf711c5004/docs/verification-review-lite-design.md). Producer [#155](https://github.com/Jiaze-Li/pr-bot/pull/155) merged at `95143232ebeaf7caf308aad0c286f28d56a76308`; consumer [Delivery #47](https://github.com/Jiaze-Li/agent-delivery/pull/47) merged at `77c5dd9d3c6c9d120088a9fb8d0f306b02b9fc16`. Installed consumer compatibility is not yet established. V2 names the product generation, wire format remains schema v3.
+
+## Scope
+
+Connect the already implemented Lite executable to the existing `.github/workflows/review.yml`, using the existing trigger authorization, App tokens, exact-HEAD preparation and one per-PR concurrency group. One workflow, one engine per invocation, one authoritative comment/status writer. The temporary `REVIEW_LITE_TARGETS` control-repository variable is empty by default: unselected PRs must retain legacy behavior. Do not enable any target as part of this PR.
+
+- Select the engine before planning; propagate its actual run/reuse/skip decision and eligible revision base to existing snapshot preparation. Do not require checkout/provider credentials for reuse or skip. Run the same selected engine after preparation; re-read and reject stale scope or inconsistent engine/state before any model call or write. Handle a selected legacy continuation as an ordinary Lite trigger per contract, never dispatch new Lite continuations.
+- Reuse the existing exact-HEAD context, base/ignore rules, safe snapshots and provider settings. Ensure the actual Lite invocation receives the selector, requested HEAD, trusted App identity, status token and existing configured limits/parallelism. Verify the forward revision base/delta is prepared and consumed in the real path, not just the fixture path. No provider or prompt optimization.
+- Route failure/cancellation publication to the corresponding engine; preserve known blockers and the single-writer contract. Report unusable execution as error, valid partial conclusions with their limitations as partial READY, and never let invalid/stale results pass. Legacy continuation and failure handling remain unchanged for unselected PRs.
+- Preserve the v2 handoff restrictions and the explicit human rollback/reset procedure from #46. Validate rollback and the legacy-from-scratch premise offline before the pilot. Do not delete existing comments, reset observations or change branch protection in this task.
+
+## Acceptance
+
+Use deterministic tests of the actual plan → context → run → publication routing (including selector empty, exact and repository-wide targets, exclusions, legacy v2 open blockers and malformed state, selected continuation, stale HEAD, incremental preparation, no-work reuse, failure and cancellation). Exercise v3 partial READY and known-blocker preservation at the real integration boundary with mocked providers/GitHub, without paid inference. Existing `npm test` and `npm run test:compat` remain green; exact-HEAD CI and normal independent review required. Report actual changed files, tests, limitations and core orchestration size including shared modules; avoid adding a controller, duplicate workflow, state machine or new review mechanism.
+
+## Rollout boundary
+
+Keep Draft for human acceptance. No production target selection, variable changes, paid model calls, automatic Ready, merge, installation or deployment authorized. After this PR is accepted and merged, confirm the merged #47 consumer is installed on every relevant Deliver machine (including verification of the running version); obtain separate user authorization for the bounded replay/live pilot from #46. Then select only approved targets. Do not declare real quality, cost or latency gains before pilot evidence. After pilot acceptance, retire legacy code and temporary compatibility/selector machinery, and remeasure the original simplification target across equivalent orchestration, including shared modules. No new architecture research.

@@ -15,6 +15,9 @@ import { pathToFileURL } from 'node:url';
 import { API, createGithubClient } from './shared-github.mjs';
 export { createGithubClient };
 import {
+  abortLiteReview, createLiteProvider, loadLiteContext, planLiteReview, runLiteReview, selectReviewEngine,
+} from './review-lite.mjs';
+import {
   BOT_LOGIN, MAX_TRACKED_FILES, STALL_LIMIT, commitStatusFor, isBlocking, parseComment, readState, renderComment,
 } from './review-contract.mjs';
 import {
@@ -881,36 +884,92 @@ function setOutput(name, value) {
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${value}\n`);
 }
 
+export async function routeReviewCommand({
+  mode = 'run', env = process.env, github, dispatch = null,
+  createLegacyProvider = createProvider, createLiteProv = createLiteProvider,
+  loadLegacyCtx = null, loadLiteCtx = null, now = () => Date.now(), log = console.log,
+} = {}) {
+  const repo = env.TARGET_REPO;
+  const prNumber = Number(env.PR_NUMBER);
+  const botLogin = env.EXPECTED_REVIEW_AUTHOR || BOT_LOGIN;
+  const resolveEngine = async () => selectReviewEngine({
+    repo, prNumber, targets: env.REVIEW_LITE_TARGETS ?? '', comments: await github.readRecords(), botLogin,
+  });
+
+  if (mode === 'plan') {
+    const sel = await resolveEngine();
+    log(`selector: ${sel.engine}${sel.reason ? ` (${sel.reason})` : ''}`);
+    if (sel.engine === 'lite') {
+      const outcome = await planLiteReview({ env, github, log });
+      return { engine: 'lite', action: outcome.action, run: outcome.run, revisionBase: outcome.revisionBase ?? null };
+    }
+    const outcome = await runReview({ env, github, provider: null, planOnly: true, now, log });
+    return { engine: 'legacy', action: outcome.action, run: outcome.action === 'run', revisionBase: outcome.revisionBase ?? null };
+  }
+
+  if (mode === 'continue') {
+    if (env.REVIEW_ENGINE === 'lite') return { engine: 'lite', action: 'skip', reason: 'lite does not use continuations' };
+    return { engine: 'legacy', ...await dispatchContinuation({ env, github, dispatch, abort: false, now, log }) };
+  }
+
+  if (mode === 'abort-continuation') {
+    const engine = env.REVIEW_ENGINE || (await resolveEngine()).engine;
+    if (engine === 'lite') {
+      const reason = env.WORKFLOW_OUTCOME === 'cancelled' ? 'workflow cancelled' : 'workflow failed before completion';
+      return { engine: 'lite', ...await abortLiteReview({ env, github, reason, now, log }) };
+    }
+    if (!env.CONTINUATION_ATTEMPT) return { engine: 'legacy', action: 'skip' };
+    return { engine: 'legacy', ...await dispatchContinuation({ env, github, dispatch, abort: true, now, log }) };
+  }
+
+  const sel = await resolveEngine();
+  if (env.REVIEW_ENGINE && sel.engine !== env.REVIEW_ENGINE) {
+    throw new Error(`review engine changed between plan (${env.REVIEW_ENGINE}) and run (${sel.engine}): ${sel.reason ?? 'state mismatch'}`);
+  }
+  const engine = env.REVIEW_ENGINE || sel.engine;
+  if (engine === 'lite') {
+    const provider = await createLiteProv({ env });
+    const outcome = await runLiteReview({
+      env, github, provider, loadCtx: loadLiteCtx ?? (() => loadLiteContext({ contextRoot: provider.contextRoot })), now, log,
+    });
+    return { engine: 'lite', ...outcome };
+  }
+  const provider = await createLegacyProvider({ env });
+  const outcome = await runReview({
+    env, github, provider, loadCtx: loadLegacyCtx ?? (() => loadContext({ contextRoot: provider.contextRoot })), now, log,
+  });
+  return { engine: 'legacy', ...outcome };
+}
+
 async function main() {
   const mode = process.argv[2] ?? 'run';
   const env = process.env;
   for (const key of ['TARGET_REPO', 'PR_NUMBER', 'HEAD_SHA', 'GH_TOKEN']) if (!env[key]) throw new Error(`Missing required environment variable: ${key}`);
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(env.TARGET_REPO)) throw new Error('Invalid TARGET_REPO');
   const github = createGithubClient({ token: env.GH_TOKEN, statusToken: env.STATUS_TOKEN ?? '', target: env.TARGET_REPO, prNumber: env.PR_NUMBER, env });
+  const dispatch = async (inputs) => {
+    if (!env.CONTROL_TOKEN || !env.CONTROL_REPO || !env.CONTROL_REF) throw new Error('continuation dispatch configuration is missing');
+    const response = await fetch(`${API}/repos/${env.CONTROL_REPO}/actions/workflows/review.yml/dispatches`, {
+      method: 'POST', headers: { Authorization: `Bearer ${env.CONTROL_TOKEN}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json', 'X-GitHub-Api-Version': '2022-11-28' },
+      body: JSON.stringify({ ref: env.CONTROL_REF, inputs }), signal: AbortSignal.timeout(20000),
+    });
+    if (!response.ok) throw new Error(`workflow dispatch HTTP ${response.status}`);
+  };
+  const outcome = await routeReviewCommand({ mode, env, github, dispatch });
   if (mode === 'plan') {
-    const outcome = await runReview({ env, github, provider: null, planOnly: true });
+    setOutput('engine', outcome.engine);
     setOutput('action', outcome.action);
-    setOutput('run', outcome.action === 'run' ? 'true' : 'false');
+    setOutput('run', outcome.run ? 'true' : 'false');
     setOutput('revision_base', outcome.revisionBase ?? '');
     return;
   }
   if (mode === 'continue' || mode === 'abort-continuation') {
-    const dispatch = async (inputs) => {
-      if (!env.CONTROL_TOKEN || !env.CONTROL_REPO || !env.CONTROL_REF) throw new Error('continuation dispatch configuration is missing');
-      const response = await fetch(`${API}/repos/${env.CONTROL_REPO}/actions/workflows/review.yml/dispatches`, {
-        method: 'POST', headers: { Authorization: `Bearer ${env.CONTROL_TOKEN}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json', 'X-GitHub-Api-Version': '2022-11-28' },
-        body: JSON.stringify({ ref: env.CONTROL_REF, inputs }), signal: AbortSignal.timeout(20000),
-      });
-      if (!response.ok) throw new Error(`workflow dispatch HTTP ${response.status}`);
-    };
-    const outcome = await dispatchContinuation({ env, github, dispatch, abort: mode === 'abort-continuation' });
     console.log(`continuation: ${outcome.action}`);
     return;
   }
-  const provider = await createProvider({ env });
-  const outcome = await runReview({ env, github, provider, loadCtx: () => loadContext({ contextRoot: provider.contextRoot }) });
   if (outcome.continuationAttempt) setOutput('continuation_attempt', String(outcome.continuationAttempt));
-  console.log(`review finished: ${outcome.action}${outcome.status ? ` -> ${outcome.status}` : ''}; model calls: ${outcome.modelCalls}`);
+  const statusText = outcome.state?.status ?? outcome.status ?? '';
+  console.log(`review finished (${outcome.engine}): ${outcome.action}${statusText ? ` -> ${statusText}` : ''}${outcome.modelCalls !== undefined ? `; model calls: ${outcome.modelCalls}` : ''}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
