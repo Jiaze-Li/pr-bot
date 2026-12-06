@@ -190,7 +190,11 @@ export async function runGemini({
         return failure(candidate.finishReason === 'MAX_TOKENS' ? 'malformed' : 'execution', `Gemini stopped with finishReason=${candidate.finishReason}`,
           finalizeMeta({ num_turns: turns, tool_calls: toolCalls, resolved_model: resolvedModel }));
       }
-      if (!functionCalls.length) { lastCandidate = candidate; break; }
+      if (!functionCalls.length) {
+        meta.exploration_stop_reason = candidate?.finishReason === 'STOP' ? 'voluntary' : 'unknown';
+        lastCandidate = candidate;
+        break;
+      }
       if (toolCalls + functionCalls.length > maxTurns * 4) {
         return failure('turns', `Gemini exceeded the tool call limit (${maxTurns * 4})`,
           finalizeMeta({ num_turns: turns, tool_calls: toolCalls, resolved_model: resolvedModel }));
@@ -223,9 +227,13 @@ export async function runGemini({
         responses.push({ text: revisionReadFeedback(true) });
       }
       contents.push({ role: 'user', parts: responses });
-      if (Buffer.byteLength(JSON.stringify(contents), 'utf8') >= MAX_CONTEXT_BYTES - RESERVE_BYTES) break;
+      if (Buffer.byteLength(JSON.stringify(contents), 'utf8') >= MAX_CONTEXT_BYTES - RESERVE_BYTES) {
+        meta.exploration_stop_reason = 'context_limit';
+        break;
+      }
     }
 
+    meta.exploration_stop_reason ??= 'turn_limit';
     const textOf = (candidate) => (candidate?.content?.parts ?? [])
       .map((part) => (typeof part?.text === 'string' ? part.text : '')).join('').trim();
     let usedResponseJsonSchema = false;
