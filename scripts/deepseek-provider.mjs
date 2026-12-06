@@ -258,6 +258,7 @@ export async function runDeepSeek({
         break;
       }
       if (toolCalls + calls.length > maxTurns * 4) {
+        meta.exploration_stop_reason = 'tool_call_limit';
         return failure('turns', `DeepSeek exceeded the tool call limit (${maxTurns * 4})`, finalizeMeta({ num_turns: turns, tool_calls: toolCalls, resolved_model: resolvedModel }));
       }
       for (const call_ of calls) {
