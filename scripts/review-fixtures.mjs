@@ -252,6 +252,44 @@ export function buildFixtures() {
       },
       expected: { decision: 'WAIT', fatal: false },
     },
+    {
+      name: 'missing_seen_blocker_fatal',
+      input: {
+        repo: 'owner/repo', prNumber: 123, localHead: H1, currentHead: H1, currentMergeBase: H2, currentRequirementsSha256: S3,
+        seenBlockerIds: ['F001'],
+        state: {
+          schema_version: SCHEMA_VERSION_V3, repo: 'owner/repo', pr_number: 123, head_sha: H1,
+          status: 'READY', reason: 'dropped prior blocker',
+          scope: baseScope(), review: { kind: 'full' },
+          batches: { total: 1, usable: 1, partial: 0, failed: 0 }, coverage: baseCoverage(),
+          execution: { elapsed_seconds: 10, warnings: [] },
+          evidence: { status: 'absent' }, findings: [], run_id: '1013', updated_at: '2026-12-06T00:08:00Z',
+        },
+      },
+      expected: { decision: 'WAIT', fatal: true },
+    },
+    {
+      name: 'seen_blocker_preserved_changes_requested',
+      input: {
+        repo: 'owner/repo', prNumber: 123, localHead: HA, currentHead: HA, currentMergeBase: H2, currentRequirementsSha256: S3,
+        seenBlockerIds: ['F001'],
+        state: {
+          schema_version: SCHEMA_VERSION_V3, repo: 'owner/repo', pr_number: 123, head_sha: HA,
+          status: 'CHANGES_REQUESTED', reason: '1 unresolved blocking finding(s)',
+          scope: baseScope(), review: { kind: 'incremental', from_sha: H1 },
+          batches: { total: 1, usable: 1, partial: 0, failed: 0 },
+          coverage: baseCoverage({ files_total: 1, files_assigned: 1, bytes_total: 1200 }),
+          execution: { elapsed_seconds: 12, warnings: [] },
+          evidence: { status: 'absent' },
+          findings: [{
+            id: 'F001', severity: 'P1', title: 'Auth check bypassed', path: 'src/auth.js',
+            failure_path: 'missing guard -> unauthenticated write', verification: 'STILL_OPEN', checked_head_sha: HA,
+          }],
+          run_id: '1014', updated_at: '2026-12-06T00:09:00Z',
+        },
+      },
+      expected: { decision: 'CHANGES_REQUESTED', fatal: false },
+    },
   ];
   return { schema_version: SCHEMA_VERSION_V3, cases };
 }

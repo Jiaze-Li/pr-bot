@@ -57,7 +57,7 @@ A blocking finding is `severity in P0..P2` and `verification` not in `['FIXED', 
 
 Decision is one of `READY | CHANGES_REQUESTED | STOPPED | WAIT`. `WAIT` is a display result ("no usable final state yet"), never a remote status.
 
-1. The comment must be authored by the trusted bot identity with type `Bot`, carry the marker, and parse as a valid `schema_version: 3` state for this repo and PR. Otherwise: `WAIT` (`fatal: true` on invalid/conflicting state).
+1. The comment must be authored by the trusted bot identity with type `Bot`, carry the marker, and parse as a `schema_version: 3` state for this repo and PR (otherwise `WAIT`, `fatal: false`); if a `schema_version: 3` state for this PR fails `validateV3State` or drops previously seen blocker IDs, return `WAIT` (`fatal: true`).
 2. `head_sha` must equal both the consumer's local HEAD and the remote's current HEAD; otherwise `WAIT`. For `READY` and `CHANGES_REQUESTED`, `scope.merge_base_sha` and `scope.requirements_sha256` must match the current PR scope; otherwise `WAIT`. A trusted `STOPPED` for the current HEAD is reported as `STOPPED`.
 3. `IN_PROGRESS` is `WAIT`. Otherwise the decision is the status.
 4. Contradictory states (e.g., `READY` with an open blocker, `coverage.kind === 'full'` with failed/unassigned/not_examined files or failed batches, or `STOPPED` without a valid `stop_code`) are rejected (`fatal: true`, `WAIT`).
