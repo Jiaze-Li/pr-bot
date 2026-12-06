@@ -1,15 +1,16 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import {
   SCHEMA_VERSION_V3, BOT_LOGIN, WARNING_CODES, FIELD_LIMITS, MAX_EXECUTIONS,
   normalizeLogin, sameRepo, parseComment, isBlockingV3, extractRequirementsAndEvidence,
   validateV3State, commitStatusForV3, renderV3Comment,
 } from './review-lite-contract.mjs';
 import { packBatches, selectIncrementalScope, computeCoverage } from './review-lite-plan.mjs';
-import { LITE_RESULT_SCHEMA, evaluateExecution, mergeLiteFindings } from './review-lite-output.mjs';
-import { DEFAULT_IGNORE, parseIgnorePatterns, matchesIgnore, splitDiffByFile, assertDiffCoverage } from './shared-diff.mjs';
+import { LITE_RESULT_SCHEMA, evaluateExecution, evaluateRepairedExecution, mergeLiteFindings } from './review-lite-output.mjs';
+import { DEFAULT_IGNORE, parseIgnorePatterns, matchesIgnore, decodeGitPath, splitDiffByFile, assertDiffCoverage } from './shared-diff.mjs';
+import { createGithubClient } from './shared-github.mjs';
 
 export const DEFAULT_LIMITS = Object.freeze({ maxTurns: 14, maxBudgetUsd: 0.5, timeoutMs: 8 * 60 * 1000 });
 export const RUN_WALL_MS = 30 * 60 * 1000;
@@ -56,6 +57,17 @@ export function selectReviewEngine({ repo, prNumber, targets = '', comments = []
   return { engine: 'legacy', reason: read.reason ?? read.kind };
 }
 
+export function loadLiteContext({ contextRoot, readFile = (name) => { try { return fs.readFileSync(path.join(contextRoot, name), 'utf8'); } catch { return ''; } } }) {
+  const changedFiles = readFile('changed-files.txt').split('\n').filter(Boolean).map(decodeGitPath);
+  const diffText = readFile('pr.diff');
+  const ignoreText = readFile('ignore-patterns.txt');
+  let deltaChunks = null;
+  const revRange = readFile('revision-range.txt').trim();
+  const revDiff = readFile('revision.diff');
+  if (revRange && revDiff) deltaChunks = splitDiffByFile(revDiff);
+  return { changedFiles, diffText, ignoreText, deltaChunks };
+}
+
 export function buildLitePrompt({ repo, prNumber, headSha, reviewKind, fromSha = null, requirementsText, evidenceText = '', changedFiles = [], assignedPaths = [], diffText = '', blockers = [], maxTurns = 14 }) {
   const lines = [
     `Review PR #${prNumber} in ${repo} at HEAD ${headSha} (${reviewKind}${fromSha ? ` from ${fromSha}` : ''}).`,
@@ -92,8 +104,13 @@ export async function createLiteProvider({ env = process.env, cwd = process.cwd(
     primary: { name: config.primary.name, model: config.primary.model, injected: runModel },
     fallback: config.fallback ? { name: config.fallback.name, model: config.fallback.model, injected: runFallbackModel } : null,
   };
+  const invoke = async (entry, { prompt, ignore = [], fallback = false, schema = LITE_RESULT_SCHEMA, signal = null, maxTurns = limits.maxTurns, maxCalls = limits.maxTurns * 4 }) => {
+    const toolGateway = new ReadOnlyToolGateway({ safeRoot, contextRoot, baseRoot: hasBase ? baseRoot : null, cwd, ignorePatterns: ignore, maxCalls, allowedContextFiles: ['pr.diff', 'changed-files.txt', 'diff-stat.txt', 'pr.json', 'skipped-files.txt'] });
+    const outcome = await (entry.injected ?? providerRunner(entry.name))({ prompt, schema, toolGateway, cwd, env, model: entry.model, fallback, signal, maxTurns, maxBudgetUsd: limits.maxBudgetUsd, timeoutMs: limits.timeoutMs });
+    return { ...outcome, meta: { ...(outcome.meta ?? {}), provider: outcome.meta?.provider ?? entry.name } };
+  };
   return {
-    limits, name: selected.primary.name, fallbackName: selected.fallback?.name ?? null,
+    limits, contextRoot, name: selected.primary.name, fallbackName: selected.fallback?.name ?? null,
     get canFallback() { return selected.fallback !== null; },
     preflight() {
       for (const e of [selected.primary, selected.fallback].filter(Boolean)) {
@@ -101,11 +118,14 @@ export async function createLiteProvider({ env = process.env, cwd = process.cwd(
       }
       if (!fs.existsSync(safeRoot)) throw new Error('safe source snapshot is missing');
     },
-    async run({ prompt, ignore, fallback = false, schema = LITE_RESULT_SCHEMA, signal = null }) {
+    run({ prompt, ignore, fallback = false, schema = LITE_RESULT_SCHEMA, signal = null }) {
       const entry = fallback && selected.fallback ? selected.fallback : selected.primary;
-      const toolGateway = new ReadOnlyToolGateway({ safeRoot, contextRoot, baseRoot: hasBase ? baseRoot : null, cwd, ignorePatterns: ignore, maxCalls: limits.maxTurns * 4, allowedContextFiles: ['pr.diff', 'changed-files.txt', 'diff-stat.txt', 'pr.json', 'skipped-files.txt'] });
-      const outcome = await (entry.injected ?? providerRunner(entry.name))({ prompt, schema, toolGateway, cwd, env, model: entry.model, fallback, signal, maxTurns: limits.maxTurns, maxBudgetUsd: limits.maxBudgetUsd, timeoutMs: limits.timeoutMs });
-      return { ...outcome, meta: { ...(outcome.meta ?? {}), provider: outcome.meta?.provider ?? entry.name } };
+      return invoke(entry, { prompt, ignore, fallback, schema, signal });
+    },
+    repair({ firstOutput, reason, fallback = false, schema = LITE_RESULT_SCHEMA, signal = null }) {
+      const entry = fallback && selected.fallback ? selected.fallback : selected.primary;
+      const repairPrompt = `Repair the following JSON review output so it satisfies the schema (${reason}). Preserve all findings, prior_findings verdicts, and complete=false if set. Return JSON only.\n${JSON.stringify(firstOutput)}`;
+      return invoke(entry, { prompt: repairPrompt, fallback, schema, signal, maxTurns: 1, maxCalls: 0 });
     },
   };
 }
@@ -118,24 +138,24 @@ export async function runLiteReview({
   const repo = env.TARGET_REPO; const prNumber = Number(env.PR_NUMBER);
   const runId = String(env.GITHUB_RUN_ID ?? 'offline'); const botLogin = env.BOT_LOGIN ?? BOT_LOGIN;
 
-  const pr = await github.getPR();
+  const pr = await github.getPr();
   if (pr.state !== 'open' || pr.draft) return { action: 'noop', reason: 'PR is closed or draft' };
   const headSha = pr.head_sha;
   const mergeBaseSha = await github.getMergeBase(pr.base_sha, headSha);
   const req = extractRequirementsAndEvidence(pr, headSha);
 
-  const read = readLiteComments(await github.listComments(), { botLogin, repo, prNumber });
+  const read = readLiteComments(await github.readRecords(), { botLogin, repo, prNumber });
   let commentId = read.commentId ?? null;
   let lastWrittenUpdatedAt = read.state?.updated_at ?? null;
   const existingState = read.kind === 'ok' ? read.state : null;
 
   const writeState = async (state) => {
     if (noPublish) return state;
-    const cur = readLiteComments(await github.listComments(), { botLogin, repo, prNumber });
+    const cur = readLiteComments(await github.readRecords(), { botLogin, repo, prNumber });
     if (cur.kind === 'ok' && lastWrittenUpdatedAt && cur.state.updated_at !== lastWrittenUpdatedAt) throw new Error('concurrent bot comment modification detected');
     const body = renderV3Comment(state);
-    if (commentId) await github.updateComment(commentId, body);
-    else { const created = await github.createComment(body); commentId = created?.id ?? commentId; }
+    if (commentId) await github.patchComment(commentId, body);
+    else commentId = await github.createComment(body);
     lastWrittenUpdatedAt = state.updated_at;
     try { await github.postStatus(state.head_sha, commitStatusForV3(state)); } catch (e) { log(`::warning::status post failed: ${e.message}`); }
     return state;
@@ -209,7 +229,7 @@ export async function runLiteReview({
   const ac = new AbortController();
   const pollTimer = scopePollMs > 0 ? setInterval(async () => {
     try {
-      const livePr = await github.getPR();
+      const livePr = await github.getPr();
       if (livePr.state !== 'open' || livePr.draft) { prInactiveStop = true; scopeAbortReason = 'PR closed or draft'; ac.abort(); return; }
       if (livePr.head_sha !== headSha || extractRequirementsAndEvidence(livePr, headSha).requirements_sha256 !== req.requirements_sha256) {
         scopeAbortReason = livePr.head_sha !== headSha ? 'HEAD changed' : 'requirements changed'; ac.abort(); return;
@@ -217,7 +237,7 @@ export async function runLiteReview({
       if (!slowReported && elapsedSec() >= SLOW_RUN_SECONDS) {
         slowReported = true;
         addWarning(warningsMap, 'slow_run', `elapsed ${Math.floor(elapsedSec() / 60)}m`);
-        const merged = mergeLiteFindings({ priorFindings, blockerClaims, newFindings: rawNewFindings, headSha, assignedBlockerIds, unverifiedBlockerIds });
+        const merged = mergeLiteFindings({ priorFindings, blockerClaims, newFindings: rawNewFindings, headSha, assignedBlockerIds, unverifiedBlockerIds, applyResolutions: false });
         await writeState(makeState('IN_PROGRESS', 'review in progress (slow run advisory)', { findings: merged.findings }));
       }
     } catch { /* transient poll error */ }
@@ -233,6 +253,7 @@ export async function runLiteReview({
 
   const runBatch = async (batch) => {
     const batchBlockers = batchBlockersMap.get(batch.index) ?? [];
+    const batchBlockerIds = batchBlockers.map((b) => b.id);
     const prompt = buildLitePrompt({
       repo, prNumber, headSha, reviewKind, fromSha, requirementsText: req.requirementsText,
       evidenceText: req.evidence.status === 'used' ? req.evidenceText : '', changedFiles: allChanged,
@@ -249,8 +270,15 @@ export async function runLiteReview({
       executionsUsed += 1;
       if (useFallback) addWarning(warningsMap, 'fallback_used', provider.fallbackName);
       const outcome = await provider.run({ prompt, ignore: ignorePatterns, fallback: useFallback, schema: LITE_RESULT_SCHEMA, signal: ac.signal });
-      const ev = evaluateExecution({ outcome, assignedPaths: batch.paths, assignedBlockerIds: batchBlockers.map((b) => b.id) });
+      let ev = evaluateExecution({ outcome, assignedPaths: batch.paths, assignedBlockerIds: batchBlockerIds });
       const pName = outcome?.meta?.provider ?? targetProvider;
+
+      if (!ev.usable && ev.needsRepair && typeof provider.repair === 'function' && !ac.signal.aborted) {
+        const repOutcome = await provider.repair({ prompt, firstOutput: ev.normalizedFirst, reason: ev.reason, schema: LITE_RESULT_SCHEMA, fallback: useFallback, signal: ac.signal });
+        const repEv = evaluateRepairedExecution({ repairedOutcome: repOutcome, firstOutput: ev.normalizedFirst, assignedPaths: batch.paths, assignedBlockerIds: batchBlockerIds });
+        addWarning(warningsMap, 'format_repair', `${pName} batch ${batch.index}`);
+        if (repEv.usable) ev = { ...repEv, normalized: ev.normalized || repEv.normalized };
+      }
 
       if (outcome?.errorKind === 'unavailable') { unavailableProviders.add(pName); addWarning(warningsMap, 'provider_unavailable', pName); }
       else if (outcome?.errorKind === 'timeout' || outcome?.meta?.exploration_stop_reason === 'wall_time') addWarning(warningsMap, 'timeout', `${pName} batch ${batch.index}`);
@@ -279,7 +307,7 @@ export async function runLiteReview({
 
       await saveProgress(async () => {
         if (ac.signal.aborted || overflowOmitted > 0) return;
-        const merged = mergeLiteFindings({ priorFindings, blockerClaims, newFindings: rawNewFindings, headSha, assignedBlockerIds, unverifiedBlockerIds });
+        const merged = mergeLiteFindings({ priorFindings, blockerClaims, newFindings: rawNewFindings, headSha, assignedBlockerIds, unverifiedBlockerIds, applyResolutions: false });
         if (merged.omittedBlockers > 0) {
           overflowOmitted = merged.omittedBlockers; ac.abort();
           await writeState(makeState('STOPPED', 'findings_overflow: >40 P0-P2 blockers', { stop_code: 'findings_overflow', omitted_blockers: overflowOmitted, findings: merged.findings }));
@@ -309,10 +337,10 @@ export async function runLiteReview({
   } finally { if (pollTimer) clearInterval(pollTimer); }
 
   if (overflowOmitted > 0) {
-    const merged = mergeLiteFindings({ priorFindings, blockerClaims, newFindings: rawNewFindings, headSha, assignedBlockerIds, unverifiedBlockerIds });
+    const merged = mergeLiteFindings({ priorFindings, blockerClaims, newFindings: rawNewFindings, headSha, assignedBlockerIds, unverifiedBlockerIds, applyResolutions: false });
     return { action: 'stopped', state: makeState('STOPPED', 'findings_overflow', { stop_code: 'findings_overflow', omitted_blockers: overflowOmitted, findings: merged.findings }) };
   }
-  const finalPr = await github.getPR();
+  const finalPr = await github.getPr();
   const finalBase = await github.getMergeBase(finalPr.base_sha, finalPr.head_sha);
   if (finalPr.state !== 'open' || finalPr.draft) prInactiveStop = true;
   else if (finalPr.head_sha !== headSha || finalBase !== mergeBaseSha || extractRequirementsAndEvidence(finalPr, headSha).requirements_sha256 !== req.requirements_sha256) {
@@ -320,13 +348,8 @@ export async function runLiteReview({
   }
 
   const { batches, coverage } = computeCoverage({ scopeChunks, startedBatches, batchOutcomes, preUnassigned, notExaminedPaths: allNotExamined });
-  const merged = mergeLiteFindings({ priorFindings, blockerClaims, newFindings: rawNewFindings, headSha, assignedBlockerIds, unverifiedBlockerIds });
-  if (merged.omittedBlockers > 0) {
-    const st = makeState('STOPPED', 'findings_overflow', { stop_code: 'findings_overflow', omitted_blockers: merged.omittedBlockers, batches, coverage, findings: merged.findings });
-    await writeState(st);
-    return { action: 'stopped', state: st };
-  }
   if (prInactiveStop || scopeAbortReason) {
+    const merged = mergeLiteFindings({ priorFindings, blockerClaims, newFindings: rawNewFindings, headSha, assignedBlockerIds, unverifiedBlockerIds, applyResolutions: false });
     const code = stopPrecedence({ pr_inactive: prInactiveStop, scope_changed: Boolean(scopeAbortReason) });
     const st = makeState('STOPPED', scopeAbortReason ?? 'PR closed or draft', { stop_code: code, batches, coverage, findings: merged.findings });
     await writeState(st);
@@ -334,9 +357,17 @@ export async function runLiteReview({
   }
   if (elapsedSec() >= SLOW_RUN_SECONDS && !slowReported) addWarning(warningsMap, 'slow_run', `elapsed ${Math.floor(elapsedSec() / 60)}m`);
   if (batches.usable === 0 && (coverage.files_total > 0 || openBlockers.length > 0)) {
+    const merged = mergeLiteFindings({ priorFindings, blockerClaims, newFindings: rawNewFindings, headSha, assignedBlockerIds, unverifiedBlockerIds, applyResolutions: false });
     const timedOutBeforeStart = startedBatches.length === 0 && (now() - startedAt) >= RUN_WALL_MS;
     const code = stopPrecedence({ time_limit: timedOutBeforeStart, execution_failed: !timedOutBeforeStart });
     const st = makeState('STOPPED', code === 'time_limit' ? 'run wall-time limit reached before any batch started' : 'no usable execution in any started batch', { stop_code: code, batches, coverage, findings: merged.findings });
+    await writeState(st);
+    return { action: 'stopped', state: st };
+  }
+
+  const merged = mergeLiteFindings({ priorFindings, blockerClaims, newFindings: rawNewFindings, headSha, assignedBlockerIds, unverifiedBlockerIds, applyResolutions: true });
+  if (merged.omittedBlockers > 0) {
+    const st = makeState('STOPPED', 'findings_overflow', { stop_code: 'findings_overflow', omitted_blockers: merged.omittedBlockers, batches, coverage, findings: merged.findings });
     await writeState(st);
     return { action: 'stopped', state: st };
   }
@@ -349,12 +380,33 @@ export async function runLiteReview({
   return { action: 'concluded', state: finalState };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.includes('--replay')) {
-  const fixturePath = process.argv[process.argv.indexOf('--replay') + 1];
-  if (!fixturePath) throw new Error('--replay requires a fixture JSON path');
-  const fixture = JSON.parse(fs.readFileSync(path.resolve(fixturePath), 'utf8'));
-  const github = { getPR: async () => fixture.pr, getMergeBase: async () => fixture.mergeBaseSha, listComments: async () => fixture.comments ?? [], createComment: async () => ({ id: 1 }), updateComment: async () => ({}), postStatus: async () => ({}) };
-  const provider = { limits: DEFAULT_LIMITS, name: 'deepseek', fallbackName: 'gemini', canFallback: true, async run() { return fixture.mockOutcome ?? { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: true }, meta: { provider: 'deepseek' } }; } };
-  const res = await runLiteReview({ env: { TARGET_REPO: fixture.repo, PR_NUMBER: String(fixture.prNumber), GITHUB_RUN_ID: 'replay' }, github, provider, noPublish: true, scopePollMs: 0, loadCtx: () => ({ changedFiles: fixture.changedFiles, diffText: fixture.diffText, ignoreText: fixture.ignoreText ?? '' }) });
-  console.log(JSON.stringify(res.state, null, 2));
+async function main() {
+  const env = process.env;
+  if (process.argv.includes('--replay')) {
+    const fixture = JSON.parse(fs.readFileSync(path.resolve(process.argv[process.argv.indexOf('--replay') + 1]), 'utf8'));
+    const github = { getPr: async () => fixture.pr, getMergeBase: async () => fixture.mergeBaseSha, readRecords: async () => fixture.comments ?? [], createComment: async () => '1', patchComment: async () => {}, postStatus: async () => {} };
+    const provider = process.argv.includes('--live')
+      ? await createLiteProvider({ env })
+      : { limits: DEFAULT_LIMITS, name: 'deepseek', fallbackName: 'gemini', canFallback: true, async run() { return fixture.mockOutcome ?? { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: true }, meta: { provider: 'deepseek' } }; } };
+    if (process.argv.includes('--live')) provider.preflight();
+    const res = await runLiteReview({ env: { ...env, TARGET_REPO: fixture.repo, PR_NUMBER: String(fixture.prNumber), GITHUB_RUN_ID: 'replay' }, github, provider, noPublish: true, scopePollMs: 0, loadCtx: () => ({ changedFiles: fixture.changedFiles, diffText: fixture.diffText, ignoreText: fixture.ignoreText ?? '' }) });
+    console.log(JSON.stringify(res.state, null, 2));
+    return;
+  }
+  for (const key of ['TARGET_REPO', 'PR_NUMBER', 'GH_TOKEN']) if (!env[key]) throw new Error(`Missing required environment variable: ${key}`);
+  const github = createGithubClient({ token: env.GH_TOKEN, statusToken: env.STATUS_TOKEN ?? '', target: env.TARGET_REPO, prNumber: env.PR_NUMBER, env });
+  if (process.argv[2] === 'plan') {
+    const sel = selectReviewEngine({ repo: env.TARGET_REPO, prNumber: Number(env.PR_NUMBER), targets: env.REVIEW_LITE_TARGETS ?? '', comments: await github.readRecords() });
+    if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, `engine=${sel.engine}\n`);
+    console.log(`selector: ${sel.engine}${sel.reason ? ` (${sel.reason})` : ''}`);
+    return;
+  }
+  const provider = await createLiteProvider({ env });
+  provider.preflight();
+  const res = await runLiteReview({ env, github, provider, loadCtx: () => loadLiteContext({ contextRoot: provider.contextRoot }) });
+  console.log(`lite review finished: ${res.action}${res.state ? ` -> ${res.state.status}` : ''}`);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => { console.error(error.message); process.exitCode = 1; });
 }

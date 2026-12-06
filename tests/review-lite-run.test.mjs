@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { packBatches, selectIncrementalScope } from '../scripts/review-lite-plan.mjs';
 import { evaluateExecution, checkRepairFloor, mergeLiteFindings } from '../scripts/review-lite-output.mjs';
-import { runLiteReview, selectReviewEngine } from '../scripts/review-lite.mjs';
+import { runLiteReview, selectReviewEngine, loadLiteContext, createLiteProvider } from '../scripts/review-lite.mjs';
 import { MARKER } from '../scripts/review-lite-contract.mjs';
 
 const H1 = '1'.repeat(40);
@@ -28,11 +28,11 @@ const makeMockGithub = ({ pr, mergeBase = BASE, comments = [] }) => {
   return {
     statuses,
     getComments: () => stateComments,
-    getPR: async () => pr,
+    getPr: async () => pr,
     getMergeBase: async () => mergeBase,
-    listComments: async () => stateComments,
-    createComment: async (body) => { const c = { id: 99, type: 'Bot', login: 'jiaze-claude-review-bot[bot]', body }; stateComments.push(c); return c; },
-    updateComment: async (id, body) => { stateComments = stateComments.map((c) => (c.id === id ? { ...c, body } : c)); },
+    readRecords: async () => stateComments,
+    createComment: async (body) => { stateComments.push({ id: '99', type: 'Bot', login: 'jiaze-claude-review-bot[bot]', body }); return '99'; },
+    patchComment: async (id, body) => { stateComments = stateComments.map((c) => (String(c.id) === String(id) ? { ...c, body } : c)); },
     postStatus: async (_sha, st) => { statuses.push(st); },
   };
 };
@@ -210,4 +210,164 @@ test('incremental eligibility, selector v2 handoff, and offline --replay CLI', (
   fs.unlinkSync(tmp);
   assert.equal(out.schema_version, 3);
   assert.equal(out.status, 'READY');
+});
+
+test('in-progress and STOPPED cancellation never persist FIXED; batch 1 findings survive', async () => {
+  let currentPr = { state: 'open', draft: false, head_sha: H1, base_sha: BASE, title: 'Fix', body: 'Fix' };
+  const priorState = {
+    schema_version: 3, repo: 'owner/repo', pr_number: 123, head_sha: '0'.repeat(40), status: 'CHANGES_REQUESTED',
+    reason: '1 open', scope: { merge_base_sha: BASE, requirements_sha256: 'a'.repeat(64), requirements_truncated: false, files_sha256: 'b'.repeat(64), total_files: 2, skipped_files: 0 },
+    review: { kind: 'full' }, batches: { total: 1, usable: 1, partial: 0, failed: 0 },
+    coverage: { kind: 'full', files_total: 2, files_assigned: 2, files_unassigned: 0, files_failed: 0, bytes_total: 200, bytes_unassigned: 0, unassigned_paths: [], failed_paths: [], not_examined_paths: [] },
+    execution: { elapsed_seconds: 10, warnings: [] }, evidence: { status: 'absent' },
+    findings: [{ id: 'F001', severity: 'P1', title: 'Old bug', path: 'a.js', failure_path: 'fp', verification: 'OPEN', checked_head_sha: '0'.repeat(40) }],
+    run_id: '10', updated_at: '2026-12-06T00:00:00Z',
+  };
+  const gh = makeMockGithub({ pr: currentPr, comments: [{ id: '1', type: 'Bot', login: 'jiaze-claude-review-bot[bot]', body: `${MARKER}\n\`\`\`json\n${JSON.stringify(priorState)}\n\`\`\`\n` }] });
+  gh.getPr = async () => currentPr;
+  const inProgressWrites = [];
+  const origPatch = gh.patchComment;
+  gh.patchComment = async (id, body) => { inProgressWrites.push(JSON.parse(body.match(/```json\n([\s\S]*?)\n```/)[1])); return origPatch(id, body); };
+
+  // 12 files -> 2 batches with parallelism 1 so batch 1 settles, then HEAD changes before batch 2 finishes
+  const files = Array.from({ length: 12 }, (_, i) => (i === 0 ? 'a.js' : `f${i}.js`));
+  const diffText = files.map((f) => makeDiff(f, ['+1'])).join('');
+  let batchCalls = 0;
+  const provider = {
+    limits: { maxTurns: 14 }, name: 'deepseek', fallbackName: null, canFallback: false,
+    async run() {
+      batchCalls += 1;
+      if (batchCalls === 1) {
+        return { ok: true, errorKind: 'none', structured: { findings: [{ severity: 'P2', title: 'New bug', path: 'f1.js', failure_path: 'fp2' }], prior_findings: [{ id: 'F001', verification: 'FIXED', note: 'fixed' }], complete: true }, meta: { provider: 'deepseek' } };
+      }
+      currentPr = { ...currentPr, head_sha: H2 };
+      return { ok: false, errorKind: 'execution', error: 'aborted', meta: { provider: 'deepseek' } };
+    },
+  };
+  const res = await runLiteReview({
+    env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: '11' },
+    github: gh, provider, parallelism: 1, scopePollMs: 0,
+    loadCtx: () => ({ changedFiles: files, diffText, ignoreText: '' }),
+  });
+  assert.equal(res.state.status, 'STOPPED');
+  assert.equal(res.state.stop_code, 'scope_changed');
+  // F001 must remain OPEN in both IN_PROGRESS and STOPPED, and batch 1 finding must survive
+  assert.equal(inProgressWrites.some((s) => s.status === 'IN_PROGRESS' && s.findings.find((f) => f.id === 'F001')?.verification === 'OPEN'), true);
+  assert.equal(res.state.findings.find((f) => f.id === 'F001')?.verification, 'OPEN');
+  assert.equal(res.state.findings.some((f) => f.title === 'New bug'), true);
+});
+
+test('findings_overflow latches permanently across new HEADs with 0 model calls', async () => {
+  const existing39 = Array.from({ length: 39 }, (_, i) => ({
+    id: `F${String(i + 1).padStart(3, '0')}`, severity: 'P2', title: `T${i}`, path: 'a.js', failure_path: 'fp', verification: 'OPEN', checked_head_sha: '0'.repeat(40),
+  }));
+  const priorState = {
+    schema_version: 3, repo: 'owner/repo', pr_number: 123, head_sha: '0'.repeat(40), status: 'CHANGES_REQUESTED',
+    reason: '39 open', scope: { merge_base_sha: BASE, requirements_sha256: 'a'.repeat(64), requirements_truncated: false, files_sha256: 'b'.repeat(64), total_files: 1, skipped_files: 0 },
+    review: { kind: 'full' }, batches: { total: 1, usable: 1, partial: 0, failed: 0 },
+    coverage: { kind: 'full', files_total: 1, files_assigned: 1, files_unassigned: 0, files_failed: 0, bytes_total: 100, bytes_unassigned: 0, unassigned_paths: [], failed_paths: [], not_examined_paths: [] },
+    execution: { elapsed_seconds: 10, warnings: [] }, evidence: { status: 'absent' },
+    findings: existing39, run_id: '10', updated_at: '2026-12-06T00:00:00Z',
+  };
+  const pr = { state: 'open', draft: false, head_sha: H1, base_sha: BASE, title: 'T', body: 'B' };
+  const gh = makeMockGithub({ pr, comments: [{ id: '1', type: 'Bot', login: 'jiaze-claude-review-bot[bot]', body: `${MARKER}\n\`\`\`json\n${JSON.stringify(priorState)}\n\`\`\`\n` }] });
+  const provider = {
+    limits: { maxTurns: 14 }, name: 'deepseek', fallbackName: null, canFallback: false,
+    async run() {
+      return {
+        ok: true, errorKind: 'none',
+        structured: {
+          findings: [{ severity: 'P1', title: 'F40', path: 'a.js', failure_path: 'fp' }, { severity: 'P1', title: 'F41', path: 'a.js', failure_path: 'fp' }],
+          prior_findings: existing39.map((f) => ({ id: f.id, verification: 'STILL_OPEN', note: 'open' })),
+          complete: true,
+        },
+        meta: { provider: 'deepseek' },
+      };
+    },
+  };
+  const res = await runLiteReview({
+    env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: '12' },
+    github: gh, provider, scopePollMs: 0,
+    loadCtx: () => ({ changedFiles: ['a.js'], diffText: makeDiff('a.js', ['+1']), ignoreText: '' }),
+  });
+  assert.equal(res.state.status, 'STOPPED');
+  assert.equal(res.state.stop_code, 'findings_overflow');
+  assert.equal(res.state.omitted_blockers, 1);
+
+  // Subsequent run on new HEAD stays STOPPED findings_overflow with 0 model calls
+  gh.getPr = async () => ({ ...pr, head_sha: H2 });
+  const res2 = await runLiteReview({
+    env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: '13' },
+    github: gh, provider: { ...provider, run: () => { throw new Error('must not call model'); } }, scopePollMs: 0,
+    loadCtx: () => ({ changedFiles: ['a.js'], diffText: makeDiff('a.js', ['+1']), ignoreText: '' }),
+  });
+  assert.equal(res2.state.status, 'STOPPED');
+  assert.equal(res2.state.stop_code, 'findings_overflow');
+  assert.equal(res2.state.omitted_blockers, 1);
+});
+
+test('format repair wiring: valid repair succeeds; floor violation triggers fallback and salvages first finding', async () => {
+  const pr = { state: 'open', draft: false, head_sha: H1, base_sha: BASE, title: 'T', body: 'B' };
+  const gh1 = makeMockGithub({ pr });
+  let fallbackCalls1 = 0;
+  const p1 = {
+    limits: { maxTurns: 14 }, name: 'deepseek', fallbackName: 'gemini', canFallback: true,
+    async run({ fallback }) {
+      if (fallback) fallbackCalls1 += 1;
+      return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: false, not_examined: [] }, meta: { provider: 'deepseek' } };
+    },
+    async repair() {
+      return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: false, not_examined: ['a.js'] }, meta: { provider: 'deepseek' } };
+    },
+  };
+  const r1 = await runLiteReview({ env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: '20' }, github: gh1, provider: p1, scopePollMs: 0, loadCtx: () => ({ changedFiles: ['a.js', 'b.js'], diffText: makeDiff('a.js', ['+1']) + makeDiff('b.js', ['+1']), ignoreText: '' }) });
+  assert.equal(fallbackCalls1, 0);
+  assert.equal(r1.state.status, 'READY');
+  assert.equal(r1.state.coverage.kind, 'partial');
+  assert.ok(r1.state.execution.warnings.some((w) => w.code === 'format_repair'));
+
+  // Floor violation: repair drops finding from first answer -> rejected, salvaged, fallback runs
+  const gh2 = makeMockGithub({ pr });
+  let fallbackCalls2 = 0;
+  const p2 = {
+    limits: { maxTurns: 14 }, name: 'deepseek', fallbackName: 'gemini', canFallback: true,
+    async run({ fallback }) {
+      if (fallback) {
+        fallbackCalls2 += 1;
+        return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: true }, meta: { provider: 'gemini' } };
+      }
+      return { ok: true, errorKind: 'none', structured: { findings: [{ severity: 'P1', title: 'Kept', path: 'a.js', failure_path: 'fp' }], prior_findings: [], complete: false, not_examined: [] }, meta: { provider: 'deepseek' } };
+    },
+    async repair() {
+      return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: false, not_examined: ['a.js'] }, meta: { provider: 'deepseek' } };
+    },
+  };
+  const r2 = await runLiteReview({ env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: '21' }, github: gh2, provider: p2, scopePollMs: 0, loadCtx: () => ({ changedFiles: ['a.js', 'b.js'], diffText: makeDiff('a.js', ['+1']) + makeDiff('b.js', ['+1']), ignoreText: '' }) });
+  assert.equal(fallbackCalls2, 1);
+  assert.equal(r2.state.status, 'CHANGES_REQUESTED');
+  assert.ok(r2.state.findings.some((f) => f.title === 'Kept'));
+});
+
+test('real context loader and createLiteProvider integration', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lite-ctx-'));
+  const ctxDir = path.join(dir, '.review-context');
+  const safeDir = path.join(dir, 'safe-target');
+  fs.mkdirSync(ctxDir, { recursive: true });
+  fs.mkdirSync(safeDir, { recursive: true });
+  fs.writeFileSync(path.join(ctxDir, 'changed-files.txt'), 'a.js\n');
+  fs.writeFileSync(path.join(ctxDir, 'pr.diff'), makeDiff('a.js', ['+1']));
+  fs.writeFileSync(path.join(ctxDir, 'ignore-patterns.txt'), '*.lock\n');
+  const ctx = loadLiteContext({ contextRoot: ctxDir });
+  assert.deepEqual(ctx.changedFiles, ['a.js']);
+
+  const prov = await createLiteProvider({
+    env: { REVIEW_CONTEXT_DIR: ctxDir, SAFE_REPO_DIR: safeDir, REVIEW_PROVIDER: 'deepseek', REVIEW_FALLBACK_PROVIDER: 'gemini' },
+    cwd: dir,
+    runModel: async () => ({ ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: true }, meta: { provider: 'deepseek' } }),
+    runFallbackModel: async () => ({ ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: true }, meta: { provider: 'gemini' } }),
+  });
+  prov.preflight();
+  const out = await prov.run({ prompt: 'hi', ignore: [] });
+  assert.equal(out.ok, true);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

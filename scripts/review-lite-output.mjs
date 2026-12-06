@@ -192,17 +192,21 @@ export function evaluateExecution({ outcome, assignedPaths, assignedBlockerIds }
     };
   }
   const notExamined = norm.value.complete ? [] : [...new Set(norm.value.not_examined.filter((p) => assignedPaths.includes(p)))].slice(0, 10);
-  return {
-    usable: true,
-    partial: !norm.value.complete,
-    notExamined,
-    structured: norm.value,
-    normalized: norm.normalized,
-  };
+  return { usable: true, partial: !norm.value.complete, notExamined, structured: norm.value, normalized: norm.normalized };
+}
+
+export function evaluateRepairedExecution({ repairedOutcome, firstOutput, assignedPaths, assignedBlockerIds }) {
+  if (!repairedOutcome?.ok || repairedOutcome?.errorKind !== 'none') return { usable: false };
+  const norm = normalizeLiteOutput(repairedOutcome.structured);
+  if (norm.fatalNoRepair) return { usable: false };
+  const valErr = validateLitePayload(norm.value, { assignedPaths, assignedBlockerIds });
+  if (valErr || !checkRepairFloor(firstOutput, norm.value)) return { usable: false };
+  const notExamined = norm.value.complete ? [] : [...new Set(norm.value.not_examined.filter((p) => assignedPaths.includes(p)))].slice(0, 10);
+  return { usable: true, partial: !norm.value.complete, notExamined, structured: norm.value, normalized: norm.normalized };
 }
 
 // Merges prior findings, per-blocker claims across batches/attempts (F002), and new findings.
-export function mergeLiteFindings({ priorFindings = [], blockerClaims = new Map(), newFindings = [], headSha, assignedBlockerIds = new Set(), unverifiedBlockerIds = new Set() }) {
+export function mergeLiteFindings({ priorFindings = [], blockerClaims = new Map(), newFindings = [], headSha, assignedBlockerIds = new Set(), unverifiedBlockerIds = new Set(), applyResolutions = true }) {
   const result = [];
   for (const prev of priorFindings) {
     if (prev.severity === 'P3') continue; // P3 belongs only to the run that reported it
@@ -211,6 +215,15 @@ export function mergeLiteFindings({ priorFindings = [], blockerClaims = new Map(
       continue;
     }
     const claims = blockerClaims.get(prev.id);
+    if (!applyResolutions) {
+      // IN_PROGRESS / STOPPED never persists FIXED/REFUTED; keep prior verdict (or STILL_OPEN if claimed).
+      if (claims?.usableStillOpen || claims?.unusableStillOpen) {
+        result.push({ ...prev, verification: 'STILL_OPEN', checked_head_sha: headSha, ...(claims.usableStillOpenNote ? { note: claims.usableStillOpenNote } : {}) });
+      } else {
+        result.push({ ...prev });
+      }
+      continue;
+    }
     if (claims?.usableStillOpen) {
       result.push({ ...prev, verification: 'STILL_OPEN', checked_head_sha: headSha, ...(claims.usableStillOpenNote ? { note: claims.usableStillOpenNote } : {}) });
     } else if (claims?.usableResolution && !unverifiedBlockerIds.has(prev.id)) {
