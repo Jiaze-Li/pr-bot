@@ -564,7 +564,7 @@ async function main() {
       ? await createLiteProvider({ env })
       : { limits: DEFAULT_LIMITS, name: 'deepseek', fallbackName: 'gemini', canFallback: true, async run() { return fixture.mockOutcome ?? { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: true }, meta: { provider: 'deepseek' } }; } };
     if (process.argv.includes('--live')) provider.preflight();
-    const res = await runLiteReview({ env: { ...env, TARGET_REPO: fixture.repo, PR_NUMBER: String(fixture.prNumber), GITHUB_RUN_ID: 'replay' }, github, provider, noPublish: true, scopePollMs: 0, loadCtx: () => ({ changedFiles: fixture.changedFiles, diffText: fixture.diffText, ignoreText: fixture.ignoreText ?? '' }) });
+    const res = await runLiteReview({ env: { ...env, TARGET_REPO: fixture.repo, PR_NUMBER: String(fixture.prNumber), GITHUB_RUN_ID: 'replay' }, github, provider, noPublish: true, scopePollMs: 0, log: console.error, loadCtx: () => ({ changedFiles: fixture.changedFiles, diffText: fixture.diffText, ignoreText: fixture.ignoreText ?? '' }) });
     console.log(JSON.stringify(res.state, null, 2));
     return;
   }
