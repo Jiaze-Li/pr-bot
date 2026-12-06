@@ -142,20 +142,25 @@ test('runLiteReview: fallback recovery, partial READY, F003 stop codes, overflow
   const pr = { state: 'open', draft: false, head_sha: H1, base_sha: BASE, title: 'Fix', body: 'Fix it' };
   const gh = makeMockGithub({ pr });
   let calls = 0;
+  const diagnostics = [];
   const provider = {
     limits: { maxTurns: 14 }, name: 'deepseek', fallbackName: 'gemini', canFallback: true,
     async run({ fallback }) {
       calls += 1;
       if (!fallback) return { ok: false, errorKind: 'malformed', error: 'missing findings', meta: { provider: 'deepseek' } };
-      return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: true }, meta: { provider: 'gemini' } };
+      return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: true }, meta: { provider: 'gemini', num_turns: 3, tool_calls: 2, exploration_stop_reason: 'voluntary' } };
     },
   };
   const res = await runLiteReview({
     env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: '1' },
-    github: gh, provider, scopePollMs: 0,
+    github: gh, provider, scopePollMs: 0, log: (line) => { if (line.startsWith('lite_execution ')) diagnostics.push(JSON.parse(line.slice('lite_execution '.length))); },
     loadCtx: () => ({ changedFiles: ['a.js'], diffText: makeDiff('a.js', ['+1']), ignoreText: '' }),
   });
   assert.equal(calls, 2);
+  assert.equal(diagnostics.length, 2);
+  assert.equal(diagnostics[0].turns_used, null);
+  assert.equal(diagnostics[0].exploration_stop_reason, 'unknown');
+  assert.deepEqual(diagnostics[1], { batch: 1, attempt: 2, phase: 'review', provider: 'gemini', fallback: true, turns_used: 3, max_turns: 14, tool_calls: 2, exploration_stop_reason: 'voluntary', ok: true });
   assert.equal(res.state.status, 'READY');
   assert.ok(res.state.execution.warnings.some((w) => w.code === 'fallback_used'));
 

@@ -246,16 +246,19 @@ export async function runDeepSeek({
         meta.final_effort = effort;
         if (choice.finish_reason === 'length') {
           explorationTruncated = true;
+          meta.exploration_stop_reason = 'truncated';
           break;
         }
         if (['content_filter', 'insufficient_system_resource', 'aborted'].includes(choice.finish_reason)) {
           return failure('execution',
             `DeepSeek stopped with finish_reason=${choice.finish_reason}`, finalizeMeta({ num_turns: turns, tool_calls: toolCalls, resolved_model: resolvedModel }));
         }
+        meta.exploration_stop_reason = choice.finish_reason === 'stop' ? 'voluntary' : 'unknown';
         lastContent = typeof message.content === 'string' ? message.content : '';
         break;
       }
       if (toolCalls + calls.length > maxTurns * 4) {
+        meta.exploration_stop_reason = 'tool_call_limit';
         return failure('turns', `DeepSeek exceeded the tool call limit (${maxTurns * 4})`, finalizeMeta({ num_turns: turns, tool_calls: toolCalls, resolved_model: resolvedModel }));
       }
       for (const call_ of calls) {
@@ -286,6 +289,7 @@ export async function runDeepSeek({
         messages.push({ role: 'user', content: revisionReadFeedback(true) });
       }
     }
+    meta.exploration_stop_reason ??= 'turn_limit';
     // Stage B: lower reasoning effort; keep prior reasoning and tools (disabled with tool_choice).
     // A truncated final answer is not a verdict. One reserved turn may complete it; never retry an accepted
     // answer, an HTTP/safety failure, a tool request or an already attempted format repair.

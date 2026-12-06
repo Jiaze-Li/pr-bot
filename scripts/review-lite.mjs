@@ -434,11 +434,22 @@ export async function runLiteReview({
       executionsUsed += 1;
       if (useFallback) addWarning(warningsMap, 'fallback_used', provider.fallbackName);
       const outcome = await provider.run({ prompt, ignore: ignorePatterns, fallback: useFallback, schema: LITE_RESULT_SCHEMA, signal: ac.signal });
+      const logExecution = (result, phase, maxTurns) => {
+        const meta = result?.meta ?? {};
+        const count = (n) => Number.isSafeInteger(n) && n >= 0 ? n : null;
+        const stop = ['voluntary', 'turn_limit', 'wall_time', 'context_limit', 'truncated', 'tool_call_limit'].includes(meta.exploration_stop_reason)
+          ? meta.exploration_stop_reason : 'unknown';
+        log(`lite_execution ${JSON.stringify({ batch: batch.index, attempt, phase, provider: targetProvider, fallback: useFallback,
+          turns_used: count(meta.num_turns), max_turns: count(maxTurns), tool_calls: count(meta.tool_calls), exploration_stop_reason: stop,
+          ok: Boolean(result?.ok) })}`);
+      };
+      logExecution(outcome, 'review', provider.limits?.maxTurns ?? DEFAULT_LIMITS.maxTurns);
       let ev = evaluateExecution({ outcome, assignedPaths: batch.paths, assignedBlockerIds: batchBlockerIds });
       const pName = outcome?.meta?.provider ?? targetProvider;
 
       if (!ev.usable && ev.needsRepair && typeof provider.repair === 'function' && !ac.signal.aborted) {
         const repOutcome = await provider.repair({ prompt, firstOutput: ev.normalizedFirst, reason: ev.reason, schema: LITE_RESULT_SCHEMA, fallback: useFallback, signal: ac.signal });
+        logExecution(repOutcome, 'repair', 1);
         const repEv = evaluateRepairedExecution({ repairedOutcome: repOutcome, firstOutput: ev.normalizedFirst, assignedPaths: batch.paths, assignedBlockerIds: batchBlockerIds });
         addWarning(warningsMap, 'format_repair', `${pName} batch ${batch.index}`);
         if (repEv.usable) ev = { ...repEv, normalized: ev.normalized || repEv.normalized };
@@ -553,7 +564,7 @@ async function main() {
       ? await createLiteProvider({ env })
       : { limits: DEFAULT_LIMITS, name: 'deepseek', fallbackName: 'gemini', canFallback: true, async run() { return fixture.mockOutcome ?? { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: true }, meta: { provider: 'deepseek' } }; } };
     if (process.argv.includes('--live')) provider.preflight();
-    const res = await runLiteReview({ env: { ...env, TARGET_REPO: fixture.repo, PR_NUMBER: String(fixture.prNumber), GITHUB_RUN_ID: 'replay' }, github, provider, noPublish: true, scopePollMs: 0, loadCtx: () => ({ changedFiles: fixture.changedFiles, diffText: fixture.diffText, ignoreText: fixture.ignoreText ?? '' }) });
+    const res = await runLiteReview({ env: { ...env, TARGET_REPO: fixture.repo, PR_NUMBER: String(fixture.prNumber), GITHUB_RUN_ID: 'replay' }, github, provider, noPublish: true, scopePollMs: 0, log: console.error, loadCtx: () => ({ changedFiles: fixture.changedFiles, diffText: fixture.diffText, ignoreText: fixture.ignoreText ?? '' }) });
     console.log(JSON.stringify(res.state, null, 2));
     return;
   }

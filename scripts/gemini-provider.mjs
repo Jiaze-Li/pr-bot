@@ -187,11 +187,17 @@ export async function runGemini({
       // Every model part (text, functionCall, thoughtSignature) must go back verbatim in later turns.
       if (parts.length) contents.push({ role: 'model', parts: parts.map((part) => ({ ...part })) });
       if (candidate?.finishReason && ['MAX_TOKENS', 'SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT'].includes(candidate.finishReason)) {
+        if (candidate.finishReason === 'MAX_TOKENS') meta.exploration_stop_reason = 'truncated';
         return failure(candidate.finishReason === 'MAX_TOKENS' ? 'malformed' : 'execution', `Gemini stopped with finishReason=${candidate.finishReason}`,
           finalizeMeta({ num_turns: turns, tool_calls: toolCalls, resolved_model: resolvedModel }));
       }
-      if (!functionCalls.length) { lastCandidate = candidate; break; }
+      if (!functionCalls.length) {
+        meta.exploration_stop_reason = candidate?.finishReason === 'STOP' ? 'voluntary' : 'unknown';
+        lastCandidate = candidate;
+        break;
+      }
       if (toolCalls + functionCalls.length > maxTurns * 4) {
+        meta.exploration_stop_reason = 'tool_call_limit';
         return failure('turns', `Gemini exceeded the tool call limit (${maxTurns * 4})`,
           finalizeMeta({ num_turns: turns, tool_calls: toolCalls, resolved_model: resolvedModel }));
       }
@@ -223,9 +229,13 @@ export async function runGemini({
         responses.push({ text: revisionReadFeedback(true) });
       }
       contents.push({ role: 'user', parts: responses });
-      if (Buffer.byteLength(JSON.stringify(contents), 'utf8') >= MAX_CONTEXT_BYTES - RESERVE_BYTES) break;
+      if (Buffer.byteLength(JSON.stringify(contents), 'utf8') >= MAX_CONTEXT_BYTES - RESERVE_BYTES) {
+        meta.exploration_stop_reason = 'context_limit';
+        break;
+      }
     }
 
+    meta.exploration_stop_reason ??= 'turn_limit';
     const textOf = (candidate) => (candidate?.content?.parts ?? [])
       .map((part) => (typeof part?.text === 'string' ? part.text : '')).join('').trim();
     let usedResponseJsonSchema = false;
