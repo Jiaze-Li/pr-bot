@@ -437,7 +437,7 @@ export async function runLiteReview({
       const logExecution = (result, phase, maxTurns) => {
         const meta = result?.meta ?? {};
         const count = (n) => Number.isSafeInteger(n) && n >= 0 ? n : null;
-        const stop = ['voluntary', 'turn_limit', 'wall_time', 'context_limit', 'truncated'].includes(meta.exploration_stop_reason)
+        const stop = ['voluntary', 'turn_limit', 'wall_time', 'context_limit', 'truncated', 'tool_call_limit'].includes(meta.exploration_stop_reason)
           ? meta.exploration_stop_reason : 'unknown';
         log(`lite_execution ${JSON.stringify({ batch: batch.index, attempt, phase, provider: targetProvider, fallback: useFallback,
           turns_used: count(meta.num_turns), max_turns: count(maxTurns), tool_calls: count(meta.tool_calls), exploration_stop_reason: stop,
