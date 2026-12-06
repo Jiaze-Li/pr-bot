@@ -434,11 +434,22 @@ export async function runLiteReview({
       executionsUsed += 1;
       if (useFallback) addWarning(warningsMap, 'fallback_used', provider.fallbackName);
       const outcome = await provider.run({ prompt, ignore: ignorePatterns, fallback: useFallback, schema: LITE_RESULT_SCHEMA, signal: ac.signal });
+      const logExecution = (result, phase, maxTurns) => {
+        const meta = result?.meta ?? {};
+        const count = (n) => Number.isSafeInteger(n) && n >= 0 ? n : null;
+        const stop = ['voluntary', 'turn_limit', 'wall_time', 'context_limit', 'truncated'].includes(meta.exploration_stop_reason)
+          ? meta.exploration_stop_reason : 'unknown';
+        log(`lite_execution ${JSON.stringify({ batch: batch.index, attempt, phase, provider: targetProvider, fallback: useFallback,
+          turns_used: count(meta.num_turns), max_turns: count(maxTurns), tool_calls: count(meta.tool_calls), exploration_stop_reason: stop,
+          ok: Boolean(result?.ok) })}`);
+      };
+      logExecution(outcome, 'review', provider.limits?.maxTurns ?? DEFAULT_LIMITS.maxTurns);
       let ev = evaluateExecution({ outcome, assignedPaths: batch.paths, assignedBlockerIds: batchBlockerIds });
       const pName = outcome?.meta?.provider ?? targetProvider;
 
       if (!ev.usable && ev.needsRepair && typeof provider.repair === 'function' && !ac.signal.aborted) {
         const repOutcome = await provider.repair({ prompt, firstOutput: ev.normalizedFirst, reason: ev.reason, schema: LITE_RESULT_SCHEMA, fallback: useFallback, signal: ac.signal });
+        logExecution(repOutcome, 'repair', 1);
         const repEv = evaluateRepairedExecution({ repairedOutcome: repOutcome, firstOutput: ev.normalizedFirst, assignedPaths: batch.paths, assignedBlockerIds: batchBlockerIds });
         addWarning(warningsMap, 'format_repair', `${pName} batch ${batch.index}`);
         if (repEv.usable) ev = { ...repEv, normalized: ev.normalized || repEv.normalized };
