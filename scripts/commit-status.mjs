@@ -1,4 +1,4 @@
-import { STATUS_CONTEXT } from './review-contract.mjs';
+import { STATUS_CONTEXT } from './shared-contract.mjs';
 
 // Projects the review state onto the commit-status context branch protection reads. With STATUS_STRICT=true a status
 // that cannot be posted is an error instead of a warning.

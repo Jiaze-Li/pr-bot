@@ -12,7 +12,8 @@ import { createTranscriptSink, visibleReadsFromTranscript, intersectReads, compa
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { postCommitStatus } from './commit-status.mjs';
+import { API, createGithubClient } from './shared-github.mjs';
+export { createGithubClient };
 import {
   BOT_LOGIN, MAX_TRACKED_FILES, STALL_LIMIT, commitStatusFor, isBlocking, parseComment, readState, renderComment,
 } from './review-contract.mjs';
@@ -23,7 +24,7 @@ import {
 import { DEFAULT_IGNORE, assertDiffCoverage, decodeGitPath, matchesIgnore, parseIgnorePatterns, splitDiffByFile } from './review-shards.mjs';
 import { extractRequirementsContract, requirementsHash, revisionCandidates, revisionDeltaChunks, revisionProof, revisionReadHint } from './review-planning.mjs';
 
-const API = 'https://api.github.com';
+// ---------------------------------------------------------------- GitHub transport (re-exported from shared-github.mjs)
 
 // Total worst case per PR is the fixed allocation for that PR times the per-execution limits.
 export const DEFAULT_LIMITS = Object.freeze({ maxTurns: 14, maxBudgetUsd: 0.5, timeoutMs: 8 * 60 * 1000 });
@@ -37,57 +38,6 @@ export function resolveLimits(env = {}) {
     maxTurns: Math.floor(num('REVIEW_MAX_TURNS', DEFAULT_LIMITS.maxTurns)),
     maxBudgetUsd: num('REVIEW_MAX_BUDGET_USD', DEFAULT_LIMITS.maxBudgetUsd),
     timeoutMs: num('REVIEW_TIMEOUT_MS', DEFAULT_LIMITS.timeoutMs),
-  };
-}
-
-// ---------------------------------------------------------------- GitHub transport (injectable fetch)
-
-export function createGithubClient({ fetchImpl = fetch, token, statusToken = '', target, prNumber, env = {} }) {
-  const headers = {
-    Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'Content-Type': 'application/json',
-    'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'jiaze-review-bot',
-  };
-  async function call(method, url, body, signal = null) {
-    const timeout = AbortSignal.timeout(20000);
-    const response = await fetchImpl(`${API}${url}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
-    if (!response.ok) throw new Error(`GitHub API ${method} ${url} failed (HTTP ${response.status})`);
-    return response.json();
-  }
-  const record = (c) => ({ id: String(c.id), source: 'issue', login: c.user?.login ?? null, type: c.user?.type ?? null, body: c.body ?? '' });
-  return {
-    async getPr({ signal } = {}) {
-      const pr = await call('GET', `/repos/${target}/pulls/${prNumber}`, undefined, signal);
-      return { state: pr.state, draft: pr.draft === true, head_sha: pr.head?.sha, base_sha: pr.base?.sha, title: pr.title ?? '', body: pr.body ?? '' };
-    },
-    // Every conversation comment, fully paginated. A failure or an unfinished read throws: unreadable is never "absent".
-    // The merge-base the diff is taken against, from the same compare the workflow uses to build the context.
-    async getMergeBase(baseSha, headSha) {
-      const sha = (await call('GET', `/repos/${target}/compare/${baseSha}...${headSha}`)).merge_base_commit?.sha;
-      if (!/^[0-9a-f]{40}$/.test(sha ?? '')) throw new Error('GitHub did not return a valid merge-base SHA');
-      return sha;
-    },
-    // GitHub Compare paginates commits, not changed files. Page 1 returns up to 300
-    // changed files for the ENTIRE comparison, even with per_page=1. Later pages
-    // omit files. revisionCandidates rejects a missing list or length >= 300.
-    // https://docs.github.com/en/rest/commits/commits#compare-two-commits
-    async getRevisionComparison(from, to) {
-      if (![from, to].every(s => /^[0-9a-f]{40}$/.test(s ?? ''))) throw new Error('invalid revision comparison SHA');
-      return call('GET', `/repos/${target}/compare/${from}...${to}?per_page=1&page=1`);
-    },
-    async readRecords() {
-      const records = [];
-      for (let page = 1; page <= 100; page += 1) {
-        const comments = await call('GET', `/repos/${target}/issues/${prNumber}/comments?per_page=100&page=${page}`);
-        if (!Array.isArray(comments)) throw new Error('GitHub issue comments response was not an array');
-        records.push(...comments.map(record));
-        if (comments.length < 100) return records;
-      }
-      throw new Error('Pull request comment pagination exceeded the safety limit');
-    },
-    async getComment(id) { return record(await call('GET', `/repos/${target}/issues/comments/${id}`)); },
-    async createComment(body) { return String((await call('POST', `/repos/${target}/issues/${prNumber}/comments`, { body })).id); },
-    async patchComment(id, body) { await call('PATCH', `/repos/${target}/issues/comments/${id}`, { body }); },
-    postStatus(headSha, status) { return postCommitStatus({ env: { ...env, STATUS_TOKEN: statusToken }, fetchImpl, target, headSha, status }); },
   };
 }
 

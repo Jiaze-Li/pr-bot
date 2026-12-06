@@ -1,0 +1,258 @@
+{
+  "schema_version": 3,
+  "cases": [
+    {
+      "name": "v3_full_ready",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "READY",
+          "reason": "review concluded; no unresolved blocking findings",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 5,
+            "skipped_files": 1
+          },
+          "review": { "kind": "full" },
+          "batches": { "total": 1, "usable": 1, "partial": 0, "failed": 0 },
+          "coverage": {
+            "kind": "full",
+            "files_total": 4,
+            "files_assigned": 4,
+            "files_unassigned": 0,
+            "files_failed": 0,
+            "bytes_total": 12000,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": [],
+            "not_examined_paths": []
+          },
+          "execution": { "elapsed_seconds": 42, "warnings": [] },
+          "evidence": { "status": "used", "sha256": "5555555555555555555555555555555555555555555555555555555555555555" },
+          "findings": [],
+          "run_id": "1001",
+          "updated_at": "2026-12-06T00:00:00Z"
+        }
+      },
+      "expected": { "decision": "READY", "fatal": false }
+    },
+    {
+      "name": "v3_partial_ready_with_failed_and_partial_batches",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "READY",
+          "reason": "partial review concluded; no unresolved blocking findings",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 120,
+            "skipped_files": 0
+          },
+          "review": { "kind": "full" },
+          "batches": { "total": 8, "usable": 7, "partial": 1, "failed": 1 },
+          "coverage": {
+            "kind": "partial",
+            "files_total": 120,
+            "files_assigned": 30,
+            "files_unassigned": 84,
+            "files_failed": 6,
+            "bytes_total": 900000,
+            "bytes_unassigned": 512000,
+            "unassigned_paths": ["src/big/a.js"],
+            "failed_paths": ["src/c.js"],
+            "not_examined_paths": ["src/b.js"]
+          },
+          "execution": {
+            "elapsed_seconds": 293,
+            "warnings": [
+              { "code": "malformed_output", "count": 1, "detail": "DeepSeek batch 1: missing findings" },
+              { "code": "fallback_used", "count": 1, "detail": "Gemini" },
+              { "code": "batch_failed", "count": 1, "detail": "batch 3" }
+            ]
+          },
+          "evidence": { "status": "absent" },
+          "findings": [
+            {
+              "id": "F001",
+              "severity": "P2",
+              "title": "Retry drops the last item",
+              "path": "src/a.js",
+              "failure_path": "batch of 1 -> loop exits early -> item lost",
+              "verification": "FIXED",
+              "checked_head_sha": "1111111111111111111111111111111111111111",
+              "note": "loop bound now inclusive"
+            }
+          ],
+          "run_id": "1002",
+          "updated_at": "2026-12-06T00:05:00Z"
+        }
+      },
+      "expected": { "decision": "READY", "fatal": false }
+    },
+    {
+      "name": "f001_contradictory_full_with_failed_batch_fatal",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "READY",
+          "reason": "contradictory",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 10,
+            "skipped_files": 0
+          },
+          "review": { "kind": "full" },
+          "batches": { "total": 2, "usable": 1, "partial": 0, "failed": 1 },
+          "coverage": {
+            "kind": "full",
+            "files_total": 10,
+            "files_assigned": 5,
+            "files_unassigned": 0,
+            "files_failed": 5,
+            "bytes_total": 10000,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": ["src/c.js"],
+            "not_examined_paths": []
+          },
+          "execution": { "elapsed_seconds": 60, "warnings": [] },
+          "evidence": { "status": "absent" },
+          "findings": [],
+          "run_id": "1003",
+          "updated_at": "2026-12-06T00:05:00Z"
+        }
+      },
+      "expected": { "decision": "WAIT", "fatal": true }
+    },
+    {
+      "name": "v3_incremental_changes_requested",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "currentHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "status": "CHANGES_REQUESTED",
+          "reason": "1 unresolved blocking finding(s)",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 5,
+            "skipped_files": 0
+          },
+          "review": { "kind": "incremental", "from_sha": "1111111111111111111111111111111111111111" },
+          "batches": { "total": 1, "usable": 1, "partial": 0, "failed": 0 },
+          "coverage": {
+            "kind": "full",
+            "files_total": 1,
+            "files_assigned": 1,
+            "files_unassigned": 0,
+            "files_failed": 0,
+            "bytes_total": 1200,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": [],
+            "not_examined_paths": []
+          },
+          "execution": { "elapsed_seconds": 35, "warnings": [] },
+          "evidence": { "status": "stale" },
+          "findings": [
+            {
+              "id": "F001",
+              "severity": "P1",
+              "title": "Auth check bypassed",
+              "path": "src/auth.js",
+              "failure_path": "missing guard -> unauthenticated write",
+              "verification": "OPEN",
+              "checked_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          ],
+          "run_id": "1004",
+          "updated_at": "2026-12-06T00:06:00Z"
+        }
+      },
+      "expected": { "decision": "CHANGES_REQUESTED", "fatal": false }
+    },
+    {
+      "name": "v3_stopped_findings_overflow",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "STOPPED",
+          "stop_code": "findings_overflow",
+          "omitted_blockers": 2,
+          "reason": "findings_overflow: >40 P0-P2 blockers",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 5,
+            "skipped_files": 0
+          },
+          "review": { "kind": "full" },
+          "batches": { "total": 1, "usable": 0, "partial": 0, "failed": 0 },
+          "execution": { "elapsed_seconds": 10, "warnings": [] },
+          "evidence": { "status": "absent" },
+          "findings": [],
+          "run_id": "1005",
+          "updated_at": "2026-12-06T00:07:00Z"
+        }
+      },
+      "expected": { "decision": "STOPPED", "fatal": false, "stop_code": "findings_overflow" }
+    }
+  ]
+}
