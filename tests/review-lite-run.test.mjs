@@ -354,11 +354,15 @@ test('real context loader and createLiteProvider integration', async () => {
   const safeDir = path.join(dir, 'safe-target');
   fs.mkdirSync(ctxDir, { recursive: true });
   fs.mkdirSync(safeDir, { recursive: true });
+  fs.writeFileSync(path.join(ctxDir, 'pr.json'), JSON.stringify({ headRefOid: H1 }));
+  fs.writeFileSync(path.join(ctxDir, 'merge-base.txt'), `${BASE}\n`);
   fs.writeFileSync(path.join(ctxDir, 'changed-files.txt'), 'a.js\n');
   fs.writeFileSync(path.join(ctxDir, 'pr.diff'), makeDiff('a.js', ['+1']));
   fs.writeFileSync(path.join(ctxDir, 'ignore-patterns.txt'), '*.lock\n');
   const ctx = loadLiteContext({ contextRoot: ctxDir });
   assert.deepEqual(ctx.changedFiles, ['a.js']);
+  assert.equal(ctx.headSha, H1);
+  assert.equal(ctx.mergeBase, BASE);
 
   const prov = await createLiteProvider({
     env: { REVIEW_CONTEXT_DIR: ctxDir, SAFE_REPO_DIR: safeDir, REVIEW_PROVIDER: 'deepseek', REVIEW_FALLBACK_PROVIDER: 'gemini' },
@@ -369,5 +373,78 @@ test('real context loader and createLiteProvider integration', async () => {
   prov.preflight();
   const out = await prov.run({ prompt: 'hi', ignore: [] });
   assert.equal(out.ok, true);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('stale snapshot vs new HEAD never publishes READY', async () => {
+  const livePr = { state: 'open', draft: false, head_sha: H2, base_sha: BASE, title: 'T', body: 'B' };
+  const gh = makeMockGithub({ pr: livePr });
+  const res = await runLiteReview({
+    env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: '30', HEAD_SHA: H1 },
+    github: gh,
+    provider: { limits: { maxTurns: 14 }, name: 'deepseek', fallbackName: null, canFallback: false, run: () => { throw new Error('must not call model'); } },
+    scopePollMs: 0,
+    loadCtx: () => ({ headSha: H1, mergeBase: BASE, changedFiles: ['a.js'], diffText: makeDiff('a.js', ['+1']), ignoreText: '' }),
+  });
+  assert.equal(res.state.status, 'STOPPED');
+  assert.equal(res.state.stop_code, 'scope_changed');
+  assert.equal(gh.statuses.at(-1)?.state, 'error');
+});
+
+test('missing required context fails explicitly instead of returning empty READY', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lite-missing-'));
+  const ctxDir = path.join(dir, '.review-context');
+  fs.mkdirSync(ctxDir, { recursive: true });
+  assert.throws(() => loadLiteContext({ contextRoot: ctxDir }), /ENOENT|missing/);
+  fs.writeFileSync(path.join(ctxDir, 'pr.json'), JSON.stringify({ headRefOid: H1 }));
+  fs.writeFileSync(path.join(ctxDir, 'merge-base.txt'), 'not-a-sha\n');
+  assert.throws(() => loadLiteContext({ contextRoot: ctxDir }), /merge-base/);
+
+  const gh = makeMockGithub({ pr: { state: 'open', draft: false, head_sha: H1, base_sha: BASE, title: 'T', body: 'B' } });
+  await assert.rejects(
+    () => runLiteReview({
+      env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: '31' },
+      github: gh, provider: { limits: { maxTurns: 14 }, name: 'deepseek', fallbackName: null, canFallback: false },
+      scopePollMs: 0, loadCtx: () => loadLiteContext({ contextRoot: ctxDir }),
+    }),
+    /merge-base/,
+  );
+  assert.equal(gh.statuses.at(-1)?.state, 'error');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('real context path triggers incremental review when revision-range and revision.diff are eligible', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lite-inc-'));
+  const ctxDir = path.join(dir, '.review-context');
+  fs.mkdirSync(ctxDir, { recursive: true });
+  fs.writeFileSync(path.join(ctxDir, 'pr.json'), JSON.stringify({ headRefOid: H2 }));
+  fs.writeFileSync(path.join(ctxDir, 'merge-base.txt'), `${BASE}\n`);
+  fs.writeFileSync(path.join(ctxDir, 'changed-files.txt'), 'a.js\nb.js\n');
+  fs.writeFileSync(path.join(ctxDir, 'pr.diff'), makeDiff('a.js', ['+1', '+2']) + makeDiff('b.js', ['+1']));
+  fs.writeFileSync(path.join(ctxDir, 'revision-range.txt'), `${H1} ${H2}\n`);
+  fs.writeFileSync(path.join(ctxDir, 'revision.diff'), makeDiff('a.js', ['+2']));
+
+  const pr = { state: 'open', draft: false, head_sha: H2, base_sha: BASE, title: 'T', body: 'B' };
+  const { requirements_sha256 } = (await import('../scripts/review-lite-contract.mjs')).extractRequirementsAndEvidence(pr, H1);
+  const priorFullReady = {
+    schema_version: 3, repo: 'owner/repo', pr_number: 123, head_sha: H1, status: 'READY', reason: 'ok',
+    scope: { merge_base_sha: BASE, requirements_sha256, requirements_truncated: false, files_sha256: '4'.repeat(64), total_files: 2, skipped_files: 0 },
+    review: { kind: 'full' }, batches: { total: 1, usable: 1, partial: 0, failed: 0 },
+    coverage: { kind: 'full', files_total: 2, files_assigned: 2, files_unassigned: 0, files_failed: 0, bytes_total: 200, bytes_unassigned: 0, unassigned_paths: [], failed_paths: [], not_examined_paths: [] },
+    execution: { elapsed_seconds: 10, warnings: [] }, evidence: { status: 'absent' }, findings: [], run_id: '40', updated_at: '2026-12-06T00:00:00Z',
+  };
+  const gh = makeMockGithub({ pr, comments: [{ id: '1', type: 'Bot', login: 'jiaze-claude-review-bot[bot]', body: `${MARKER}\n\`\`\`json\n${JSON.stringify(priorFullReady)}\n\`\`\`\n` }] });
+  const res = await runLiteReview({
+    env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: '41', HEAD_SHA: H2 },
+    github: gh,
+    provider: { limits: { maxTurns: 14 }, name: 'deepseek', fallbackName: null, canFallback: false, async run() { return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: true }, meta: { provider: 'deepseek' } }; } },
+    scopePollMs: 0,
+    loadCtx: () => loadLiteContext({ contextRoot: ctxDir }),
+  });
+  assert.equal(res.state.status, 'READY');
+  assert.equal(res.state.review.kind, 'incremental');
+  assert.equal(res.state.review.from_sha, H1);
+  assert.equal(res.state.coverage.files_total, 1);
+  assert.equal(res.state.coverage.files_assigned, 1);
   fs.rmSync(dir, { recursive: true, force: true });
 });

@@ -57,15 +57,32 @@ export function selectReviewEngine({ repo, prNumber, targets = '', comments = []
   return { engine: 'legacy', reason: read.reason ?? read.kind };
 }
 
-export function loadLiteContext({ contextRoot, readFile = (name) => { try { return fs.readFileSync(path.join(contextRoot, name), 'utf8'); } catch { return ''; } } }) {
-  const changedFiles = readFile('changed-files.txt').split('\n').filter(Boolean).map(decodeGitPath);
-  const diffText = readFile('pr.diff');
-  const ignoreText = readFile('ignore-patterns.txt');
-  let deltaChunks = null;
-  const revRange = readFile('revision-range.txt').trim();
-  const revDiff = readFile('revision.diff');
-  if (revRange && revDiff) deltaChunks = splitDiffByFile(revDiff);
-  return { changedFiles, diffText, ignoreText, deltaChunks };
+export function loadLiteContext({ contextRoot, readFile = null }) {
+  const readReq = (name) => {
+    if (readFile) {
+      const val = readFile(name, true);
+      if (typeof val !== 'string') throw new Error(`missing required context file: ${name}`);
+      return val;
+    }
+    return fs.readFileSync(path.join(contextRoot, name), 'utf8');
+  };
+  const readOpt = (name) => {
+    if (readFile) return readFile(name, false) ?? '';
+    try { return fs.readFileSync(path.join(contextRoot, name), 'utf8'); } catch { return ''; }
+  };
+  const prMeta = JSON.parse(readReq('pr.json'));
+  const contextHead = prMeta?.headRefOid ?? prMeta?.head_sha ?? '';
+  if (!/^[0-9a-f]{40}$/.test(contextHead)) throw new Error('review context pr.json has no valid head SHA');
+  const mergeBase = readReq('merge-base.txt').trim();
+  if (!/^[0-9a-f]{40}$/.test(mergeBase)) throw new Error('review context has no valid merge-base SHA');
+  const changedFiles = readReq('changed-files.txt').split('\n').filter(Boolean).map(decodeGitPath);
+  const diffText = readReq('pr.diff');
+  const ignoreText = readOpt('ignore-patterns.txt');
+  let revisionDelta = null;
+  const revRange = /^([0-9a-f]{40}) ([0-9a-f]{40})$/.exec(readOpt('revision-range.txt').trim());
+  const revDiff = readOpt('revision.diff');
+  if (revRange && revDiff) revisionDelta = { fromSha: revRange[1], toSha: revRange[2], chunks: splitDiffByFile(revDiff) };
+  return { headSha: contextHead, mergeBase, changedFiles, diffText, ignoreText, revisionDelta };
 }
 
 export function buildLitePrompt({ repo, prNumber, headSha, reviewKind, fromSha = null, requirementsText, evidenceText = '', changedFiles = [], assignedPaths = [], diffText = '', blockers = [], maxTurns = 14 }) {
@@ -171,7 +188,28 @@ export async function runLiteReview({
     return { action: 'reuse', state: existingState };
   }
 
-  const ctx = loadCtx();
+  let ctx;
+  try {
+    ctx = loadCtx();
+  } catch (error) {
+    if (!noPublish) {
+      try { await github.postStatus(headSha, { state: 'error', description: `Review not started: ${error.message}`.slice(0, 140) }); } catch { /* best effort */ }
+    }
+    throw error;
+  }
+  if ((env.HEAD_SHA && env.HEAD_SHA !== headSha) || (ctx.headSha && ctx.headSha !== headSha) || (ctx.mergeBase && ctx.mergeBase !== mergeBaseSha)) {
+    const staleState = {
+      schema_version: SCHEMA_VERSION_V3, repo, pr_number: prNumber, head_sha: headSha,
+      status: 'STOPPED', stop_code: 'scope_changed', reason: 'review context snapshot does not match current PR HEAD or merge base',
+      scope: existingState?.scope ?? { merge_base_sha: mergeBaseSha, requirements_sha256: req.requirements_sha256, requirements_truncated: req.requirements_truncated, files_sha256: sha256('[]'), total_files: 0, skipped_files: 0 },
+      review: { kind: 'full' }, batches: { total: 0, usable: 0, partial: 0, failed: 0 },
+      execution: { elapsed_seconds: 0, warnings: [] }, evidence: req.evidence,
+      findings: (existingState?.findings ?? []).filter((f) => f.severity !== 'P3'),
+      run_id: runId, updated_at: new Date(now()).toISOString(),
+    };
+    await writeState(staleState);
+    return { action: 'stopped', state: staleState };
+  }
   const ignorePatterns = [...DEFAULT_IGNORE, ...parseIgnorePatterns(ctx.ignoreText ?? '')];
   const allChanged = [...new Set(ctx.changedFiles ?? [])];
   const reviewableFiles = allChanged.filter((f) => !matchesIgnore(f, ignorePatterns));
@@ -188,9 +226,11 @@ export async function runLiteReview({
   const priorFindings = existingState?.findings ?? [];
   const openBlockers = priorFindings.filter(isBlockingV3);
   const blockerPaths = new Set(openBlockers.map((b) => b.path));
-  const incCheck = priorIncremental ? selectIncrementalScope({
+  const derivedInc = priorIncremental ?? (ctx.revisionDelta && existingState?.head_sha === ctx.revisionDelta.fromSha && ctx.revisionDelta.toSha === headSha
+    ? { isAncestor: true, deltaChunks: ctx.revisionDelta.chunks } : null);
+  const incCheck = derivedInc ? selectIncrementalScope({
     priorState: existingState, mergeBaseSha, requirementsSha256: req.requirements_sha256, requirementsTruncated: req.requirements_truncated,
-    isAncestor: priorIncremental.isAncestor, deltaChunks: priorIncremental.deltaChunks, fullDiffPaths, deltaError: priorIncremental.deltaError,
+    isAncestor: derivedInc.isAncestor, deltaChunks: derivedInc.deltaChunks, fullDiffPaths, deltaError: derivedInc.deltaError,
   }) : { kind: 'full' };
 
   const reviewKind = incCheck.kind; const fromSha = incCheck.from_sha;
