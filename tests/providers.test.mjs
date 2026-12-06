@@ -105,6 +105,7 @@ test('DeepSeek: multi-turn tool calling with thinking mode echoes reasoning_cont
 
   assert.equal(outcome.meta.provider, 'deepseek');
   assert.equal(outcome.meta.num_turns, 2);
+  assert.equal(outcome.meta.exploration_stop_reason, 'voluntary');
   assert.equal(outcome.meta.tool_calls, 1);
   assert.equal(outcome.meta.input_tokens, 300);
   assert.equal(outcome.meta.output_tokens, 70);
@@ -365,6 +366,7 @@ test('Gemini: functionCall turns are executed through the gateway and the model 
 
   assert.equal(outcome.meta.provider, 'gemini');
   assert.equal(outcome.meta.num_turns, 2);
+  assert.equal(outcome.meta.exploration_stop_reason, 'voluntary');
   assert.equal(outcome.meta.tool_calls, 1);
   assert.equal(outcome.meta.input_tokens, 250);
   assert.equal(outcome.meta.output_tokens, 50);
@@ -452,6 +454,7 @@ test('both providers reserve the final turn when exploration keeps requesting to
   assert.equal(ds.ok, true, ds.error);
   assert.deepEqual(ds.structured, partial);
   assert.equal(ds.meta.num_turns, 3);
+  assert.equal(ds.meta.exploration_stop_reason, 'turn_limit');
   assert.equal(dsGateway.calls.length, 2);
   assert.equal(dsFetch.calls.length, 3);
   const dsFinal = dsFetch.calls.at(-1).body;
@@ -473,6 +476,7 @@ test('both providers reserve the final turn when exploration keeps requesting to
   assert.equal(gm.ok, true, gm.error);
   assert.deepEqual(gm.structured, partial);
   assert.equal(gm.meta.num_turns, 3);
+  assert.equal(gm.meta.exploration_stop_reason, 'turn_limit');
   assert.equal(gm.meta.used_response_json_schema, true);
   assert.equal(gmGateway.calls.length, 2);
   assert.equal(gmFetch.calls.length, 3);
