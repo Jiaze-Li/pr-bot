@@ -33,7 +33,10 @@ test('pinned v3 contract fixtures match expected consumer decisions', () => {
   const fixture = JSON.parse(fs.readFileSync(path.resolve('tests/fixtures/review-contract.json'), 'utf8'));
   for (const c of fixture.cases) {
     const res = evaluateV3Comment({
-      ...c.input, authorLogin: BOT_LOGIN, authorType: 'Bot', body: wrapComment(c.input.state),
+      ...c.input,
+      authorLogin: c.input.authorLogin ?? BOT_LOGIN,
+      authorType: c.input.authorType ?? 'Bot',
+      body: c.input.body ?? wrapComment(c.input.state),
     });
     assert.equal(res.decision, c.expected.decision, c.name);
     assert.equal(res.fatal, c.expected.fatal, c.name);

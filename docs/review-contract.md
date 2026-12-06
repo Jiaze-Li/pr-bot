@@ -66,5 +66,5 @@ Decision is one of `READY | CHANGES_REQUESTED | STOPPED | WAIT`. `WAIT` is a dis
 
 - Non-draft PRs only. One workflow run executes up to 8 risk-ordered batches (`MAX_EXECUTIONS = 16` including fallback) within a 30-minute wall-clock cap; there is no cross-workflow continuation.
 - Earlier open blockers are re-verified on the new HEAD (`FIXED`, `STILL_OPEN`, `REFUTED`, or `UNVERIFIED` on omitted/failed paths).
-- Requirement digest covers PR title and body with only `<!-- pr-bot:report:begin -->...<!-- pr-bot:report:end -->` stripped (bounded to 8,000 chars). Optional verification evidence inside `<!-- pr-bot:verification:begin head=<sha> -->...<!-- pr-bot:verification:end -->` is passed as an untrusted lead when `head` matches the current HEAD and size <= 4,000 chars.
+- Requirement digest hashes the untruncated PR title and body with only `<!-- pr-bot:report:begin -->...<!-- pr-bot:report:end -->` stripped (the model prompt text is bounded to 8,000 chars). Optional verification evidence inside `<!-- pr-bot:verification:begin head=<sha> -->...<!-- pr-bot:verification:end -->` is passed as an untrusted lead when `head` matches the current HEAD and size <= 4,000 chars.
 - Any legacy v2 record is rejected rather than silently discarded and requires manual cleanup.

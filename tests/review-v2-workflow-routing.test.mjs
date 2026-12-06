@@ -425,6 +425,13 @@ test('run rejects unsafe legacy v2 state before model call or write', async () =
   assert.equal(github.state.patched, 0);
 });
 
+test('unknown CLI mode fails explicitly instead of running a paid review', async () => {
+  await assert.rejects(
+    () => routeReviewCommand({ mode: 'continue', env: { TARGET_REPO: REPO, PR_NUMBER: String(PR_NUM), HEAD_SHA: HEAD_1 }, github: makeGithub() }),
+    /Unknown review mode: continue/,
+  );
+});
+
 test('workflow YAML wires single-entry v3 review and failure/cancellation abort without continuation', () => {
   const yml = fs.readFileSync('.github/workflows/review.yml', 'utf8');
   assert.doesNotMatch(yml, /REVIEW_LITE_TARGETS|REVIEW_ENGINE|continuation/);

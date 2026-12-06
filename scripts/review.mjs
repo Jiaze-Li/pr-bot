@@ -22,6 +22,7 @@ export async function routeReviewCommand({
     const reason = env.WORKFLOW_OUTCOME === 'cancelled' ? 'workflow cancelled' : 'workflow failed before completion';
     return abortLiteReview({ env, github, reason, now, log });
   }
+  if (mode !== 'run') throw new Error(`Unknown review mode: ${mode}`);
   const provider = await createLiteProv({ env });
   return runLiteReview({
     env, github, provider, loadCtx: loadLiteCtx ?? (() => loadLiteContext({ contextRoot: provider.contextRoot })), now, log,
@@ -52,7 +53,7 @@ async function main() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((error) => {
-    console.error(`::error::${error.message}`);
+    console.error(error.message);
     process.exitCode = 1;
   });
 }

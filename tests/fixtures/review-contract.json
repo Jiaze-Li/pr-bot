@@ -348,6 +348,476 @@
         "fatal": false,
         "stop_code": "findings_overflow"
       }
+    },
+    {
+      "name": "untrusted_forged_user_author_rejected",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "authorLogin": "mallory",
+        "authorType": "User",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "READY",
+          "reason": "forged",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 5,
+            "skipped_files": 0
+          },
+          "review": {
+            "kind": "full"
+          },
+          "batches": {
+            "total": 1,
+            "usable": 1,
+            "partial": 0,
+            "failed": 0
+          },
+          "coverage": {
+            "kind": "full",
+            "files_total": 4,
+            "files_assigned": 4,
+            "files_unassigned": 0,
+            "files_failed": 0,
+            "bytes_total": 12000,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": [],
+            "not_examined_paths": []
+          },
+          "execution": {
+            "elapsed_seconds": 1,
+            "warnings": []
+          },
+          "evidence": {
+            "status": "absent"
+          },
+          "findings": [],
+          "run_id": "1006",
+          "updated_at": "2026-12-06T00:08:00Z"
+        }
+      },
+      "expected": {
+        "decision": "WAIT",
+        "fatal": false
+      }
+    },
+    {
+      "name": "untrusted_bot_named_user_type_rejected",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "authorLogin": "jiaze-claude-review-bot[bot]",
+        "authorType": "User",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "READY",
+          "reason": "spoofed type",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 5,
+            "skipped_files": 0
+          },
+          "review": {
+            "kind": "full"
+          },
+          "batches": {
+            "total": 1,
+            "usable": 1,
+            "partial": 0,
+            "failed": 0
+          },
+          "coverage": {
+            "kind": "full",
+            "files_total": 4,
+            "files_assigned": 4,
+            "files_unassigned": 0,
+            "files_failed": 0,
+            "bytes_total": 12000,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": [],
+            "not_examined_paths": []
+          },
+          "execution": {
+            "elapsed_seconds": 1,
+            "warnings": []
+          },
+          "evidence": {
+            "status": "absent"
+          },
+          "findings": [],
+          "run_id": "1007",
+          "updated_at": "2026-12-06T00:08:00Z"
+        }
+      },
+      "expected": {
+        "decision": "WAIT",
+        "fatal": false
+      }
+    },
+    {
+      "name": "stale_head_sha_ignored",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "currentHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "READY",
+          "reason": "old head",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 5,
+            "skipped_files": 0
+          },
+          "review": {
+            "kind": "full"
+          },
+          "batches": {
+            "total": 1,
+            "usable": 1,
+            "partial": 0,
+            "failed": 0
+          },
+          "coverage": {
+            "kind": "full",
+            "files_total": 4,
+            "files_assigned": 4,
+            "files_unassigned": 0,
+            "files_failed": 0,
+            "bytes_total": 12000,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": [],
+            "not_examined_paths": []
+          },
+          "execution": {
+            "elapsed_seconds": 1,
+            "warnings": []
+          },
+          "evidence": {
+            "status": "absent"
+          },
+          "findings": [],
+          "run_id": "1008",
+          "updated_at": "2026-12-06T00:08:00Z"
+        }
+      },
+      "expected": {
+        "decision": "WAIT",
+        "fatal": false
+      }
+    },
+    {
+      "name": "wrong_repo_ignored",
+      "input": {
+        "repo": "other/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "READY",
+          "reason": "wrong repo",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 5,
+            "skipped_files": 0
+          },
+          "review": {
+            "kind": "full"
+          },
+          "batches": {
+            "total": 1,
+            "usable": 1,
+            "partial": 0,
+            "failed": 0
+          },
+          "coverage": {
+            "kind": "full",
+            "files_total": 4,
+            "files_assigned": 4,
+            "files_unassigned": 0,
+            "files_failed": 0,
+            "bytes_total": 12000,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": [],
+            "not_examined_paths": []
+          },
+          "execution": {
+            "elapsed_seconds": 1,
+            "warnings": []
+          },
+          "evidence": {
+            "status": "absent"
+          },
+          "findings": [],
+          "run_id": "1009",
+          "updated_at": "2026-12-06T00:08:00Z"
+        }
+      },
+      "expected": {
+        "decision": "WAIT",
+        "fatal": false
+      }
+    },
+    {
+      "name": "wrong_pr_number_ignored",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 999,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "READY",
+          "reason": "wrong pr",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 5,
+            "skipped_files": 0
+          },
+          "review": {
+            "kind": "full"
+          },
+          "batches": {
+            "total": 1,
+            "usable": 1,
+            "partial": 0,
+            "failed": 0
+          },
+          "coverage": {
+            "kind": "full",
+            "files_total": 4,
+            "files_assigned": 4,
+            "files_unassigned": 0,
+            "files_failed": 0,
+            "bytes_total": 12000,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": [],
+            "not_examined_paths": []
+          },
+          "execution": {
+            "elapsed_seconds": 1,
+            "warnings": []
+          },
+          "evidence": {
+            "status": "absent"
+          },
+          "findings": [],
+          "run_id": "1010",
+          "updated_at": "2026-12-06T00:08:00Z"
+        }
+      },
+      "expected": {
+        "decision": "WAIT",
+        "fatal": false
+      }
+    },
+    {
+      "name": "stale_merge_base_ignored",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "READY",
+          "reason": "old merge base",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 5,
+            "skipped_files": 0
+          },
+          "review": {
+            "kind": "full"
+          },
+          "batches": {
+            "total": 1,
+            "usable": 1,
+            "partial": 0,
+            "failed": 0
+          },
+          "coverage": {
+            "kind": "full",
+            "files_total": 4,
+            "files_assigned": 4,
+            "files_unassigned": 0,
+            "files_failed": 0,
+            "bytes_total": 12000,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": [],
+            "not_examined_paths": []
+          },
+          "execution": {
+            "elapsed_seconds": 1,
+            "warnings": []
+          },
+          "evidence": {
+            "status": "absent"
+          },
+          "findings": [],
+          "run_id": "1011",
+          "updated_at": "2026-12-06T00:08:00Z"
+        }
+      },
+      "expected": {
+        "decision": "WAIT",
+        "fatal": false
+      }
+    },
+    {
+      "name": "stale_requirements_digest_ignored",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "4444444444444444444444444444444444444444444444444444444444444444",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "READY",
+          "reason": "old requirements",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 5,
+            "skipped_files": 0
+          },
+          "review": {
+            "kind": "full"
+          },
+          "batches": {
+            "total": 1,
+            "usable": 1,
+            "partial": 0,
+            "failed": 0
+          },
+          "coverage": {
+            "kind": "full",
+            "files_total": 4,
+            "files_assigned": 4,
+            "files_unassigned": 0,
+            "files_failed": 0,
+            "bytes_total": 12000,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": [],
+            "not_examined_paths": []
+          },
+          "execution": {
+            "elapsed_seconds": 1,
+            "warnings": []
+          },
+          "evidence": {
+            "status": "absent"
+          },
+          "findings": [],
+          "run_id": "1012",
+          "updated_at": "2026-12-06T00:08:00Z"
+        }
+      },
+      "expected": {
+        "decision": "WAIT",
+        "fatal": false
+      }
+    },
+    {
+      "name": "corrupted_json_comment_ignored",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "body": "<!-- agent-delivery:v1 -->\n```json\n{not-valid-json\n```\n"
+      },
+      "expected": {
+        "decision": "WAIT",
+        "fatal": false
+      }
+    },
+    {
+      "name": "legacy_v2_state_rejected_by_v3_consumer",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "body": "<!-- agent-delivery:v1 -->\n```json\n{\"schema_version\":2,\"repo\":\"owner/repo\",\"pr_number\":123,\"head_sha\":\"1111111111111111111111111111111111111111\",\"status\":\"READY\",\"reason\":\"legacy v2\"}\n```\n"
+      },
+      "expected": {
+        "decision": "WAIT",
+        "fatal": false
+      }
     }
   ]
 }

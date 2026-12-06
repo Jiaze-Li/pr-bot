@@ -527,3 +527,31 @@ test('F001/F002/F003 regressions: unstarted batches, split-file failed batch, an
     review: { kind: 'full' }, ...cov3, execution: { elapsed_seconds: 5, warnings: [] }, evidence: { status: 'absent' }, findings: [], run_id: '1', updated_at: '2026-12-06T00:00:00Z',
   }), null);
 });
+
+test('runLiteReview executes multiple batches concurrently when parallelism > 1', async () => {
+  const pr = { state: 'open', draft: false, head_sha: H1, base_sha: BASE, title: 'Multi', body: 'Parallel' };
+  const gh = makeMockGithub({ pr });
+  const files = Array.from({ length: 12 }, (_, i) => `src/f${String(i).padStart(2, '0')}.js`);
+  const diffText = files.map((f) => makeDiff(f, ['+export const x = 1;'])).join('');
+  let active = 0;
+  let maxActive = 0;
+  const provider = {
+    limits: { maxTurns: 14 }, name: 'deepseek', fallbackName: null, canFallback: false,
+    async run() {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((r) => setTimeout(r, 20));
+      active -= 1;
+      return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: true }, meta: { provider: 'deepseek' } };
+    },
+  };
+  const res = await runLiteReview({
+    env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: 'par-1' },
+    github: gh, provider, scopePollMs: 0, parallelism: 2, log: () => {},
+    loadCtx: () => ({ changedFiles: files, diffText, ignoreText: '' }),
+  });
+  assert.equal(res.state.status, 'READY');
+  assert.equal(res.state.batches.total, 2);
+  assert.equal(res.state.batches.usable, 2);
+  assert.equal(maxActive, 2);
+});

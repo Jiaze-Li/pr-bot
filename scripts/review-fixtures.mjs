@@ -129,6 +129,129 @@ export function buildFixtures() {
       },
       expected: { decision: 'STOPPED', fatal: false, stop_code: 'findings_overflow' },
     },
+    {
+      name: 'untrusted_forged_user_author_rejected',
+      input: {
+        repo: 'owner/repo', prNumber: 123, localHead: H1, currentHead: H1, currentMergeBase: H2, currentRequirementsSha256: S3,
+        authorLogin: 'mallory', authorType: 'User',
+        state: {
+          schema_version: SCHEMA_VERSION_V3, repo: 'owner/repo', pr_number: 123, head_sha: H1,
+          status: 'READY', reason: 'forged',
+          scope: baseScope(), review: { kind: 'full' },
+          batches: { total: 1, usable: 1, partial: 0, failed: 0 }, coverage: baseCoverage(),
+          execution: { elapsed_seconds: 1, warnings: [] },
+          evidence: { status: 'absent' }, findings: [], run_id: '1006', updated_at: '2026-12-06T00:08:00Z',
+        },
+      },
+      expected: { decision: 'WAIT', fatal: false },
+    },
+    {
+      name: 'untrusted_bot_named_user_type_rejected',
+      input: {
+        repo: 'owner/repo', prNumber: 123, localHead: H1, currentHead: H1, currentMergeBase: H2, currentRequirementsSha256: S3,
+        authorLogin: BOT_LOGIN, authorType: 'User',
+        state: {
+          schema_version: SCHEMA_VERSION_V3, repo: 'owner/repo', pr_number: 123, head_sha: H1,
+          status: 'READY', reason: 'spoofed type',
+          scope: baseScope(), review: { kind: 'full' },
+          batches: { total: 1, usable: 1, partial: 0, failed: 0 }, coverage: baseCoverage(),
+          execution: { elapsed_seconds: 1, warnings: [] },
+          evidence: { status: 'absent' }, findings: [], run_id: '1007', updated_at: '2026-12-06T00:08:00Z',
+        },
+      },
+      expected: { decision: 'WAIT', fatal: false },
+    },
+    {
+      name: 'stale_head_sha_ignored',
+      input: {
+        repo: 'owner/repo', prNumber: 123, localHead: HA, currentHead: HA, currentMergeBase: H2, currentRequirementsSha256: S3,
+        state: {
+          schema_version: SCHEMA_VERSION_V3, repo: 'owner/repo', pr_number: 123, head_sha: H1,
+          status: 'READY', reason: 'old head',
+          scope: baseScope(), review: { kind: 'full' },
+          batches: { total: 1, usable: 1, partial: 0, failed: 0 }, coverage: baseCoverage(),
+          execution: { elapsed_seconds: 1, warnings: [] },
+          evidence: { status: 'absent' }, findings: [], run_id: '1008', updated_at: '2026-12-06T00:08:00Z',
+        },
+      },
+      expected: { decision: 'WAIT', fatal: false },
+    },
+    {
+      name: 'wrong_repo_ignored',
+      input: {
+        repo: 'other/repo', prNumber: 123, localHead: H1, currentHead: H1, currentMergeBase: H2, currentRequirementsSha256: S3,
+        state: {
+          schema_version: SCHEMA_VERSION_V3, repo: 'owner/repo', pr_number: 123, head_sha: H1,
+          status: 'READY', reason: 'wrong repo',
+          scope: baseScope(), review: { kind: 'full' },
+          batches: { total: 1, usable: 1, partial: 0, failed: 0 }, coverage: baseCoverage(),
+          execution: { elapsed_seconds: 1, warnings: [] },
+          evidence: { status: 'absent' }, findings: [], run_id: '1009', updated_at: '2026-12-06T00:08:00Z',
+        },
+      },
+      expected: { decision: 'WAIT', fatal: false },
+    },
+    {
+      name: 'wrong_pr_number_ignored',
+      input: {
+        repo: 'owner/repo', prNumber: 999, localHead: H1, currentHead: H1, currentMergeBase: H2, currentRequirementsSha256: S3,
+        state: {
+          schema_version: SCHEMA_VERSION_V3, repo: 'owner/repo', pr_number: 123, head_sha: H1,
+          status: 'READY', reason: 'wrong pr',
+          scope: baseScope(), review: { kind: 'full' },
+          batches: { total: 1, usable: 1, partial: 0, failed: 0 }, coverage: baseCoverage(),
+          execution: { elapsed_seconds: 1, warnings: [] },
+          evidence: { status: 'absent' }, findings: [], run_id: '1010', updated_at: '2026-12-06T00:08:00Z',
+        },
+      },
+      expected: { decision: 'WAIT', fatal: false },
+    },
+    {
+      name: 'stale_merge_base_ignored',
+      input: {
+        repo: 'owner/repo', prNumber: 123, localHead: H1, currentHead: H1, currentMergeBase: HA, currentRequirementsSha256: S3,
+        state: {
+          schema_version: SCHEMA_VERSION_V3, repo: 'owner/repo', pr_number: 123, head_sha: H1,
+          status: 'READY', reason: 'old merge base',
+          scope: baseScope(), review: { kind: 'full' },
+          batches: { total: 1, usable: 1, partial: 0, failed: 0 }, coverage: baseCoverage(),
+          execution: { elapsed_seconds: 1, warnings: [] },
+          evidence: { status: 'absent' }, findings: [], run_id: '1011', updated_at: '2026-12-06T00:08:00Z',
+        },
+      },
+      expected: { decision: 'WAIT', fatal: false },
+    },
+    {
+      name: 'stale_requirements_digest_ignored',
+      input: {
+        repo: 'owner/repo', prNumber: 123, localHead: H1, currentHead: H1, currentMergeBase: H2, currentRequirementsSha256: S4,
+        state: {
+          schema_version: SCHEMA_VERSION_V3, repo: 'owner/repo', pr_number: 123, head_sha: H1,
+          status: 'READY', reason: 'old requirements',
+          scope: baseScope(), review: { kind: 'full' },
+          batches: { total: 1, usable: 1, partial: 0, failed: 0 }, coverage: baseCoverage(),
+          execution: { elapsed_seconds: 1, warnings: [] },
+          evidence: { status: 'absent' }, findings: [], run_id: '1012', updated_at: '2026-12-06T00:08:00Z',
+        },
+      },
+      expected: { decision: 'WAIT', fatal: false },
+    },
+    {
+      name: 'corrupted_json_comment_ignored',
+      input: {
+        repo: 'owner/repo', prNumber: 123, localHead: H1, currentHead: H1, currentMergeBase: H2, currentRequirementsSha256: S3,
+        body: '<!-- agent-delivery:v1 -->\n```json\n{not-valid-json\n```\n',
+      },
+      expected: { decision: 'WAIT', fatal: false },
+    },
+    {
+      name: 'legacy_v2_state_rejected_by_v3_consumer',
+      input: {
+        repo: 'owner/repo', prNumber: 123, localHead: H1, currentHead: H1, currentMergeBase: H2, currentRequirementsSha256: S3,
+        body: `<!-- agent-delivery:v1 -->\n\`\`\`json\n${JSON.stringify({ schema_version: 2, repo: 'owner/repo', pr_number: 123, head_sha: H1, status: 'READY', reason: 'legacy v2' })}\n\`\`\`\n`,
+      },
+      expected: { decision: 'WAIT', fatal: false },
+    },
   ];
   return { schema_version: SCHEMA_VERSION_V3, cases };
 }
@@ -138,7 +261,10 @@ export function checkFixtures(fixtures) {
   if (fixtures?.schema_version !== SCHEMA_VERSION_V3 || !Array.isArray(fixtures.cases)) return ['fixtures file has the wrong shape'];
   for (const c of fixtures.cases) {
     const actual = evaluateV3Comment({
-      ...c.input, authorLogin: BOT_LOGIN, authorType: 'Bot', body: renderV3Comment(c.input.state),
+      ...c.input,
+      authorLogin: c.input.authorLogin ?? BOT_LOGIN,
+      authorType: c.input.authorType ?? 'Bot',
+      body: c.input.body ?? renderV3Comment(c.input.state),
     });
     if (actual.decision !== c.expected.decision || actual.fatal !== c.expected.fatal) {
       failures.push(`${c.name}: expected ${JSON.stringify(c.expected)} but got ${JSON.stringify(actual)}`);
