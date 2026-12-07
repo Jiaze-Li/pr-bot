@@ -187,44 +187,12 @@ const HOST_REJECTIONS = [
   ['unknown ', 'forbidden_field'], ['invalid finding entry', 'invalid_finding'], ['invalid prior_findings entry', 'invalid_prior_entry'],
   ['duplicate verdict for blocker ', 'duplicate_verdict'], ['unassigned blocker verdict ', 'unassigned_verdict'],
   ['mismatched assignment ref ', 'assignment_ref_mismatch'], ['missing verdict for assigned blocker ', 'missing_verdict'],
-  ['complete:false requires ', 'missing_not_examined'], ['all_not_examined', 'all_not_examined'], ['repair_floor', 'repair_floor'],
+  ['complete:false requires ', 'missing_not_examined'], ['all_not_examined', 'all_not_examined'],
 ];
 
 export function hostRejectionCode(reason) {
   if (/^unknown container field: (coverage|revision_impact)$/.test(reason)) return 'forbidden_legacy_field';
   return HOST_REJECTIONS.find(([prefix]) => String(reason).startsWith(prefix))?.[1] ?? 'other';
-}
-
-export function checkRepairFloor(first, repaired) {
-  if (!first || !repaired) return false;
-  if (first.complete === false && repaired.complete !== false) return false;
-  const repFindings = new Set((repaired.findings ?? []).map((f) => `${f.severity}|${f.path}|${f.title}|${f.failure_path}`));
-  for (const f of first.findings ?? []) {
-    if (isValidFindingItem(f) && !repFindings.has(`${f.severity}|${f.path}|${f.title}|${f.failure_path}`)) return false;
-  }
-  const firstCounts = new Map();
-  for (const p of first.prior_findings ?? []) {
-    if (p && typeof p.id === 'string') firstCounts.set(p.id, (firstCounts.get(p.id) ?? 0) + 1);
-  }
-  const firstValidById = new Map();
-  for (const p of first.prior_findings ?? []) {
-    if (isValidPriorItem(p) && firstCounts.get(p.id) === 1) firstValidById.set(p.id, p);
-  }
-  const repById = new Map();
-  for (const p of repaired.prior_findings ?? []) {
-    if (p && typeof p.id === 'string') repById.set(p.id, p);
-  }
-  for (const [id, fp] of firstValidById) {
-    const rp = repById.get(id);
-    if (!rp || rp.verification !== fp.verification || rp.ref !== fp.ref) return false;
-  }
-  for (const rp of repaired.prior_findings ?? []) {
-    if (['FIXED', 'REFUTED'].includes(rp?.verification)) {
-      const fp = firstValidById.get(rp.id);
-      if (!fp || fp.verification !== rp.verification || fp.ref !== rp.ref) return false;
-    }
-  }
-  return true;
 }
 
 export function salvageItems(raw, { assignedBlockers = [], assignedBlockerIds = [] } = {}) {
@@ -274,22 +242,10 @@ export function evaluateExecution({ outcome, assignedPaths, assignedBlockers = [
       usable: false, partial: false, notExamined: [],
       salvage: salvageItems(norm.value, { assignedBlockers, assignedBlockerIds }),
       reason: valErr,
-      needsRepair: valErr !== 'all_not_examined',
+      noRepair: valErr === 'all_not_examined',
       normalized: norm.normalized,
-      normalizedFirst: norm.value,
     };
   }
-  const notExamined = norm.value.complete ? [] : [...new Set(norm.value.not_examined.filter((p) => assignedPaths.includes(p)))].slice(0, 10);
-  return { usable: true, partial: !norm.value.complete, notExamined, structured: norm.value, normalized: norm.normalized };
-}
-
-export function evaluateRepairedExecution({ repairedOutcome, firstOutput, assignedPaths, assignedBlockers = [], assignedBlockerIds = [] }) {
-  if (!repairedOutcome?.ok || repairedOutcome?.errorKind !== 'none') return { usable: false };
-  const norm = normalizeLiteOutput(repairedOutcome.structured);
-  if (norm.fatalNoRepair) return { usable: false, reason: norm.fatalNoRepair };
-  const valErr = validateLitePayload(norm.value, { assignedPaths, assignedBlockers, assignedBlockerIds });
-  if (valErr) return { usable: false, reason: valErr };
-  if (!checkRepairFloor(firstOutput, norm.value)) return { usable: false, reason: 'repair_floor' };
   const notExamined = norm.value.complete ? [] : [...new Set(norm.value.not_examined.filter((p) => assignedPaths.includes(p)))].slice(0, 10);
   return { usable: true, partial: !norm.value.complete, notExamined, structured: norm.value, normalized: norm.normalized };
 }

@@ -151,16 +151,17 @@ test('adapter malformed, unavailable, timeout and wall-time outcomes are told ap
   assert.deepEqual([late.logs[0].ok, late.logs[0].usable, late.logs[0].outcome], [true, false, 'wall_time_discarded']);
 });
 
-test('host rejection and repair are logged per execution', async () => {
-  const needsRepair = { findings: [], prior_findings: [], complete: false, not_examined: [] };
+test('host rejection is logged and falls back without extra repair execution', async () => {
+  const missingNotExamined = { findings: [], prior_findings: [], complete: false, not_examined: [] };
   const finding = { severity: 'P3', title: 't', path: 'a.js', failure_path: 'f' };
+  let repairCalled = false;
   const { logs } = await review({
-    primary: async () => ({ ok: true, errorKind: 'none', structured: { ...needsRepair, findings: [finding] }, meta: {} }),
-    repair: async () => ({ ok: true, errorKind: 'none', structured: OK, meta: {} }),
+    primary: async () => ({ ok: true, errorKind: 'none', structured: { ...missingNotExamined, findings: [finding] }, meta: {} }),
+    repair: async () => { repairCalled = true; return { ok: true, errorKind: 'none', structured: OK, meta: {} }; },
   });
+  assert.equal(repairCalled, false);
   assert.deepEqual(logs.map((l) => [l.phase, l.fallback, l.outcome, l.rejection_codes]), [
     ['review', false, 'host_rejected', ['missing_not_examined']],
-    ['repair', false, 'host_rejected', ['repair_floor']],
     ['review', true, 'accepted', []],
   ]);
 });
