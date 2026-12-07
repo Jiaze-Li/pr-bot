@@ -879,3 +879,77 @@ test('createLiteProvider exposes no host repair method and #302 transient PATCH 
     assert.equal(patchAttempts, 3);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('PATCH retry scope guard: refuses stale READY when requirements or merge-base change on same HEAD, allows STOPPED', async () => {
+  const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+  const runWith502 = async ({ mutateBody = false, mutateMergeBase = false, abortOnScope = false }) => {
+    let commentBody = null;
+    let patchAttempts = 0;
+    let phaseReady = false;
+    const OTHER_BASE = '9'.repeat(40);
+    const fetchImpl = async (url, init = {}) => {
+      const method = init.method ?? 'GET';
+      if (method === 'GET' && url.includes('/pulls/303')) {
+        const body = phaseReady && mutateBody ? 'Updated requirements text' : 'Initial requirements';
+        const headSha = phaseReady && abortOnScope ? H2 : H1;
+        return json({ state: 'open', draft: false, head: { sha: headSha }, base: { sha: BASE }, title: 'T', body });
+      }
+      if (method === 'GET' && url.includes('/compare/')) {
+        return json({ merge_base_commit: { sha: phaseReady && mutateMergeBase ? OTHER_BASE : BASE } });
+      }
+      if (method === 'GET' && url.includes('/issues/303/comments')) {
+        return json(commentBody ? [{ id: 88, user: { login: 'jiaze-claude-review-bot[bot]', type: 'Bot' }, body: commentBody }] : []);
+      }
+      if (method === 'POST' && url.includes('/issues/303/comments')) {
+        commentBody = JSON.parse(init.body).body;
+        return json({ id: 88, body: commentBody }, 201);
+      }
+      if (method === 'GET' && url.includes('/issues/comments/88')) {
+        return json({ id: 88, user: { login: 'jiaze-claude-review-bot[bot]', type: 'Bot' }, body: commentBody });
+      }
+      if (method === 'PATCH' && url.includes('/issues/comments/88')) {
+        patchAttempts += 1;
+        const nextBody = JSON.parse(init.body).body;
+        if (/"status":\s*"READY"/.test(nextBody) && patchAttempts === 2) {
+          phaseReady = true;
+          return json({ message: 'Bad Gateway' }, 502);
+        }
+        if (/"status":\s*"STOPPED"/.test(nextBody) && patchAttempts === 1) {
+          phaseReady = true;
+          return json({ message: 'Bad Gateway' }, 502);
+        }
+        commentBody = nextBody;
+        return json({ id: 88, body: commentBody }, 200);
+      }
+      if (method === 'POST' && url.includes('/statuses/')) return json({}, 201);
+      throw new Error(`Unexpected ${method} ${url}`);
+    };
+    const github = createGithubClient({ fetchImpl, token: 'tok', statusToken: 'tok', target: 'owner/repo', prNumber: 303, retryDelaysMs: [0, 0] });
+    const provider = {
+      limits: { maxTurns: 14 }, name: 'deepseek', fallbackName: 'gemini', canFallback: false,
+      async run({ signal }) {
+        if (abortOnScope) {
+          phaseReady = true;
+          await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+          return { ok: false, errorKind: 'cancelled', error: 'aborted', meta: { provider: 'deepseek' } };
+        }
+        return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: true }, meta: { provider: 'deepseek' } };
+      },
+    };
+    const res = await runLiteReview({
+      env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '303', GITHUB_RUN_ID: '100' },
+      github, provider, scopePollMs: abortOnScope ? 5 : 0,
+      loadCtx: () => ({ changedFiles: ['a.js'], diffText: makeDiff('a.js', ['+1']), ignoreText: '' }),
+    });
+    return { res, getPatchAttempts: () => patchAttempts, getCommentBody: () => commentBody };
+  };
+
+  await assert.rejects(() => runWith502({ mutateBody: true }), /PR requirements changed before PATCH retry/);
+  await assert.rejects(() => runWith502({ mutateMergeBase: true }), /PR merge base changed before PATCH retry/);
+
+  const stopped = await runWith502({ mutateBody: true, mutateMergeBase: true, abortOnScope: true });
+  assert.equal(stopped.res.state.status, 'STOPPED');
+  assert.equal(stopped.res.state.stop_code, 'scope_changed');
+  assert.equal(stopped.getPatchAttempts(), 2);
+  assert.match(stopped.getCommentBody(), /"status":\s*"STOPPED"/);
+});

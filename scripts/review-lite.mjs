@@ -370,7 +370,14 @@ export async function runLiteReview({
         verifyScope: async () => {
           const curPr = await github.getPr();
           if (curPr.state !== 'open' || curPr.draft) throw new Error('PR closed or drafted before PATCH retry');
-          if (state.stop_code !== 'scope_changed' && curPr.head_sha !== headSha) throw new Error('PR HEAD moved before PATCH retry');
+          if (state.status === 'STOPPED') return;
+          if (curPr.head_sha !== headSha) throw new Error('PR HEAD moved before PATCH retry');
+          if (extractRequirementsAndEvidence(curPr, headSha).requirements_sha256 !== req.requirements_sha256) {
+            throw new Error('PR requirements changed before PATCH retry');
+          }
+          if ((await github.getMergeBase(curPr.base_sha, curPr.head_sha)) !== mergeBaseSha) {
+            throw new Error('PR merge base changed before PATCH retry');
+          }
         },
       });
     } else {
