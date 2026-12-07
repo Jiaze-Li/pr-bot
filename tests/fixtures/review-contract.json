@@ -1,631 +1,1027 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "cases": [
     {
-      "name": "round 1 complete, READY",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"status\": \"READY\",\n  \"reason\": \"Round 1 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\",\n  \"completed_rounds\": 1,\n  \"completed_head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"attempts_used\": 1,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: READY** (rounds 1, attempts 1, HEAD `aaaaaaaaaaaa`)\n\nRound 1 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\n",
-      "expected": {
-        "trusted": true,
-        "decision": "READY"
-      }
-    },
-    {
-      "name": "round 1 complete with a blocker, CHANGES_REQUESTED",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"status\": \"CHANGES_REQUESTED\",\n  \"reason\": \"Round 1 complete: 1 blocking finding(s) (P0-P2). Fix them together, run local checks, then push once for review round 2.\",\n  \"completed_rounds\": 1,\n  \"completed_head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"attempts_used\": 1,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [\n    {\n      \"id\": \"F001\",\n      \"severity\": \"P1\",\n      \"title\": \"Upload retry drops the last chunk\",\n      \"path\": \"src/a.js\",\n      \"failure_path\": \"When the second attempt starts, the final chunk is skipped so the file is truncated.\",\n      \"verification\": \"OPEN\",\n      \"checked_head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n    }\n  ],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: CHANGES_REQUESTED** (rounds 1, attempts 1, HEAD `aaaaaaaaaaaa`)\n\nRound 1 complete: 1 blocking finding(s) (P0-P2). Fix them together, run local checks, then push once for review round 2.\n\n| ID | Severity | State | Path | Failure path |\n| --- | --- | --- | --- | --- |\n| F001 | P1 | OPEN | `src/a.js` | When the second attempt starts, the final chunk is skipped so the file is truncated. |\n\nP3 items are suggestions and never block. This comment is generated from the JSON above.\n",
-      "expected": {
-        "trusted": true,
-        "decision": "CHANGES_REQUESTED"
-      }
-    },
-    {
-      "name": "round 2 complete, earlier blocker verified FIXED, READY",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      "current_head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"status\": \"READY\",\n  \"reason\": \"Round 2 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\",\n  \"completed_rounds\": 2,\n  \"completed_head_sha\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"attempts_used\": 2,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [\n    {\n      \"id\": \"F001\",\n      \"severity\": \"P1\",\n      \"title\": \"Upload retry drops the last chunk\",\n      \"path\": \"src/a.js\",\n      \"failure_path\": \"When the second attempt starts, the final chunk is skipped so the file is truncated.\",\n      \"verification\": \"FIXED\",\n      \"checked_head_sha\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"\n    }\n  ],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: READY** (rounds 2, attempts 2, HEAD `bbbbbbbbbbbb`)\n\nRound 2 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\n\n| ID | Severity | State | Path | Failure path |\n| --- | --- | --- | --- | --- |\n| F001 | P1 | FIXED | `src/a.js` | When the second attempt starts, the final chunk is skipped so the file is truncated. |\n\nP3 items are suggestions and never block. This comment is generated from the JSON above.\n",
-      "expected": {
-        "trusted": true,
-        "decision": "READY"
-      }
-    },
-    {
-      "name": "round 2 complete, blocker STILL_OPEN, CHANGES_REQUESTED",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      "current_head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"status\": \"CHANGES_REQUESTED\",\n  \"reason\": \"Round 2 complete: 1 blocking finding(s) (P0-P2). Fix them together, run local checks, then push once for review round 3.\",\n  \"completed_rounds\": 2,\n  \"completed_head_sha\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"attempts_used\": 2,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [\n    {\n      \"id\": \"F001\",\n      \"severity\": \"P1\",\n      \"title\": \"Upload retry drops the last chunk\",\n      \"path\": \"src/a.js\",\n      \"failure_path\": \"When the second attempt starts, the final chunk is skipped so the file is truncated.\",\n      \"verification\": \"STILL_OPEN\",\n      \"checked_head_sha\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"\n    }\n  ],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: CHANGES_REQUESTED** (rounds 2, attempts 2, HEAD `bbbbbbbbbbbb`)\n\nRound 2 complete: 1 blocking finding(s) (P0-P2). Fix them together, run local checks, then push once for review round 3.\n\n| ID | Severity | State | Path | Failure path |\n| --- | --- | --- | --- | --- |\n| F001 | P1 | STILL_OPEN | `src/a.js` | When the second attempt starts, the final chunk is skipped so the file is truncated. |\n\nP3 items are suggestions and never block. This comment is generated from the JSON above.\n",
-      "expected": {
-        "trusted": true,
-        "decision": "CHANGES_REQUESTED"
-      }
-    },
-    {
-      "name": "round 2 complete, blocker omitted (never counts as fixed), CHANGES_REQUESTED",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      "current_head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"status\": \"CHANGES_REQUESTED\",\n  \"reason\": \"Round 2 complete: 1 blocking finding(s) (P0-P2). Fix them together, run local checks, then push once for review round 3.\",\n  \"completed_rounds\": 2,\n  \"completed_head_sha\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"attempts_used\": 2,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [\n    {\n      \"id\": \"F001\",\n      \"severity\": \"P1\",\n      \"title\": \"Upload retry drops the last chunk\",\n      \"path\": \"src/a.js\",\n      \"failure_path\": \"When the second attempt starts, the final chunk is skipped so the file is truncated.\",\n      \"verification\": \"UNCERTAIN\",\n      \"checked_head_sha\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"\n    }\n  ],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: CHANGES_REQUESTED** (rounds 2, attempts 2, HEAD `bbbbbbbbbbbb`)\n\nRound 2 complete: 1 blocking finding(s) (P0-P2). Fix them together, run local checks, then push once for review round 3.\n\n| ID | Severity | State | Path | Failure path |\n| --- | --- | --- | --- | --- |\n| F001 | P1 | UNCERTAIN | `src/a.js` | When the second attempt starts, the final chunk is skipped so the file is truncated. |\n\nP3 items are suggestions and never block. This comment is generated from the JSON above.\n",
-      "expected": {
-        "trusted": true,
-        "decision": "CHANGES_REQUESTED"
-      }
-    },
-    {
-      "name": "round 3 complete, prior P1 verified FIXED, READY",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "cccccccccccccccccccccccccccccccccccccccc",
-      "current_head_sha": "cccccccccccccccccccccccccccccccccccccccc",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"cccccccccccccccccccccccccccccccccccccccc\",\n  \"status\": \"READY\",\n  \"reason\": \"Round 3 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\",\n  \"completed_rounds\": 3,\n  \"completed_head_sha\": \"cccccccccccccccccccccccccccccccccccccccc\",\n  \"attempts_used\": 3,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [\n    {\n      \"id\": \"F001\",\n      \"severity\": \"P1\",\n      \"title\": \"Upload retry drops the last chunk\",\n      \"path\": \"src/a.js\",\n      \"failure_path\": \"When the second attempt starts, the final chunk is skipped so the file is truncated.\",\n      \"verification\": \"FIXED\",\n      \"checked_head_sha\": \"cccccccccccccccccccccccccccccccccccccccc\"\n    }\n  ],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: READY** (rounds 3, attempts 3, HEAD `cccccccccccc`)\n\nRound 3 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\n\n| ID | Severity | State | Path | Failure path |\n| --- | --- | --- | --- | --- |\n| F001 | P1 | FIXED | `src/a.js` | When the second attempt starts, the final chunk is skipped so the file is truncated. |\n\nP3 items are suggestions and never block. This comment is generated from the JSON above.\n",
-      "expected": {
-        "trusted": true,
-        "decision": "READY"
-      }
-    },
-    {
-      "name": "round 3 complete after 18 lifetime calls, READY",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "cccccccccccccccccccccccccccccccccccccccc",
-      "current_head_sha": "cccccccccccccccccccccccccccccccccccccccc",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"cccccccccccccccccccccccccccccccccccccccc\",\n  \"status\": \"READY\",\n  \"reason\": \"Round 3 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\",\n  \"completed_rounds\": 3,\n  \"completed_head_sha\": \"cccccccccccccccccccccccccccccccccccccccc\",\n  \"attempts_used\": 18,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [\n    {\n      \"id\": \"F001\",\n      \"severity\": \"P1\",\n      \"title\": \"Upload retry drops the last chunk\",\n      \"path\": \"src/a.js\",\n      \"failure_path\": \"When the second attempt starts, the final chunk is skipped so the file is truncated.\",\n      \"verification\": \"FIXED\",\n      \"checked_head_sha\": \"cccccccccccccccccccccccccccccccccccccccc\"\n    }\n  ],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: READY** (rounds 3, attempts 18, HEAD `cccccccccccc`)\n\nRound 3 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\n\n| ID | Severity | State | Path | Failure path |\n| --- | --- | --- | --- | --- |\n| F001 | P1 | FIXED | `src/a.js` | When the second attempt starts, the final chunk is skipped so the file is truncated. |\n\nP3 items are suggestions and never block. This comment is generated from the JSON above.\n",
-      "expected": {
-        "trusted": true,
-        "decision": "READY"
-      }
-    },
-    {
-      "name": "legacy adaptive budget: round 3 complete after 39 of 40 calls, READY",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "cccccccccccccccccccccccccccccccccccccccc",
-      "current_head_sha": "cccccccccccccccccccccccccccccccccccccccc",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"cccccccccccccccccccccccccccccccccccccccc\",\n  \"status\": \"READY\",\n  \"reason\": \"Round 3 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\",\n  \"completed_rounds\": 3,\n  \"completed_head_sha\": \"cccccccccccccccccccccccccccccccccccccccc\",\n  \"attempts_used\": 39,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [\n    {\n      \"id\": \"F001\",\n      \"severity\": \"P1\",\n      \"title\": \"Upload retry drops the last chunk\",\n      \"path\": \"src/a.js\",\n      \"failure_path\": \"When the second attempt starts, the final chunk is skipped so the file is truncated.\",\n      \"verification\": \"FIXED\",\n      \"checked_head_sha\": \"cccccccccccccccccccccccccccccccccccccccc\"\n    }\n  ],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: READY** (rounds 3, attempts 39, HEAD `cccccccccccc`)\n\nRound 3 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\n\n| ID | Severity | State | Path | Failure path |\n| --- | --- | --- | --- | --- |\n| F001 | P1 | FIXED | `src/a.js` | When the second attempt starts, the final chunk is skipped so the file is truncated. |\n\nP3 items are suggestions and never block. This comment is generated from the JSON above.\n",
-      "expected": {
-        "trusted": true,
-        "decision": "READY"
-      }
-    },
-    {
-      "name": "progress-driven: attempts_used above legacy allocation is still READY",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "cccccccccccccccccccccccccccccccccccccccc",
-      "current_head_sha": "cccccccccccccccccccccccccccccccccccccccc",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"cccccccccccccccccccccccccccccccccccccccc\",\n  \"status\": \"READY\",\n  \"reason\": \"Round 3 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\",\n  \"completed_rounds\": 3,\n  \"completed_head_sha\": \"cccccccccccccccccccccccccccccccccccccccc\",\n  \"attempts_used\": 41,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [\n    {\n      \"id\": \"F001\",\n      \"severity\": \"P1\",\n      \"title\": \"Upload retry drops the last chunk\",\n      \"path\": \"src/a.js\",\n      \"failure_path\": \"When the second attempt starts, the final chunk is skipped so the file is truncated.\",\n      \"verification\": \"FIXED\",\n      \"checked_head_sha\": \"cccccccccccccccccccccccccccccccccccccccc\"\n    }\n  ],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: READY** (rounds 3, attempts 41, HEAD `cccccccccccc`)\n\nRound 3 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\n\n| ID | Severity | State | Path | Failure path |\n| --- | --- | --- | --- | --- |\n| F001 | P1 | FIXED | `src/a.js` | When the second attempt starts, the final chunk is skipped so the file is truncated. |\n\nP3 items are suggestions and never block. This comment is generated from the JSON above.\n",
-      "expected": {
-        "trusted": true,
-        "decision": "READY"
-      }
-    },
-    {
-      "name": "round 3 complete, prior P1 omitted, CHANGES_REQUESTED",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "cccccccccccccccccccccccccccccccccccccccc",
-      "current_head_sha": "cccccccccccccccccccccccccccccccccccccccc",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"cccccccccccccccccccccccccccccccccccccccc\",\n  \"status\": \"CHANGES_REQUESTED\",\n  \"reason\": \"Round 3 complete: 1 blocking finding(s) (P0-P2). Fix them together, run local checks, then push once for review round 4.\",\n  \"completed_rounds\": 3,\n  \"completed_head_sha\": \"cccccccccccccccccccccccccccccccccccccccc\",\n  \"attempts_used\": 3,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [\n    {\n      \"id\": \"F001\",\n      \"severity\": \"P1\",\n      \"title\": \"Upload retry drops the last chunk\",\n      \"path\": \"src/a.js\",\n      \"failure_path\": \"When the second attempt starts, the final chunk is skipped so the file is truncated.\",\n      \"verification\": \"UNCERTAIN\",\n      \"checked_head_sha\": \"cccccccccccccccccccccccccccccccccccccccc\"\n    }\n  ],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: CHANGES_REQUESTED** (rounds 3, attempts 3, HEAD `cccccccccccc`)\n\nRound 3 complete: 1 blocking finding(s) (P0-P2). Fix them together, run local checks, then push once for review round 4.\n\n| ID | Severity | State | Path | Failure path |\n| --- | --- | --- | --- | --- |\n| F001 | P1 | UNCERTAIN | `src/a.js` | When the second attempt starts, the final chunk is skipped so the file is truncated. |\n\nP3 items are suggestions and never block. This comment is generated from the JSON above.\n",
-      "expected": {
-        "trusted": true,
-        "decision": "CHANGES_REQUESTED"
-      }
-    },
-    {
-      "name": "round 3 after round-2 READY verifies its previous fix again, READY",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "cccccccccccccccccccccccccccccccccccccccc",
-      "current_head_sha": "cccccccccccccccccccccccccccccccccccccccc",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"cccccccccccccccccccccccccccccccccccccccc\",\n  \"status\": \"READY\",\n  \"reason\": \"Round 3 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\",\n  \"completed_rounds\": 3,\n  \"completed_head_sha\": \"cccccccccccccccccccccccccccccccccccccccc\",\n  \"attempts_used\": 3,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [\n    {\n      \"id\": \"F001\",\n      \"severity\": \"P1\",\n      \"title\": \"Upload retry drops the last chunk\",\n      \"path\": \"src/a.js\",\n      \"failure_path\": \"When the second attempt starts, the final chunk is skipped so the file is truncated.\",\n      \"verification\": \"FIXED\",\n      \"checked_head_sha\": \"cccccccccccccccccccccccccccccccccccccccc\"\n    }\n  ],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: READY** (rounds 3, attempts 3, HEAD `cccccccccccc`)\n\nRound 3 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\n\n| ID | Severity | State | Path | Failure path |\n| --- | --- | --- | --- | --- |\n| F001 | P1 | FIXED | `src/a.js` | When the second attempt starts, the final chunk is skipped so the file is truncated. |\n\nP3 items are suggestions and never block. This comment is generated from the JSON above.\n",
-      "expected": {
-        "trusted": true,
-        "decision": "READY"
-      }
-    },
-    {
-      "name": "round 4 complete on new HEAD, READY",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "dddddddddddddddddddddddddddddddddddddddd",
-      "current_head_sha": "dddddddddddddddddddddddddddddddddddddddd",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"dddddddddddddddddddddddddddddddddddddddd\",\n  \"status\": \"READY\",\n  \"reason\": \"Round 4 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\",\n  \"completed_rounds\": 4,\n  \"completed_head_sha\": \"dddddddddddddddddddddddddddddddddddddddd\",\n  \"attempts_used\": 4,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [\n    {\n      \"id\": \"F001\",\n      \"severity\": \"P1\",\n      \"title\": \"Upload retry drops the last chunk\",\n      \"path\": \"src/a.js\",\n      \"failure_path\": \"When the second attempt starts, the final chunk is skipped so the file is truncated.\",\n      \"verification\": \"FIXED\",\n      \"checked_head_sha\": \"dddddddddddddddddddddddddddddddddddddddd\"\n    }\n  ],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: READY** (rounds 4, attempts 4, HEAD `dddddddddddd`)\n\nRound 4 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\n\n| ID | Severity | State | Path | Failure path |\n| --- | --- | --- | --- | --- |\n| F001 | P1 | FIXED | `src/a.js` | When the second attempt starts, the final chunk is skipped so the file is truncated. |\n\nP3 items are suggestions and never block. This comment is generated from the JSON above.\n",
-      "expected": {
-        "trusted": true,
-        "decision": "READY"
-      }
-    },
-    {
-      "name": "stalled on current HEAD, STOPPED",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "dddddddddddddddddddddddddddddddddddddddd",
-      "current_head_sha": "dddddddddddddddddddddddddddddddddddddddd",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"dddddddddddddddddddddddddddddddddddddddd\",\n  \"status\": \"STOPPED\",\n  \"reason\": \"repeated attempts made no progress\",\n  \"stop_code\": \"no_progress\",\n  \"completed_rounds\": 3,\n  \"completed_head_sha\": \"cccccccccccccccccccccccccccccccccccccccc\",\n  \"attempts_used\": 3,\n  \"stalled_attempts\": 4,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [\n    {\n      \"id\": \"F001\",\n      \"severity\": \"P1\",\n      \"title\": \"Upload retry drops the last chunk\",\n      \"path\": \"src/a.js\",\n      \"failure_path\": \"When the second attempt starts, the final chunk is skipped so the file is truncated.\",\n      \"verification\": \"FIXED\",\n      \"checked_head_sha\": \"cccccccccccccccccccccccccccccccccccccccc\"\n    }\n  ],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: STOPPED** (rounds 3, attempts 3, HEAD `dddddddddddd`)\n\nrepeated attempts made no progress\n\n| ID | Severity | State | Path | Failure path |\n| --- | --- | --- | --- | --- |\n| F001 | P1 | FIXED | `src/a.js` | When the second attempt starts, the final chunk is skipped so the file is truncated. |\n\nP3 items are suggestions and never block. This comment is generated from the JSON above.\n",
-      "expected": {
-        "trusted": true,
-        "decision": "STOPPED"
-      }
-    },
-    {
-      "name": "same-round progress with a P2 is IN_PROGRESS, never CHANGES_REQUESTED",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"status\": \"IN_PROGRESS\",\n  \"reason\": \"Review round 1 in progress: attempt 1, 1/2 file(s) reviewed.\",\n  \"completed_rounds\": 0,\n  \"completed_head_sha\": null,\n  \"attempts_used\": 1,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [\n    \"src/a.js\"\n  ],\n  \"findings\": [\n    {\n      \"id\": \"F001\",\n      \"severity\": \"P2\",\n      \"title\": \"Cache never expires\",\n      \"path\": \"src/b.js\",\n      \"failure_path\": \"A stale entry is served forever after the source changes.\",\n      \"verification\": \"OPEN\",\n      \"checked_head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n    }\n  ],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\",\n  \"claimed_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: IN_PROGRESS** (rounds 0, attempts 1, HEAD `aaaaaaaaaaaa`)\n\nReview round 1 in progress: attempt 1, 1/2 file(s) reviewed.\n\nCoverage in progress: 1/2 file(s) reviewed, 1 remaining.\n\n| ID | Severity | State | Path | Failure path |\n| --- | --- | --- | --- | --- |\n| F001 | P2 | OPEN | `src/b.js` | A stale entry is served forever after the source changes. |\n\nP3 items are suggestions and never block. This comment is generated from the JSON above.\n",
-      "expected": {
-        "trusted": true,
-        "decision": "WAIT"
-      }
-    },
-    {
-      "name": "slice checkpoint remains IN_PROGRESS and consumer waits",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"status\": \"IN_PROGRESS\",\n  \"reason\": \"Slice complete; automatically continuing.\",\n  \"completed_rounds\": 0,\n  \"completed_head_sha\": null,\n  \"attempts_used\": 1,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [\n    \"src/a.js\"\n  ],\n  \"findings\": [\n    {\n      \"id\": \"F001\",\n      \"severity\": \"P2\",\n      \"title\": \"Cache never expires\",\n      \"path\": \"src/b.js\",\n      \"failure_path\": \"A stale entry is served forever after the source changes.\",\n      \"verification\": \"OPEN\",\n      \"checked_head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n    }\n  ],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\",\n  \"claimed_at\": \"2026-11-21T08:00:00.000Z\",\n  \"continuation_pending\": true\n}\n```\n\n**Review: IN_PROGRESS** (rounds 0, attempts 1, HEAD `aaaaaaaaaaaa`)\n\nSlice complete; automatically continuing.\n\nCoverage in progress: 1/2 file(s) reviewed, 1 remaining.\n\n| ID | Severity | State | Path | Failure path |\n| --- | --- | --- | --- | --- |\n| F001 | P2 | OPEN | `src/b.js` | A stale entry is served forever after the source changes. |\n\nP3 items are suggestions and never block. This comment is generated from the JSON above.\n",
-      "expected": {
-        "trusted": true,
-        "decision": "WAIT"
-      }
-    },
-    {
-      "name": "technical stop with partial coverage keeps the finding, STOPPED",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"status\": \"STOPPED\",\n  \"reason\": \"This run used its 6 attempts; 1 of 2 file(s) not yet reviewed. Request a review again to continue where it stopped.\",\n  \"completed_rounds\": 0,\n  \"completed_head_sha\": null,\n  \"attempts_used\": 1,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [\n    \"src/a.js\"\n  ],\n  \"findings\": [\n    {\n      \"id\": \"F001\",\n      \"severity\": \"P2\",\n      \"title\": \"Cache never expires\",\n      \"path\": \"src/b.js\",\n      \"failure_path\": \"A stale entry is served forever after the source changes.\",\n      \"verification\": \"OPEN\",\n      \"checked_head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n    }\n  ],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: STOPPED** (rounds 0, attempts 1, HEAD `aaaaaaaaaaaa`)\n\nThis run used its 6 attempts; 1 of 2 file(s) not yet reviewed. Request a review again to continue where it stopped.\n\nCoverage in progress: 1/2 file(s) reviewed, 1 remaining.\n\n| ID | Severity | State | Path | Failure path |\n| --- | --- | --- | --- | --- |\n| F001 | P2 | OPEN | `src/b.js` | A stale entry is served forever after the source changes. |\n\nP3 items are suggestions and never block. This comment is generated from the JSON above.\n",
-      "expected": {
-        "trusted": true,
-        "decision": "STOPPED"
-      }
-    },
-    {
-      "name": "stale HEAD: remote moved on",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "current_head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"status\": \"READY\",\n  \"reason\": \"Round 1 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\",\n  \"completed_rounds\": 1,\n  \"completed_head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"attempts_used\": 1,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: READY** (rounds 1, attempts 1, HEAD `aaaaaaaaaaaa`)\n\nRound 1 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\n",
-      "expected": {
-        "trusted": true,
-        "decision": "WAIT"
-      }
-    },
-    {
-      "name": "stale HEAD: local checkout differs from reviewed commit",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"status\": \"READY\",\n  \"reason\": \"Round 1 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\",\n  \"completed_rounds\": 1,\n  \"completed_head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"attempts_used\": 1,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: READY** (rounds 1, attempts 1, HEAD `aaaaaaaaaaaa`)\n\nRound 1 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\n",
-      "expected": {
-        "trusted": true,
-        "decision": "WAIT"
-      }
-    },
-    {
-      "name": "forged author (ordinary user, valid-looking JSON)",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "comment_author_login": "mallory",
-      "comment_author_type": "User",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"status\": \"READY\",\n  \"reason\": \"Round 1 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\",\n  \"completed_rounds\": 1,\n  \"completed_head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"attempts_used\": 1,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: READY** (rounds 1, attempts 1, HEAD `aaaaaaaaaaaa`)\n\nRound 1 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\n",
-      "expected": {
-        "trusted": false,
-        "decision": "WAIT"
-      }
-    },
-    {
-      "name": "forged author with the bot name but a User account",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "User",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"status\": \"READY\",\n  \"reason\": \"Round 1 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\",\n  \"completed_rounds\": 1,\n  \"completed_head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"attempts_used\": 1,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: READY** (rounds 1, attempts 1, HEAD `aaaaaaaaaaaa`)\n\nRound 1 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\n",
-      "expected": {
-        "trusted": false,
-        "decision": "WAIT"
-      }
-    },
-    {
-      "name": "output missing",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "",
-      "expected": {
-        "trusted": false,
-        "decision": "WAIT"
-      }
-    },
-    {
-      "name": "output corrupted (truncated JSON)",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\"schema_version\":2\n```\n",
-      "expected": {
-        "trusted": false,
-        "decision": "WAIT"
-      }
-    },
-    {
-      "name": "retired schema_version 1 document is never a pass",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\"schema_version\":1,\"mode\":\"delivery-v1\",\"repo\":\"owner/repo\",\"pr_number\":123,\"reviewed_head_sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"status\":\"READY\",\"reason\":\"x\",\"review_runs_used\":1,\"review_runs_limit\":2,\"coverage_complete\":true,\"findings\":[]}\n```\n",
-      "expected": {
-        "trusted": false,
-        "decision": "WAIT"
-      }
-    },
-    {
-      "name": "state for another repository",
-      "repo": "other/repo",
-      "pr_number": 123,
-      "local_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"status\": \"READY\",\n  \"reason\": \"Round 1 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\",\n  \"completed_rounds\": 1,\n  \"completed_head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"attempts_used\": 1,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: READY** (rounds 1, attempts 1, HEAD `aaaaaaaaaaaa`)\n\nRound 1 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\n",
-      "expected": {
-        "trusted": false,
-        "decision": "WAIT"
-      }
-    },
-    {
-      "name": "state for another pull request",
-      "repo": "owner/repo",
-      "pr_number": 999,
-      "local_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"status\": \"READY\",\n  \"reason\": \"Round 1 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\",\n  \"completed_rounds\": 1,\n  \"completed_head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"attempts_used\": 1,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: READY** (rounds 1, attempts 1, HEAD `aaaaaaaaaaaa`)\n\nRound 1 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\n",
-      "expected": {
-        "trusted": false,
-        "decision": "WAIT"
-      }
-    },
-    {
-      "name": "READY that contradicts its own findings",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"status\": \"READY\",\n  \"reason\": \"Round 1 complete: 1 blocking finding(s) (P0-P2). Fix them together, run local checks, then push once for review round 2.\",\n  \"completed_rounds\": 1,\n  \"completed_head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"attempts_used\": 1,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [\n    {\n      \"id\": \"F001\",\n      \"severity\": \"P1\",\n      \"title\": \"Upload retry drops the last chunk\",\n      \"path\": \"src/a.js\",\n      \"failure_path\": \"When the second attempt starts, the final chunk is skipped so the file is truncated.\",\n      \"verification\": \"OPEN\",\n      \"checked_head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n    }\n  ],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: READY** (rounds 1, attempts 1, HEAD `aaaaaaaaaaaa`)\n\nRound 1 complete: 1 blocking finding(s) (P0-P2). Fix them together, run local checks, then push once for review round 2.\n\n| ID | Severity | State | Path | Failure path |\n| --- | --- | --- | --- | --- |\n| F001 | P1 | OPEN | `src/a.js` | When the second attempt starts, the final chunk is skipped so the file is truncated. |\n\nP3 items are suggestions and never block. This comment is generated from the JSON above.\n",
-      "expected": {
-        "trusted": false,
-        "decision": "WAIT"
-      }
-    },
-    {
-      "name": "READY on a HEAD no round has completed",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"status\": \"READY\",\n  \"reason\": \"Round 1 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\",\n  \"completed_rounds\": 1,\n  \"completed_head_sha\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"attempts_used\": 1,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: READY** (rounds 1, attempts 1, HEAD `aaaaaaaaaaaa`)\n\nRound 1 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\n",
-      "expected": {
-        "trusted": false,
-        "decision": "WAIT"
-      }
-    },
-    {
-      "name": "same HEAD, merge-base moved: the old READY is not current",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "current_merge_base_sha": "9999999999999999999999999999999999999999",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"status\": \"READY\",\n  \"reason\": \"Round 1 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\",\n  \"completed_rounds\": 1,\n  \"completed_head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"attempts_used\": 1,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: READY** (rounds 1, attempts 1, HEAD `aaaaaaaaaaaa`)\n\nRound 1 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\n",
-      "expected": {
-        "trusted": true,
-        "decision": "WAIT"
-      }
-    },
-    {
-      "name": "same HEAD, merge-base unchanged: the READY stands",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "current_merge_base_sha": "0000000000000000000000000000000000000000",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"status\": \"READY\",\n  \"reason\": \"Round 1 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\",\n  \"completed_rounds\": 1,\n  \"completed_head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"attempts_used\": 1,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: READY** (rounds 1, attempts 1, HEAD `aaaaaaaaaaaa`)\n\nRound 1 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\n",
-      "expected": {
-        "trusted": true,
-        "decision": "READY"
-      }
-    },
-    {
-      "name": "same HEAD, merge-base moved, partial redo is a valid IN_PROGRESS (not a phantom round)",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "current_merge_base_sha": "9999999999999999999999999999999999999999",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"status\": \"IN_PROGRESS\",\n  \"reason\": \"Review round 1 in progress: attempt 2, 1/2 file(s) reviewed.\",\n  \"completed_rounds\": 0,\n  \"completed_head_sha\": null,\n  \"attempts_used\": 2,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"9999999999999999999999999999999999999999\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [\n    \"src/a.js\"\n  ],\n  \"findings\": [],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\",\n  \"claimed_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: IN_PROGRESS** (rounds 0, attempts 2, HEAD `aaaaaaaaaaaa`)\n\nReview round 1 in progress: attempt 2, 1/2 file(s) reviewed.\n\nCoverage in progress: 1/2 file(s) reviewed, 1 remaining.\n",
-      "expected": {
-        "trusted": true,
-        "decision": "WAIT"
-      }
-    },
-    {
-      "name": "same HEAD, merge-base moved, redo complete: READY for the current scope, still one round",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "current_merge_base_sha": "9999999999999999999999999999999999999999",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"status\": \"READY\",\n  \"reason\": \"Round 1 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\",\n  \"completed_rounds\": 1,\n  \"completed_head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"attempts_used\": 2,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"9999999999999999999999999999999999999999\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: READY** (rounds 1, attempts 2, HEAD `aaaaaaaaaaaa`)\n\nRound 1 complete: all 2 reviewable file(s) were covered and there is no unresolved P0-P2 finding (P3 items are suggestions).\n",
-      "expected": {
-        "trusted": true,
-        "decision": "READY"
-      }
-    },
-    {
-      "name": "a STOPPED whose last reviewed merge-base is stale is still reported",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "dddddddddddddddddddddddddddddddddddddddd",
-      "current_head_sha": "dddddddddddddddddddddddddddddddddddddddd",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "current_merge_base_sha": "9999999999999999999999999999999999999999",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"dddddddddddddddddddddddddddddddddddddddd\",\n  \"status\": \"STOPPED\",\n  \"reason\": \"repeated attempts made no progress\",\n  \"stop_code\": \"no_progress\",\n  \"completed_rounds\": 3,\n  \"completed_head_sha\": \"cccccccccccccccccccccccccccccccccccccccc\",\n  \"attempts_used\": 3,\n  \"stalled_attempts\": 4,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [\n    {\n      \"id\": \"F001\",\n      \"severity\": \"P1\",\n      \"title\": \"Upload retry drops the last chunk\",\n      \"path\": \"src/a.js\",\n      \"failure_path\": \"When the second attempt starts, the final chunk is skipped so the file is truncated.\",\n      \"verification\": \"FIXED\",\n      \"checked_head_sha\": \"cccccccccccccccccccccccccccccccccccccccc\"\n    }\n  ],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: STOPPED** (rounds 3, attempts 3, HEAD `dddddddddddd`)\n\nrepeated attempts made no progress\n\n| ID | Severity | State | Path | Failure path |\n| --- | --- | --- | --- | --- |\n| F001 | P1 | FIXED | `src/a.js` | When the second attempt starts, the final chunk is skipped so the file is truncated. |\n\nP3 items are suggestions and never block. This comment is generated from the JSON above.\n",
-      "expected": {
-        "trusted": true,
-        "decision": "STOPPED"
-      }
-    },
-    {
-      "name": "review still IN_PROGRESS",
-      "repo": "owner/repo",
-      "pr_number": 123,
-      "local_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "current_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "comment_author_login": "jiaze-claude-review-bot[bot]",
-      "comment_author_type": "Bot",
-      "comment_body": "<!-- agent-delivery:v1 -->\n```json\n{\n  \"schema_version\": 2,\n  \"repo\": \"owner/repo\",\n  \"pr_number\": 123,\n  \"head_sha\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"status\": \"IN_PROGRESS\",\n  \"reason\": \"Review round 1 in progress: attempt 1, 0/2 file(s) reviewed.\",\n  \"completed_rounds\": 0,\n  \"completed_head_sha\": null,\n  \"attempts_used\": 1,\n  \"stalled_attempts\": 0,\n  \"scope\": {\n    \"merge_base_sha\": \"0000000000000000000000000000000000000000\",\n    \"files_sha256\": \"7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce\",\n    \"total_files\": 2,\n    \"skipped_files\": 0\n  },\n  \"reviewed_files\": [],\n  \"findings\": [],\n  \"updated_at\": \"2026-11-21T08:00:00.000Z\",\n  \"claimed_at\": \"2026-11-21T08:00:00.000Z\"\n}\n```\n\n**Review: IN_PROGRESS** (rounds 0, attempts 1, HEAD `aaaaaaaaaaaa`)\n\nReview round 1 in progress: attempt 1, 0/2 file(s) reviewed.\n\nCoverage in progress: 0/2 file(s) reviewed, 2 remaining.\n",
-      "expected": {
-        "trusted": true,
-        "decision": "WAIT"
-      }
-    }
-  ],
-  "transitions": [
-    {
-      "name": "a batch that reports nothing keeps the earlier P2",
-      "prev_state": {
-        "schema_version": 2,
+      "name": "v3_full_ready",
+      "input": {
         "repo": "owner/repo",
-        "pr_number": 123,
-        "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "status": "IN_PROGRESS",
-        "reason": "Review round 1 in progress: attempt 1, 1/2 file(s) reviewed.",
-        "completed_rounds": 0,
-        "completed_head_sha": null,
-        "attempts_used": 1,
-        "stalled_attempts": 0,
-        "scope": {
-          "merge_base_sha": "0000000000000000000000000000000000000000",
-          "files_sha256": "7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce",
-          "total_files": 2,
-          "skipped_files": 0
-        },
-        "reviewed_files": [
-          "src/a.js"
-        ],
-        "findings": [
-          {
-            "id": "F001",
-            "severity": "P2",
-            "title": "Cache never expires",
-            "path": "src/b.js",
-            "failure_path": "A stale entry is served forever after the source changes.",
-            "verification": "OPEN",
-            "checked_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-          }
-        ],
-        "updated_at": "2026-11-21T08:00:00.000Z",
-        "claimed_at": "2026-11-21T08:00:00.000Z"
-      },
-      "assigned": [
-        "src/b.js"
-      ],
-      "result_state": {
-        "schema_version": 2,
-        "repo": "owner/repo",
-        "pr_number": 123,
-        "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "status": "CHANGES_REQUESTED",
-        "reason": "Round 1 complete: 1 blocking finding(s) (P0-P2). Fix them together, run local checks, then push once for review round 2.",
-        "completed_rounds": 1,
-        "completed_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "attempts_used": 2,
-        "stalled_attempts": 0,
-        "scope": {
-          "merge_base_sha": "0000000000000000000000000000000000000000",
-          "files_sha256": "7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce",
-          "total_files": 2,
-          "skipped_files": 0
-        },
-        "reviewed_files": [],
-        "findings": [
-          {
-            "id": "F001",
-            "severity": "P2",
-            "title": "Cache never expires",
-            "path": "src/b.js",
-            "failure_path": "A stale entry is served forever after the source changes.",
-            "verification": "OPEN",
-            "checked_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-          }
-        ],
-        "updated_at": "2026-11-21T08:00:00.000Z"
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "READY",
+          "reason": "review concluded; no unresolved blocking findings",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 5,
+            "skipped_files": 1
+          },
+          "review": {
+            "kind": "full"
+          },
+          "batches": {
+            "total": 1,
+            "usable": 1,
+            "partial": 0,
+            "failed": 0
+          },
+          "coverage": {
+            "kind": "full",
+            "files_total": 4,
+            "files_assigned": 4,
+            "files_unassigned": 0,
+            "files_failed": 0,
+            "bytes_total": 12000,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": [],
+            "not_examined_paths": []
+          },
+          "execution": {
+            "elapsed_seconds": 42,
+            "warnings": []
+          },
+          "evidence": {
+            "status": "used",
+            "sha256": "5555555555555555555555555555555555555555555555555555555555555555"
+          },
+          "findings": [],
+          "run_id": "1001",
+          "updated_at": "2026-12-06T00:00:00Z"
+        }
       },
       "expected": {
-        "blocking_ids": [
-          "F001"
-        ],
-        "blocking_ids_actual": [
-          "F001"
-        ]
+        "decision": "READY",
+        "fatal": false
       }
     },
     {
-      "name": "the same issue reported as P3 never downgrades the P2",
-      "prev_state": {
-        "schema_version": 2,
+      "name": "v3_partial_ready_with_failed_and_partial_batches",
+      "input": {
         "repo": "owner/repo",
-        "pr_number": 123,
-        "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "status": "IN_PROGRESS",
-        "reason": "Review round 1 in progress: attempt 1, 1/2 file(s) reviewed.",
-        "completed_rounds": 0,
-        "completed_head_sha": null,
-        "attempts_used": 1,
-        "stalled_attempts": 0,
-        "scope": {
-          "merge_base_sha": "0000000000000000000000000000000000000000",
-          "files_sha256": "7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce",
-          "total_files": 2,
-          "skipped_files": 0
-        },
-        "reviewed_files": [
-          "src/a.js"
-        ],
-        "findings": [
-          {
-            "id": "F001",
-            "severity": "P2",
-            "title": "Cache never expires",
-            "path": "src/b.js",
-            "failure_path": "A stale entry is served forever after the source changes.",
-            "verification": "OPEN",
-            "checked_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-          }
-        ],
-        "updated_at": "2026-11-21T08:00:00.000Z",
-        "claimed_at": "2026-11-21T08:00:00.000Z"
-      },
-      "assigned": [
-        "src/b.js"
-      ],
-      "result_state": {
-        "schema_version": 2,
-        "repo": "owner/repo",
-        "pr_number": 123,
-        "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "status": "CHANGES_REQUESTED",
-        "reason": "Round 1 complete: 1 blocking finding(s) (P0-P2). Fix them together, run local checks, then push once for review round 2.",
-        "completed_rounds": 1,
-        "completed_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "attempts_used": 2,
-        "stalled_attempts": 0,
-        "scope": {
-          "merge_base_sha": "0000000000000000000000000000000000000000",
-          "files_sha256": "7a343a74709108f89fca9626a0ceffb80141d64de8a58f617b93cc81ed0d33ce",
-          "total_files": 2,
-          "skipped_files": 0
-        },
-        "reviewed_files": [],
-        "findings": [
-          {
-            "id": "F001",
-            "severity": "P2",
-            "title": "Cache never expires",
-            "path": "src/b.js",
-            "failure_path": "A stale entry is served forever after the source changes.",
-            "verification": "OPEN",
-            "checked_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-          }
-        ],
-        "updated_at": "2026-11-21T08:00:00.000Z"
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "READY",
+          "reason": "partial review concluded; no unresolved blocking findings",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 120,
+            "skipped_files": 0
+          },
+          "review": {
+            "kind": "full"
+          },
+          "batches": {
+            "total": 8,
+            "usable": 7,
+            "partial": 1,
+            "failed": 1
+          },
+          "coverage": {
+            "kind": "partial",
+            "files_total": 120,
+            "files_assigned": 30,
+            "files_unassigned": 84,
+            "files_failed": 6,
+            "bytes_total": 900000,
+            "bytes_unassigned": 512000,
+            "unassigned_paths": [
+              "src/big/a.js"
+            ],
+            "failed_paths": [
+              "src/c.js"
+            ],
+            "not_examined_paths": [
+              "src/b.js"
+            ]
+          },
+          "execution": {
+            "elapsed_seconds": 293,
+            "warnings": [
+              {
+                "code": "malformed_output",
+                "count": 1,
+                "detail": "deepseek batch 1: malformed"
+              },
+              {
+                "code": "fallback_used",
+                "count": 1,
+                "detail": "gemini"
+              },
+              {
+                "code": "batch_failed",
+                "count": 1,
+                "detail": "batch 3"
+              }
+            ]
+          },
+          "evidence": {
+            "status": "absent"
+          },
+          "findings": [
+            {
+              "id": "F001",
+              "severity": "P2",
+              "title": "Retry drops the last item",
+              "path": "src/a.js",
+              "failure_path": "batch of 1 -> loop exits early -> item lost",
+              "verification": "FIXED",
+              "checked_head_sha": "1111111111111111111111111111111111111111",
+              "note": "loop bound now inclusive"
+            }
+          ],
+          "run_id": "1002",
+          "updated_at": "2026-12-06T00:05:00Z"
+        }
       },
       "expected": {
-        "blocking_ids": [
+        "decision": "READY",
+        "fatal": false
+      }
+    },
+    {
+      "name": "f001_contradictory_full_with_failed_batch_fatal",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "READY",
+          "reason": "contradictory",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 10,
+            "skipped_files": 0
+          },
+          "review": {
+            "kind": "full"
+          },
+          "batches": {
+            "total": 2,
+            "usable": 1,
+            "partial": 0,
+            "failed": 1
+          },
+          "coverage": {
+            "kind": "full",
+            "files_total": 10,
+            "files_assigned": 5,
+            "files_unassigned": 0,
+            "files_failed": 5,
+            "bytes_total": 10000,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": [
+              "src/c.js"
+            ],
+            "not_examined_paths": []
+          },
+          "execution": {
+            "elapsed_seconds": 60,
+            "warnings": []
+          },
+          "evidence": {
+            "status": "absent"
+          },
+          "findings": [],
+          "run_id": "1003",
+          "updated_at": "2026-12-06T00:05:00Z"
+        }
+      },
+      "expected": {
+        "decision": "WAIT",
+        "fatal": true
+      }
+    },
+    {
+      "name": "contradictory_full_with_not_examined_fatal",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "READY",
+          "reason": "contradictory not_examined",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 4,
+            "skipped_files": 0
+          },
+          "review": {
+            "kind": "full"
+          },
+          "batches": {
+            "total": 1,
+            "usable": 1,
+            "partial": 0,
+            "failed": 0
+          },
+          "coverage": {
+            "kind": "full",
+            "files_total": 4,
+            "files_assigned": 4,
+            "files_unassigned": 0,
+            "files_failed": 0,
+            "bytes_total": 12000,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": [],
+            "not_examined_paths": [
+              "src/a.js"
+            ]
+          },
+          "execution": {
+            "elapsed_seconds": 60,
+            "warnings": []
+          },
+          "evidence": {
+            "status": "absent"
+          },
+          "findings": [],
+          "run_id": "1015",
+          "updated_at": "2026-12-06T00:09:00Z"
+        }
+      },
+      "expected": {
+        "decision": "WAIT",
+        "fatal": true
+      }
+    },
+    {
+      "name": "v3_incremental_changes_requested",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "currentHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "status": "CHANGES_REQUESTED",
+          "reason": "1 unresolved blocking finding(s)",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 5,
+            "skipped_files": 0
+          },
+          "review": {
+            "kind": "incremental",
+            "from_sha": "1111111111111111111111111111111111111111"
+          },
+          "batches": {
+            "total": 1,
+            "usable": 1,
+            "partial": 0,
+            "failed": 0
+          },
+          "coverage": {
+            "kind": "full",
+            "files_total": 1,
+            "files_assigned": 1,
+            "files_unassigned": 0,
+            "files_failed": 0,
+            "bytes_total": 1200,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": [],
+            "not_examined_paths": []
+          },
+          "execution": {
+            "elapsed_seconds": 35,
+            "warnings": []
+          },
+          "evidence": {
+            "status": "stale"
+          },
+          "findings": [
+            {
+              "id": "F001",
+              "severity": "P1",
+              "title": "Auth check bypassed",
+              "path": "src/auth.js",
+              "failure_path": "missing guard -> unauthenticated write",
+              "verification": "OPEN",
+              "checked_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          ],
+          "run_id": "1004",
+          "updated_at": "2026-12-06T00:06:00Z"
+        }
+      },
+      "expected": {
+        "decision": "CHANGES_REQUESTED",
+        "fatal": false
+      }
+    },
+    {
+      "name": "v3_stopped_findings_overflow",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "STOPPED",
+          "stop_code": "findings_overflow",
+          "omitted_blockers": 2,
+          "reason": "findings_overflow: >40 P0-P2 blockers",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 5,
+            "skipped_files": 0
+          },
+          "review": {
+            "kind": "full"
+          },
+          "batches": {
+            "total": 1,
+            "usable": 0,
+            "partial": 0,
+            "failed": 0
+          },
+          "execution": {
+            "elapsed_seconds": 10,
+            "warnings": []
+          },
+          "evidence": {
+            "status": "absent"
+          },
+          "findings": [],
+          "run_id": "1005",
+          "updated_at": "2026-12-06T00:07:00Z"
+        }
+      },
+      "expected": {
+        "decision": "STOPPED",
+        "fatal": false,
+        "stop_code": "findings_overflow"
+      }
+    },
+    {
+      "name": "untrusted_forged_user_author_rejected",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "authorLogin": "mallory",
+        "authorType": "User",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "READY",
+          "reason": "forged",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 5,
+            "skipped_files": 0
+          },
+          "review": {
+            "kind": "full"
+          },
+          "batches": {
+            "total": 1,
+            "usable": 1,
+            "partial": 0,
+            "failed": 0
+          },
+          "coverage": {
+            "kind": "full",
+            "files_total": 4,
+            "files_assigned": 4,
+            "files_unassigned": 0,
+            "files_failed": 0,
+            "bytes_total": 12000,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": [],
+            "not_examined_paths": []
+          },
+          "execution": {
+            "elapsed_seconds": 1,
+            "warnings": []
+          },
+          "evidence": {
+            "status": "absent"
+          },
+          "findings": [],
+          "run_id": "1006",
+          "updated_at": "2026-12-06T00:08:00Z"
+        }
+      },
+      "expected": {
+        "decision": "WAIT",
+        "fatal": false
+      }
+    },
+    {
+      "name": "untrusted_bot_named_user_type_rejected",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "authorLogin": "jiaze-claude-review-bot[bot]",
+        "authorType": "User",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "READY",
+          "reason": "spoofed type",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 5,
+            "skipped_files": 0
+          },
+          "review": {
+            "kind": "full"
+          },
+          "batches": {
+            "total": 1,
+            "usable": 1,
+            "partial": 0,
+            "failed": 0
+          },
+          "coverage": {
+            "kind": "full",
+            "files_total": 4,
+            "files_assigned": 4,
+            "files_unassigned": 0,
+            "files_failed": 0,
+            "bytes_total": 12000,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": [],
+            "not_examined_paths": []
+          },
+          "execution": {
+            "elapsed_seconds": 1,
+            "warnings": []
+          },
+          "evidence": {
+            "status": "absent"
+          },
+          "findings": [],
+          "run_id": "1007",
+          "updated_at": "2026-12-06T00:08:00Z"
+        }
+      },
+      "expected": {
+        "decision": "WAIT",
+        "fatal": false
+      }
+    },
+    {
+      "name": "stale_head_sha_ignored",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "currentHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "READY",
+          "reason": "old head",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 5,
+            "skipped_files": 0
+          },
+          "review": {
+            "kind": "full"
+          },
+          "batches": {
+            "total": 1,
+            "usable": 1,
+            "partial": 0,
+            "failed": 0
+          },
+          "coverage": {
+            "kind": "full",
+            "files_total": 4,
+            "files_assigned": 4,
+            "files_unassigned": 0,
+            "files_failed": 0,
+            "bytes_total": 12000,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": [],
+            "not_examined_paths": []
+          },
+          "execution": {
+            "elapsed_seconds": 1,
+            "warnings": []
+          },
+          "evidence": {
+            "status": "absent"
+          },
+          "findings": [],
+          "run_id": "1008",
+          "updated_at": "2026-12-06T00:08:00Z"
+        }
+      },
+      "expected": {
+        "decision": "WAIT",
+        "fatal": false
+      }
+    },
+    {
+      "name": "wrong_repo_ignored",
+      "input": {
+        "repo": "other/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "READY",
+          "reason": "wrong repo",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 5,
+            "skipped_files": 0
+          },
+          "review": {
+            "kind": "full"
+          },
+          "batches": {
+            "total": 1,
+            "usable": 1,
+            "partial": 0,
+            "failed": 0
+          },
+          "coverage": {
+            "kind": "full",
+            "files_total": 4,
+            "files_assigned": 4,
+            "files_unassigned": 0,
+            "files_failed": 0,
+            "bytes_total": 12000,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": [],
+            "not_examined_paths": []
+          },
+          "execution": {
+            "elapsed_seconds": 1,
+            "warnings": []
+          },
+          "evidence": {
+            "status": "absent"
+          },
+          "findings": [],
+          "run_id": "1009",
+          "updated_at": "2026-12-06T00:08:00Z"
+        }
+      },
+      "expected": {
+        "decision": "WAIT",
+        "fatal": false
+      }
+    },
+    {
+      "name": "wrong_pr_number_ignored",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 999,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "READY",
+          "reason": "wrong pr",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 5,
+            "skipped_files": 0
+          },
+          "review": {
+            "kind": "full"
+          },
+          "batches": {
+            "total": 1,
+            "usable": 1,
+            "partial": 0,
+            "failed": 0
+          },
+          "coverage": {
+            "kind": "full",
+            "files_total": 4,
+            "files_assigned": 4,
+            "files_unassigned": 0,
+            "files_failed": 0,
+            "bytes_total": 12000,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": [],
+            "not_examined_paths": []
+          },
+          "execution": {
+            "elapsed_seconds": 1,
+            "warnings": []
+          },
+          "evidence": {
+            "status": "absent"
+          },
+          "findings": [],
+          "run_id": "1010",
+          "updated_at": "2026-12-06T00:08:00Z"
+        }
+      },
+      "expected": {
+        "decision": "WAIT",
+        "fatal": false
+      }
+    },
+    {
+      "name": "stale_merge_base_ignored",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "READY",
+          "reason": "old merge base",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 5,
+            "skipped_files": 0
+          },
+          "review": {
+            "kind": "full"
+          },
+          "batches": {
+            "total": 1,
+            "usable": 1,
+            "partial": 0,
+            "failed": 0
+          },
+          "coverage": {
+            "kind": "full",
+            "files_total": 4,
+            "files_assigned": 4,
+            "files_unassigned": 0,
+            "files_failed": 0,
+            "bytes_total": 12000,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": [],
+            "not_examined_paths": []
+          },
+          "execution": {
+            "elapsed_seconds": 1,
+            "warnings": []
+          },
+          "evidence": {
+            "status": "absent"
+          },
+          "findings": [],
+          "run_id": "1011",
+          "updated_at": "2026-12-06T00:08:00Z"
+        }
+      },
+      "expected": {
+        "decision": "WAIT",
+        "fatal": false
+      }
+    },
+    {
+      "name": "stale_requirements_digest_ignored",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "4444444444444444444444444444444444444444444444444444444444444444",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "READY",
+          "reason": "old requirements",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 5,
+            "skipped_files": 0
+          },
+          "review": {
+            "kind": "full"
+          },
+          "batches": {
+            "total": 1,
+            "usable": 1,
+            "partial": 0,
+            "failed": 0
+          },
+          "coverage": {
+            "kind": "full",
+            "files_total": 4,
+            "files_assigned": 4,
+            "files_unassigned": 0,
+            "files_failed": 0,
+            "bytes_total": 12000,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": [],
+            "not_examined_paths": []
+          },
+          "execution": {
+            "elapsed_seconds": 1,
+            "warnings": []
+          },
+          "evidence": {
+            "status": "absent"
+          },
+          "findings": [],
+          "run_id": "1012",
+          "updated_at": "2026-12-06T00:08:00Z"
+        }
+      },
+      "expected": {
+        "decision": "WAIT",
+        "fatal": false
+      }
+    },
+    {
+      "name": "corrupted_json_comment_ignored",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "body": "<!-- agent-delivery:v1 -->\n```json\n{not-valid-json\n```\n"
+      },
+      "expected": {
+        "decision": "WAIT",
+        "fatal": false
+      }
+    },
+    {
+      "name": "legacy_v2_state_rejected_by_v3_consumer",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "body": "<!-- agent-delivery:v1 -->\n```json\n{\"schema_version\":2,\"repo\":\"owner/repo\",\"pr_number\":123,\"head_sha\":\"1111111111111111111111111111111111111111\",\"status\":\"READY\",\"reason\":\"legacy v2\"}\n```\n"
+      },
+      "expected": {
+        "decision": "WAIT",
+        "fatal": false
+      }
+    },
+    {
+      "name": "missing_seen_blocker_fatal",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "seenBlockerIds": [
           "F001"
         ],
-        "blocking_ids_actual": [
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "READY",
+          "reason": "dropped prior blocker",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 5,
+            "skipped_files": 0
+          },
+          "review": {
+            "kind": "full"
+          },
+          "batches": {
+            "total": 1,
+            "usable": 1,
+            "partial": 0,
+            "failed": 0
+          },
+          "coverage": {
+            "kind": "full",
+            "files_total": 4,
+            "files_assigned": 4,
+            "files_unassigned": 0,
+            "files_failed": 0,
+            "bytes_total": 12000,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": [],
+            "not_examined_paths": []
+          },
+          "execution": {
+            "elapsed_seconds": 10,
+            "warnings": []
+          },
+          "evidence": {
+            "status": "absent"
+          },
+          "findings": [],
+          "run_id": "1013",
+          "updated_at": "2026-12-06T00:08:00Z"
+        }
+      },
+      "expected": {
+        "decision": "WAIT",
+        "fatal": true
+      }
+    },
+    {
+      "name": "seen_blocker_preserved_changes_requested",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "currentHead": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "seenBlockerIds": [
           "F001"
-        ]
+        ],
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "status": "CHANGES_REQUESTED",
+          "reason": "1 unresolved blocking finding(s)",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 5,
+            "skipped_files": 0
+          },
+          "review": {
+            "kind": "incremental",
+            "from_sha": "1111111111111111111111111111111111111111"
+          },
+          "batches": {
+            "total": 1,
+            "usable": 1,
+            "partial": 0,
+            "failed": 0
+          },
+          "coverage": {
+            "kind": "full",
+            "files_total": 1,
+            "files_assigned": 1,
+            "files_unassigned": 0,
+            "files_failed": 0,
+            "bytes_total": 1200,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": [],
+            "not_examined_paths": []
+          },
+          "execution": {
+            "elapsed_seconds": 12,
+            "warnings": []
+          },
+          "evidence": {
+            "status": "absent"
+          },
+          "findings": [
+            {
+              "id": "F001",
+              "severity": "P1",
+              "title": "Auth check bypassed",
+              "path": "src/auth.js",
+              "failure_path": "missing guard -> unauthenticated write",
+              "verification": "STILL_OPEN",
+              "checked_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          ],
+          "run_id": "1014",
+          "updated_at": "2026-12-06T00:09:00Z"
+        }
+      },
+      "expected": {
+        "decision": "CHANGES_REQUESTED",
+        "fatal": false
       }
     }
   ]

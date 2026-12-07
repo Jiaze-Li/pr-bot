@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { packBatches, selectIncrementalScope } from '../scripts/review-lite-plan.mjs';
 import { evaluateExecution, checkRepairFloor, mergeLiteFindings } from '../scripts/review-lite-output.mjs';
-import { runLiteReview, selectReviewEngine, loadLiteContext, createLiteProvider } from '../scripts/review-lite.mjs';
+import { runLiteReview, planLiteReview, loadLiteContext, createLiteProvider } from '../scripts/review-lite.mjs';
 import { MARKER } from '../scripts/review-lite-contract.mjs';
 
 const H1 = '1'.repeat(40);
@@ -147,7 +147,7 @@ test('runLiteReview: fallback recovery, partial READY, F003 stop codes, overflow
     limits: { maxTurns: 14 }, name: 'deepseek', fallbackName: 'gemini', canFallback: true,
     async run({ fallback }) {
       calls += 1;
-      if (!fallback) return { ok: false, errorKind: 'malformed', error: 'missing findings', meta: { provider: 'deepseek' } };
+      if (!fallback) return { ok: false, errorKind: 'malformed', error: 'raw-provider-payload-must-not-leak', meta: { provider: 'deepseek' } };
       return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: true }, meta: { provider: 'gemini', num_turns: 3, tool_calls: 2, exploration_stop_reason: 'voluntary' } };
     },
   };
@@ -163,6 +163,10 @@ test('runLiteReview: fallback recovery, partial READY, F003 stop codes, overflow
   assert.deepEqual(diagnostics[1], { batch: 1, attempt: 2, phase: 'review', provider: 'gemini', fallback: true, turns_used: 3, max_turns: 14, tool_calls: 2, exploration_stop_reason: 'voluntary', ok: true });
   assert.equal(res.state.status, 'READY');
   assert.ok(res.state.execution.warnings.some((w) => w.code === 'fallback_used'));
+  const malformedWarn = res.state.execution.warnings.find((w) => w.code === 'malformed_output');
+  assert.ok(malformedWarn);
+  assert.equal(malformedWarn.detail, 'deepseek batch 1: malformed');
+  assert.ok(!JSON.stringify(res.state).includes('raw-provider-payload-must-not-leak'));
 
   // Same scope reuses without model call
   const reuse = await runLiteReview({
@@ -184,7 +188,7 @@ test('runLiteReview: fallback recovery, partial READY, F003 stop codes, overflow
   assert.equal(timeRes.state.stop_code, 'time_limit');
 });
 
-test('incremental eligibility, selector v2 handoff, and offline --replay CLI', () => {
+test('incremental eligibility, unsafe legacy rejection, and offline --replay CLI', async () => {
   const fullPrior = {
     schema_version: 3, status: 'READY', head_sha: H1,
     scope: { merge_base_sha: BASE, requirements_sha256: 'a'.repeat(64), requirements_truncated: false },
@@ -198,11 +202,19 @@ test('incremental eligibility, selector v2 handoff, and offline --replay CLI', (
   const partialPrior = { ...fullPrior, coverage: { kind: 'partial' } };
   assert.equal(selectIncrementalScope({ priorState: partialPrior, mergeBaseSha: BASE, requirementsSha256: 'a'.repeat(64), requirementsTruncated: false, isAncestor: true, deltaChunks: deltaChunk, fullDiffPaths: new Set(['a.js']) }).kind, 'full');
 
-  // Selector rules
-  assert.equal(selectReviewEngine({ repo: 'owner/repo', prNumber: 1, targets: '' }).engine, 'legacy');
-  assert.equal(selectReviewEngine({ repo: 'owner/repo', prNumber: 1, targets: 'owner/repo#*' }).engine, 'lite');
-  const v2Open = [{ id: 1, type: 'Bot', login: 'jiaze-claude-review-bot[bot]', body: `${MARKER}\n\`\`\`json\n{"schema_version":2,"repo":"owner/repo","pr_number":1,"status":"CHANGES_REQUESTED","findings":[{"severity":"P1","verification":"OPEN"}]}\n\`\`\`\n` }];
-  assert.equal(selectReviewEngine({ repo: 'owner/repo', prNumber: 1, targets: 'owner/repo#*', comments: v2Open }).engine, 'legacy');
+  // Any legacy v2 record (even concluded/corrupted without findings), malformed, or conflicting comment is rejected rather than silently discarded
+  const v2ReadyNoFindings = [{ id: 1, type: 'Bot', login: 'jiaze-claude-review-bot[bot]', body: `${MARKER}\n\`\`\`json\n{"schema_version":2,"repo":"owner/repo","pr_number":123,"status":"READY"}\n\`\`\`\n` }];
+  const ghUnsafe = makeMockGithub({ pr: { state: 'open', draft: false, head_sha: H1, base_sha: BASE, title: 'T', body: 'B' }, comments: v2ReadyNoFindings });
+  const unsafePlan = await planLiteReview({ env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', HEAD_SHA: H1 }, github: ghUnsafe });
+  assert.equal(unsafePlan.action, 'stopped');
+  assert.equal(unsafePlan.run, false);
+  await assert.rejects(() => runLiteReview({
+    env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', HEAD_SHA: H1 },
+    github: ghUnsafe,
+    provider: { limits: { maxTurns: 14 }, name: 'deepseek', fallbackName: null, canFallback: false, async run() { throw new Error('must not run'); } },
+    loadCtx: () => ({ changedFiles: ['a.js'], diffText: makeDiff('a.js', ['+1']), ignoreText: '' }),
+  }), /Refusing to overwrite unsafe review state: legacy v2 review comment requires manual cleanup/);
+  assert.equal(ghUnsafe.getComments()[0].body, v2ReadyNoFindings[0].body);
 
   // Offline --replay CLI
   const tmp = path.join(os.tmpdir(), `lite-replay-${Date.now()}.json`);
@@ -514,4 +526,77 @@ test('F001/F002/F003 regressions: unstarted batches, split-file failed batch, an
     scope: { merge_base_sha: BASE, requirements_sha256: 'a'.repeat(64), requirements_truncated: false, files_sha256: 'b'.repeat(64), total_files: 2, skipped_files: 0 },
     review: { kind: 'full' }, ...cov3, execution: { elapsed_seconds: 5, warnings: [] }, evidence: { status: 'absent' }, findings: [], run_id: '1', updated_at: '2026-12-06T00:00:00Z',
   }), null);
+});
+
+test('runLiteReview executes multiple batches concurrently when parallelism > 1', async () => {
+  const pr = { state: 'open', draft: false, head_sha: H1, base_sha: BASE, title: 'Multi', body: 'Parallel' };
+  const gh = makeMockGithub({ pr });
+  const files = Array.from({ length: 12 }, (_, i) => `src/f${String(i).padStart(2, '0')}.js`);
+  const diffText = files.map((f) => makeDiff(f, ['+export const x = 1;'])).join('');
+  let active = 0;
+  let maxActive = 0;
+  const provider = {
+    limits: { maxTurns: 14 }, name: 'deepseek', fallbackName: null, canFallback: false,
+    async run() {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((r) => setTimeout(r, 20));
+      active -= 1;
+      return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: true }, meta: { provider: 'deepseek' } };
+    },
+  };
+  const res = await runLiteReview({
+    env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: 'par-1' },
+    github: gh, provider, scopePollMs: 0, parallelism: 2, log: () => {},
+    loadCtx: () => ({ changedFiles: files, diffText, ignoreText: '' }),
+  });
+  assert.equal(res.state.status, 'READY');
+  assert.equal(res.state.batches.total, 2);
+  assert.equal(res.state.batches.usable, 2);
+  assert.equal(maxActive, 2);
+});
+
+test('runLiteReview aborts all in-flight concurrent batches on mid-flight HEAD change without starting remaining batches', async () => {
+  let prCalls = 0;
+  const gh = {
+    statuses: [],
+    getPr: async () => {
+      prCalls += 1;
+      return { state: 'open', draft: false, head_sha: prCalls === 1 ? H1 : H2, base_sha: BASE, title: 'Multi', body: 'Cancel' };
+    },
+    getMergeBase: async () => BASE,
+    readRecords: async () => [],
+    createComment: async () => '99',
+    patchComment: async () => {},
+    postStatus: async (_sha, st) => { gh.statuses.push(st); },
+  };
+  const files = Array.from({ length: 22 }, (_, i) => `src/f${String(i).padStart(2, '0')}.js`);
+  const diffText = files.map((f) => makeDiff(f, ['+export const x = 1;'])).join('');
+  let started = 0;
+  let aborted = 0;
+  const provider = {
+    limits: { maxTurns: 14 }, name: 'deepseek', fallbackName: null, canFallback: false,
+    async run({ signal }) {
+      started += 1;
+      await new Promise((resolve) => {
+        if (signal.aborted) { aborted += 1; resolve(); return; }
+        signal.addEventListener('abort', () => { aborted += 1; resolve(); }, { once: true });
+      });
+      return { ok: false, errorKind: 'execution', error: 'aborted', meta: { provider: 'deepseek' } };
+    },
+  };
+  const res = await runLiteReview({
+    env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: 'par-cancel' },
+    github: gh, provider, scopePollMs: 10, parallelism: 2, log: () => {},
+    loadCtx: () => ({ changedFiles: files, diffText, ignoreText: '' }),
+  });
+  assert.equal(res.action, 'stopped');
+  assert.equal(res.state.status, 'STOPPED');
+  assert.equal(res.state.stop_code, 'scope_changed');
+  assert.equal(started, 2);
+  assert.equal(aborted, 2);
+  assert.equal(res.state.batches.total, 2);
+  assert.equal(res.state.batches.usable, 0);
+  assert.equal(res.state.coverage.files_unassigned, 2);
+  assert.equal(res.state.findings.length, 0);
 });

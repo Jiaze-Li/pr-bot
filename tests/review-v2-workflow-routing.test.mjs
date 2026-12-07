@@ -5,8 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { routeReviewCommand } from '../scripts/review.mjs';
-import { BOT_LOGIN as V2_BOT, MARKER, renderComment } from '../scripts/review-contract.mjs';
-import { SCHEMA_VERSION_V3, renderV3Comment } from '../scripts/review-lite-contract.mjs';
+import { BOT_LOGIN as V2_BOT, MARKER, SCHEMA_VERSION_V3, renderV3Comment } from '../scripts/review-lite-contract.mjs';
 import { loadLiteContext } from '../scripts/review-lite.mjs';
 
 const sha = (seed) => crypto.createHash('sha1').update(seed).digest('hex');
@@ -109,7 +108,7 @@ function makeLiteV3State({ headSha = HEAD_1, status = 'READY', findings = [], ti
 }
 
 function makeLegacyV2Comment({ headSha = HEAD_1, status = 'READY', findings = [] } = {}) {
-  return renderComment({
+  return `${MARKER}\n\`\`\`json\n${JSON.stringify({
     schema_version: 2,
     repo: REPO,
     pr_number: PR_NUM,
@@ -124,74 +123,56 @@ function makeLegacyV2Comment({ headSha = HEAD_1, status = 'READY', findings = []
     completed_baseline: { head_sha: headSha, merge_base_sha: MERGE_BASE, requirements_sha256: sha256(JSON.stringify(['Test PR', 'Fix bug'])), round: 1 },
     findings,
     updated_at: '2026-12-06T00:00:00.000Z',
-  });
+  })}\n\`\`\`\n`;
 }
 
-test('empty REVIEW_LITE_TARGETS preserves legacy routing', async () => {
+test('single-path v3 routing runs by default without target selector', async () => {
   const github = makeGithub();
   const plan = await routeReviewCommand({
     mode: 'plan',
-    env: { TARGET_REPO: REPO, PR_NUMBER: String(PR_NUM), HEAD_SHA: HEAD_1, REVIEW_LITE_TARGETS: '' },
+    env: { TARGET_REPO: REPO, PR_NUMBER: String(PR_NUM), HEAD_SHA: HEAD_1 },
     github,
   });
-  assert.equal(plan.engine, 'legacy');
   assert.equal(plan.action, 'run');
   assert.equal(plan.run, true);
 });
 
-test('selector supports exact, repository-wide, and !exclusion targets', async () => {
-  const baseEnv = { TARGET_REPO: REPO, PR_NUMBER: String(PR_NUM), HEAD_SHA: HEAD_1 };
-
-  const exact = await routeReviewCommand({ mode: 'plan', env: { ...baseEnv, REVIEW_LITE_TARGETS: `${REPO}#${PR_NUM}` }, github: makeGithub() });
-  assert.equal(exact.engine, 'lite');
-
-  const wild = await routeReviewCommand({ mode: 'plan', env: { ...baseEnv, REVIEW_LITE_TARGETS: `${REPO}#*` }, github: makeGithub() });
-  assert.equal(wild.engine, 'lite');
-
-  const excluded = await routeReviewCommand({ mode: 'plan', env: { ...baseEnv, REVIEW_LITE_TARGETS: `${REPO}#* !${REPO}#${PR_NUM}` }, github: makeGithub() });
-  assert.equal(excluded.engine, 'legacy');
-});
-
-test('legacy v2 open blockers and malformed state fall back to legacy even when targeted', async () => {
-  const openBlockerBody = makeLegacyV2Comment({
-    status: 'CHANGES_REQUESTED',
-    findings: [{ id: 'F1', severity: 'P1', title: 'bug', path: 'a.js', verification: 'OPEN' }],
-  });
-  const ghOpen = makeGithub({ comments: [{ body: openBlockerBody }] });
-  const planOpen = await routeReviewCommand({
+test('any legacy v2 state (including concluded READY) and malformed state are rejected without overwriting', async () => {
+  const readyBody = makeLegacyV2Comment({ status: 'READY', findings: [] });
+  const ghReadyV2 = makeGithub({ comments: [{ body: readyBody }] });
+  const planReadyV2 = await routeReviewCommand({
     mode: 'plan',
-    env: { TARGET_REPO: REPO, PR_NUMBER: String(PR_NUM), HEAD_SHA: HEAD_1, REVIEW_LITE_TARGETS: `${REPO}#*` },
-    github: ghOpen,
+    env: { TARGET_REPO: REPO, PR_NUMBER: String(PR_NUM), HEAD_SHA: HEAD_1 },
+    github: ghReadyV2,
   });
-  assert.equal(planOpen.engine, 'legacy');
+  assert.equal(planReadyV2.action, 'stopped');
+  assert.equal(planReadyV2.run, false);
 
   const malformedBody = `${MARKER}\n\`\`\`json\n{not-json\n\`\`\`\n`;
   const ghBad = makeGithub({ comments: [{ body: malformedBody }] });
   const planBad = await routeReviewCommand({
     mode: 'plan',
-    env: { TARGET_REPO: REPO, PR_NUMBER: String(PR_NUM), HEAD_SHA: HEAD_1, REVIEW_LITE_TARGETS: `${REPO}#*` },
+    env: { TARGET_REPO: REPO, PR_NUMBER: String(PR_NUM), HEAD_SHA: HEAD_1 },
     github: ghBad,
   });
-  assert.equal(planBad.engine, 'legacy');
+  assert.equal(planBad.action, 'stopped');
+  assert.equal(planBad.run, false);
 });
 
-test('selected legacy continuation runs as ordinary Lite trigger without dispatching continuation', async () => {
+test('v3 run completes in single workflow without continuation', async () => {
   const github = makeGithub();
   const env = {
     TARGET_REPO: REPO,
     PR_NUMBER: String(PR_NUM),
     HEAD_SHA: HEAD_1,
-    CONTINUATION_ATTEMPT: '2',
-    REVIEW_LITE_TARGETS: `${REPO}#${PR_NUM}`,
   };
   const plan = await routeReviewCommand({ mode: 'plan', env, github });
-  assert.equal(plan.engine, 'lite');
   assert.equal(plan.run, true);
 
   let modelCalls = 0;
   const run = await routeReviewCommand({
     mode: 'run',
-    env: { ...env, REVIEW_ENGINE: plan.engine },
+    env,
     github,
     createLiteProv: async () => ({
       limits: { maxTurns: 14, maxBudgetUsd: 0.5, timeoutMs: 60000 },
@@ -213,13 +194,9 @@ test('selected legacy continuation runs as ordinary Lite trigger without dispatc
       ignoreText: '',
     }),
   });
-  assert.equal(run.engine, 'lite');
   assert.equal(run.action, 'concluded');
   assert.equal(run.continuationAttempt, undefined);
   assert.equal(modelCalls, 1);
-
-  const cont = await routeReviewCommand({ mode: 'continue', env: { ...env, REVIEW_ENGINE: 'lite' }, github });
-  assert.equal(cont.action, 'skip');
 });
 
 test('no-work reuse and draft skip require neither checkout nor provider credentials', async () => {
@@ -229,11 +206,9 @@ test('no-work reuse and draft skip require neither checkout nor provider credent
     TARGET_REPO: REPO,
     PR_NUMBER: String(PR_NUM),
     HEAD_SHA: HEAD_1,
-    REVIEW_LITE_TARGETS: `${REPO}#${PR_NUM}`,
   };
 
   const plan = await routeReviewCommand({ mode: 'plan', env, github: ghReuse });
-  assert.equal(plan.engine, 'lite');
   assert.equal(plan.action, 'reuse');
   assert.equal(plan.run, false);
 
@@ -241,7 +216,7 @@ test('no-work reuse and draft skip require neither checkout nor provider credent
   let loadCtxCalled = false;
   const run = await routeReviewCommand({
     mode: 'run',
-    env: { ...env, REVIEW_ENGINE: 'lite' },
+    env,
     github: ghReuse,
     createLiteProv: async () => ({
       limits: { maxTurns: 14, maxBudgetUsd: 0.5, timeoutMs: 60000 },
@@ -267,7 +242,6 @@ test('stale HEAD skips without modifying current HEAD comment or status, and clo
     TARGET_REPO: REPO,
     PR_NUMBER: String(PR_NUM),
     HEAD_SHA: HEAD_1,
-    REVIEW_LITE_TARGETS: `${REPO}#${PR_NUM}`,
   };
 
   const plan = await routeReviewCommand({ mode: 'plan', env, github });
@@ -276,7 +250,7 @@ test('stale HEAD skips without modifying current HEAD comment or status, and clo
 
   const run = await routeReviewCommand({
     mode: 'run',
-    env: { ...env, REVIEW_ENGINE: 'lite' },
+    env,
     github,
     createLiteProv: async () => ({ preflight() { throw new Error('must not preflight'); } }),
     loadLiteCtx: () => { throw new Error('must not loadCtx'); },
@@ -303,13 +277,11 @@ test('incremental preparation, partial READY, and known-blocker preservation wor
     TARGET_REPO: REPO,
     PR_NUMBER: String(PR_NUM),
     HEAD_SHA: HEAD_2,
-    REVIEW_LITE_TARGETS: `${REPO}#${PR_NUM}`,
     REVIEW_MAX_TURNS: '9',
     REVIEW_PARALLELISM: '2',
   };
 
   const plan = await routeReviewCommand({ mode: 'plan', env, github });
-  assert.equal(plan.engine, 'lite');
   assert.equal(plan.run, true);
   assert.equal(plan.revisionBase, HEAD_1);
 
@@ -359,7 +331,7 @@ test('incremental preparation, partial READY, and known-blocker preservation wor
     let capturedPrompt = '';
     const run = await routeReviewCommand({
       mode: 'run',
-      env: { ...env, REVIEW_ENGINE: 'lite' },
+      env,
       github,
       createLiteProv: async () => ({
         limits: { maxTurns: 9, maxBudgetUsd: 0.5, timeoutMs: 60000 },
@@ -407,11 +379,10 @@ test('failure and cancellation routing publish Lite STOPPED/error without touchi
     TARGET_REPO: REPO,
     PR_NUMBER: String(PR_NUM),
     HEAD_SHA: HEAD_1,
-    REVIEW_ENGINE: 'lite',
     WORKFLOW_OUTCOME: 'cancelled',
   };
 
-  const aborted = await routeReviewCommand({ mode: 'abort-continuation', env, github: ghInProg });
+  const aborted = await routeReviewCommand({ mode: 'abort', env, github: ghInProg });
   assert.equal(aborted.action, 'stopped');
   assert.equal(aborted.state.status, 'STOPPED');
   assert.equal(aborted.state.stop_code, 'execution_failed');
@@ -419,41 +390,54 @@ test('failure and cancellation routing publish Lite STOPPED/error without touchi
 
   const ready = renderV3Comment(makeLiteV3State({ headSha: HEAD_1, status: 'READY' }));
   const ghReady = makeGithub({ headSha: HEAD_1, comments: [{ body: ready }] });
-  const noop = await routeReviewCommand({ mode: 'abort-continuation', env, github: ghReady });
+  const noop = await routeReviewCommand({ mode: 'abort', env, github: ghReady });
   assert.equal(noop.action, 'noop');
   assert.equal(ghReady.state.patched, 0);
 
   const ghFresh = makeGithub({ headSha: HEAD_1 });
-  const errOnly = await routeReviewCommand({ mode: 'abort-continuation', env: { ...env, WORKFLOW_OUTCOME: 'failure' }, github: ghFresh });
+  const errOnly = await routeReviewCommand({ mode: 'abort', env: { ...env, WORKFLOW_OUTCOME: 'failure' }, github: ghFresh });
   assert.equal(errOnly.action, 'error_status');
   assert.equal(ghFresh.state.statuses.at(-1)?.state, 'error');
 });
 
-test('run rejects engine mismatch between plan and run before model call or write', async () => {
+test('run rejects unsafe legacy v2 state before model call or write', async () => {
   const openBlockerBody = makeLegacyV2Comment({
     status: 'CHANGES_REQUESTED',
     findings: [{ id: 'F1', severity: 'P1', title: 'bug', path: 'a.js', verification: 'OPEN' }],
   });
   const github = makeGithub({ comments: [{ body: openBlockerBody }] });
-  let providerCalled = false;
+  let modelCalled = false;
   await assert.rejects(
     () => routeReviewCommand({
       mode: 'run',
-      env: { TARGET_REPO: REPO, PR_NUMBER: String(PR_NUM), HEAD_SHA: HEAD_1, REVIEW_LITE_TARGETS: `${REPO}#*`, REVIEW_ENGINE: 'lite' },
+      env: { TARGET_REPO: REPO, PR_NUMBER: String(PR_NUM), HEAD_SHA: HEAD_1 },
       github,
-      createLiteProv: async () => { providerCalled = true; return {}; },
+      createLiteProv: async () => ({
+        limits: { maxTurns: 14, maxBudgetUsd: 0.5, timeoutMs: 60000 },
+        preflight() { modelCalled = true; },
+        async run() { modelCalled = true; return {}; },
+      }),
     }),
-    /review engine changed between plan \(lite\) and run \(legacy\)/,
+    /Refusing to overwrite unsafe review state/,
   );
-  assert.equal(providerCalled, false);
+  assert.equal(modelCalled, false);
   assert.equal(github.state.created, 0);
   assert.equal(github.state.patched, 0);
 });
 
-test('workflow YAML wires single-entry REVIEW_LITE_TARGETS, REVIEW_ENGINE, and failure/cancellation routing', () => {
+test('unknown CLI mode fails explicitly instead of running a paid review', async () => {
+  await assert.rejects(
+    () => routeReviewCommand({ mode: 'continue', env: { TARGET_REPO: REPO, PR_NUMBER: String(PR_NUM), HEAD_SHA: HEAD_1 }, github: makeGithub() }),
+    /Unknown review mode: continue/,
+  );
+});
+
+test('workflow YAML wires single-entry v3 review and failure/cancellation abort without continuation', () => {
   const yml = fs.readFileSync('.github/workflows/review.yml', 'utf8');
-  assert.match(yml, /REVIEW_LITE_TARGETS:\s*\$\{\{\s*vars\.REVIEW_LITE_TARGETS\s*\}\}/);
-  assert.match(yml, /REVIEW_ENGINE:\s*\$\{\{\s*steps\.plan\.outputs\.engine\s*\}\}/);
-  assert.match(yml, /\(failure\(\)\s*\|\|\s*cancelled\(\)\).*steps\.plan\.outputs\.engine == 'lite'/);
+  assert.doesNotMatch(yml, /REVIEW_LITE_TARGETS|REVIEW_ENGINE|continuation/);
+  assert.match(yml, /node scripts\/review\.mjs plan/);
+  assert.match(yml, /node scripts\/review\.mjs run/);
+  assert.match(yml, /\(failure\(\)\s*\|\|\s*cancelled\(\)\)/);
   assert.match(yml, /WORKFLOW_OUTCOME:\s*\$\{\{\s*job\.status\s*\}\}/);
+  assert.match(yml, /node scripts\/review\.mjs abort/);
 });

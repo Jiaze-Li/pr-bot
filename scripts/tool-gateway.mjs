@@ -3,7 +3,7 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { tool, createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { matchesIgnore } from './review-shards.mjs';
+import { matchesIgnore } from './shared-diff.mjs';
 
 export const TOOL_NAMES = Object.freeze({ READ: 'Read', GLOB: 'Glob', GREP: 'Grep' });
 export const DEFAULT_LIMITS = Object.freeze({

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_IGNORE, assertDiffCoverage, decodeGitPath, filePriority, matchesIgnore, parseIgnorePatterns, splitDiffByFile } from '../scripts/review-shards.mjs';
+import { DEFAULT_IGNORE, assertDiffCoverage, decodeGitPath, matchesIgnore, parseIgnorePatterns, splitDiffByFile } from '../scripts/shared-diff.mjs';
 
 const diff = (path, body = 'x'.repeat(10)) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n+${body}\n`;
 const finding = (severity, path = 'a.swift', title = 'bug') => ({ severity, title, body: 'b', path, line: 1 });

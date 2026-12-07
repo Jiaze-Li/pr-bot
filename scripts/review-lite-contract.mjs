@@ -99,8 +99,8 @@ function validateCoverage(cov, batches, status) {
   for (const [k, max] of [['unassigned_paths', MAX_UNASSIGNED_PATHS], ['failed_paths', MAX_FAILED_PATHS], ['not_examined_paths', MAX_NOT_EXAMINED_PATHS]]) {
     if (!Array.isArray(cov[k]) || cov[k].length > max || cov[k].some((p) => typeof p !== 'string' || p.length > DISPLAY_PATH_MAX)) return `invalid coverage.${k}`;
   }
-  if (cov.kind === 'full' && (cov.files_unassigned > 0 || cov.files_failed > 0 || batches.failed > 0 || batches.partial > 0)) {
-    return 'coverage.kind cannot be full when unassigned/failed files or failed/partial batches exist';
+  if (cov.kind === 'full' && (cov.files_unassigned > 0 || cov.files_failed > 0 || cov.unassigned_paths.length > 0 || cov.failed_paths.length > 0 || cov.not_examined_paths.length > 0 || batches.failed > 0 || batches.partial > 0)) {
+    return 'coverage.kind cannot be full when unassigned/failed/not_examined files or failed/partial batches exist';
   }
   if (['READY', 'CHANGES_REQUESTED'].includes(status) && cov.files_total > 0 && batches.total === 0) return 'reviewable files with no started batch';
   return null;

@@ -215,8 +215,7 @@ export async function runGemini({
         const historyBytes = Buffer.byteLength(JSON.stringify(contents), 'utf8');
         const room = Math.max(2048, MAX_CONTEXT_BYTES - historyBytes - RESERVE_BYTES);
         if (Buffer.byteLength(output, 'utf8') > room) output = `${output.slice(0, Math.max(1024, Math.floor(room / 2)))}…[truncated to stay within the Gemini context limit]`;
-        // Record what the model is actually given (after any clipping above): a clipped Read loses its Gateway footer and so
-        // earns no coverage credit (read-visibility.mjs). The sink is the one the Claude path uses.
+        // Record what the model is actually given (after any clipping above) when a transcript sink is supplied.
         if (transcript) {
           const callId = id ?? `gemini-${toolCalls}`;
           transcript.calls.set(callId, { name, input: args ?? {} });
