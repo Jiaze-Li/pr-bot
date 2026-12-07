@@ -41,3 +41,5 @@ Denominators: DeepSeek `review`-phase executions, excluding `outcome: cancelled`
 Also report per-execution latency, tokens and nominal cost with the number of lines missing each. Nominal cost is an estimate from configured prices, not billing. The window is small and not randomised: a difference is an observation, not proof of cause. If malformed output stays common, `rejection_codes` says which rule failed.
 
 Not covered: a workflow cancelled by GitHub kills the process, so its running executions log nothing.
+
+Read `repair`-phase rejections separately: the host repair request does not carry the assigned refs or paths (unchanged here), so it often cannot succeed and says little about the instruction fix. The adapter-internal format repair also still targets the retired length limits and `coverage` fields. Both are follow-ups.
