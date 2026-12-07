@@ -1,4 +1,24 @@
+import crypto from 'node:crypto';
 import { FIELD_LIMITS, MAX_FINDINGS, MAX_P3_ENTRIES, SEVERITIES, isBlockingV3 } from './review-lite-contract.mjs';
+
+const SEVERITY_RANK = Object.freeze({ P0: 0, P1: 1, P2: 2, P3: 3 });
+const higherSeverity = (a, b) => ((SEVERITY_RANK[a] ?? 99) <= (SEVERITY_RANK[b] ?? 99) ? a : b);
+const normPart = (s) => String(s ?? '').trim().replace(/\s+/g, ' ');
+const issueIdentityKey = (f) => `${normPart(f.path)}\0${normPart(f.title)}\0${normPart(f.failure_path)}`;
+
+export function computeFindingId(f, usedIds = new Set()) {
+  const hash = crypto.createHash('sha256').update(issueIdentityKey(f), 'utf8').digest('hex').slice(0, 8);
+  const base = `F-${hash}`;
+  if (!usedIds.has(base)) return base;
+  let suffix = 2;
+  while (usedIds.has(`${base}-${suffix}`)) suffix += 1;
+  return `${base}-${suffix}`;
+}
+
+export function computeAssignmentRef(blocker, headSha) {
+  const basis = `${String(headSha ?? '')}\0${normPart(blocker?.id)}\0${issueIdentityKey(blocker ?? {})}`;
+  return crypto.createHash('sha256').update(basis, 'utf8').digest('hex').slice(0, 8);
+}
 
 export const LITE_RESULT_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['findings', 'prior_findings', 'complete'],
@@ -14,8 +34,8 @@ export const LITE_RESULT_SCHEMA = {
     prior_findings: {
       type: 'array',
       items: {
-        type: 'object', additionalProperties: false, required: ['id', 'verification', 'note'],
-        properties: { id: { type: 'string' }, verification: { type: 'string', enum: ['FIXED', 'STILL_OPEN', 'REFUTED', 'UNVERIFIED'] }, note: { type: 'string' } },
+        type: 'object', additionalProperties: false, required: ['id', 'ref', 'verification', 'note'],
+        properties: { id: { type: 'string' }, ref: { type: 'string' }, verification: { type: 'string', enum: ['FIXED', 'STILL_OPEN', 'REFUTED', 'UNVERIFIED'] }, note: { type: 'string' } },
       },
     },
   },
@@ -47,7 +67,7 @@ function stripUnknownScalars(obj, allowedKeys) {
 
 const ROOT_KEYS = new Set(['summary', 'complete', 'not_examined', 'findings', 'prior_findings']);
 const FINDING_KEYS = new Set(['severity', 'title', 'path', 'failure_path']);
-const PRIOR_KEYS = new Set(['id', 'verification', 'note']);
+const PRIOR_KEYS = new Set(['id', 'ref', 'verification', 'note']);
 
 // Normalizes descriptive length and drops unknown scalar fields.
 // Rejects unknown object/array containers or wrong-type claim containers immediately (no repair).
@@ -112,12 +132,26 @@ export function isValidFindingItem(f) {
 
 export function isValidPriorItem(p) {
   const validVerif = ['FIXED', 'STILL_OPEN', 'REFUTED', 'UNVERIFIED'].includes(p?.verification);
-  if (!p || typeof p !== 'object' || typeof p.id !== 'string' || !p.id || !validVerif || typeof p.note !== 'string' || p.note.length > FIELD_LIMITS.note) return false;
+  if (!p || typeof p !== 'object' || typeof p.id !== 'string' || !p.id.trim() || typeof p.ref !== 'string' || !p.ref.trim() || !validVerif || typeof p.note !== 'string' || p.note.length > FIELD_LIMITS.note) return false;
   if (['FIXED', 'REFUTED'].includes(p.verification) && !p.note.trim()) return false;
   return true;
 }
 
-export function validateLitePayload(value, { assignedPaths = [], assignedBlockerIds = [] } = {}) {
+function buildAssignedBlockerMap(assignedBlockers = [], assignedBlockerIds = []) {
+  const map = new Map();
+  if (Array.isArray(assignedBlockers) && assignedBlockers.length > 0) {
+    for (const b of assignedBlockers) {
+      if (b && typeof b.id === 'string' && b.id) map.set(b.id, typeof b.ref === 'string' ? b.ref : null);
+    }
+    return map;
+  }
+  for (const id of assignedBlockerIds ?? []) {
+    if (typeof id === 'string' && id) map.set(id, null);
+  }
+  return map;
+}
+
+export function validateLitePayload(value, { assignedPaths = [], assignedBlockers = [], assignedBlockerIds = [] } = {}) {
   if (!value || typeof value !== 'object') return 'payload must be an object';
   if (typeof value.complete !== 'boolean') return 'complete must be a boolean';
   if (!Array.isArray(value.findings)) return 'findings must be an array';
@@ -125,8 +159,16 @@ export function validateLitePayload(value, { assignedPaths = [], assignedBlocker
   for (const f of value.findings) if (!isValidFindingItem(f)) return 'invalid finding entry';
   for (const p of value.prior_findings) if (!isValidPriorItem(p)) return 'invalid prior_findings entry';
 
-  const seenPrior = new Set(value.prior_findings.map((p) => p.id));
-  for (const id of assignedBlockerIds) {
+  const assignedMap = buildAssignedBlockerMap(assignedBlockers, assignedBlockerIds);
+  const seenPrior = new Set();
+  for (const p of value.prior_findings) {
+    if (seenPrior.has(p.id)) return `duplicate verdict for blocker ${p.id}`;
+    if (!assignedMap.has(p.id)) return `unassigned blocker verdict ${p.id}`;
+    const expectedRef = assignedMap.get(p.id);
+    if (expectedRef && p.ref !== expectedRef) return `mismatched assignment ref for blocker ${p.id}`;
+    seenPrior.add(p.id);
+  }
+  for (const id of assignedMap.keys()) {
     if (!seenPrior.has(id)) return `missing verdict for assigned blocker ${id}`;
   }
   if (!value.complete) {
@@ -147,44 +189,77 @@ export function checkRepairFloor(first, repaired) {
   for (const f of first.findings ?? []) {
     if (isValidFindingItem(f) && !repFindings.has(`${f.severity}|${f.path}|${f.title}|${f.failure_path}`)) return false;
   }
-  const repPrior = new Map((repaired.prior_findings ?? []).map((p) => [p.id, p.verification]));
+  const firstCounts = new Map();
   for (const p of first.prior_findings ?? []) {
-    if (isValidPriorItem(p) && repPrior.get(p.id) !== p.verification) return false;
+    if (p && typeof p.id === 'string') firstCounts.set(p.id, (firstCounts.get(p.id) ?? 0) + 1);
+  }
+  const firstValidById = new Map();
+  for (const p of first.prior_findings ?? []) {
+    if (isValidPriorItem(p) && firstCounts.get(p.id) === 1) firstValidById.set(p.id, p);
+  }
+  const repById = new Map();
+  for (const p of repaired.prior_findings ?? []) {
+    if (p && typeof p.id === 'string') repById.set(p.id, p);
+  }
+  for (const [id, fp] of firstValidById) {
+    const rp = repById.get(id);
+    if (!rp || rp.verification !== fp.verification || rp.ref !== fp.ref) return false;
+  }
+  for (const rp of repaired.prior_findings ?? []) {
+    if (['FIXED', 'REFUTED'].includes(rp?.verification)) {
+      const fp = firstValidById.get(rp.id);
+      if (!fp || fp.verification !== rp.verification || fp.ref !== rp.ref) return false;
+    }
   }
   return true;
 }
 
-export function salvageItems(raw) {
+export function salvageItems(raw, { assignedBlockers = [], assignedBlockerIds = [] } = {}) {
   if (!raw || typeof raw !== 'object') return { findings: [], stillOpenIds: [] };
   const norm = normalizeLiteOutput(raw);
   const src = norm.value ?? raw;
   const findings = Array.isArray(src.findings) ? src.findings.filter(isValidFindingItem) : [];
+  const assignedMap = buildAssignedBlockerMap(assignedBlockers, assignedBlockerIds);
+  const idCounts = new Map();
+  if (Array.isArray(src.prior_findings)) {
+    for (const p of src.prior_findings) {
+      if (p && typeof p.id === 'string') idCounts.set(p.id, (idCounts.get(p.id) ?? 0) + 1);
+    }
+  }
   const stillOpenIds = Array.isArray(src.prior_findings)
-    ? src.prior_findings.filter((p) => isValidPriorItem(p) && p.verification === 'STILL_OPEN').map((p) => p.id)
+    ? src.prior_findings
+      .filter((p) => {
+        if (!isValidPriorItem(p) || p.verification !== 'STILL_OPEN') return false;
+        if (idCounts.get(p.id) !== 1) return false;
+        if (!assignedMap.has(p.id)) return false;
+        const expectedRef = assignedMap.get(p.id);
+        return !expectedRef || p.ref === expectedRef;
+      })
+      .map((p) => p.id)
     : [];
   return { findings, stillOpenIds };
 }
 
-export function evaluateExecution({ outcome, assignedPaths, assignedBlockerIds }) {
+export function evaluateExecution({ outcome, assignedPaths, assignedBlockers = [], assignedBlockerIds = [] }) {
   const meta = outcome?.meta ?? {};
   const hardFailure = !outcome?.ok || outcome?.errorKind !== 'none' || meta.exploration_stop_reason === 'wall_time' || meta.truncation_recovery;
   if (hardFailure) {
     return {
       usable: false, partial: false, notExamined: [],
-      salvage: salvageItems(outcome?.structured),
+      salvage: salvageItems(outcome?.structured, { assignedBlockers, assignedBlockerIds }),
       reason: outcome?.error ?? meta.exploration_stop_reason ?? outcome?.errorKind ?? 'execution_failed',
       normalized: false,
     };
   }
   const norm = normalizeLiteOutput(outcome.structured);
   if (norm.fatalNoRepair) {
-    return { usable: false, partial: false, notExamined: [], salvage: salvageItems(outcome.structured), reason: norm.fatalNoRepair, noRepair: true, normalized: false };
+    return { usable: false, partial: false, notExamined: [], salvage: salvageItems(outcome.structured, { assignedBlockers, assignedBlockerIds }), reason: norm.fatalNoRepair, noRepair: true, normalized: false };
   }
-  const valErr = validateLitePayload(norm.value, { assignedPaths, assignedBlockerIds });
+  const valErr = validateLitePayload(norm.value, { assignedPaths, assignedBlockers, assignedBlockerIds });
   if (valErr) {
     return {
       usable: false, partial: false, notExamined: [],
-      salvage: salvageItems(norm.value),
+      salvage: salvageItems(norm.value, { assignedBlockers, assignedBlockerIds }),
       reason: valErr,
       needsRepair: valErr !== 'all_not_examined',
       normalized: norm.normalized,
@@ -195,11 +270,11 @@ export function evaluateExecution({ outcome, assignedPaths, assignedBlockerIds }
   return { usable: true, partial: !norm.value.complete, notExamined, structured: norm.value, normalized: norm.normalized };
 }
 
-export function evaluateRepairedExecution({ repairedOutcome, firstOutput, assignedPaths, assignedBlockerIds }) {
+export function evaluateRepairedExecution({ repairedOutcome, firstOutput, assignedPaths, assignedBlockers = [], assignedBlockerIds = [] }) {
   if (!repairedOutcome?.ok || repairedOutcome?.errorKind !== 'none') return { usable: false };
   const norm = normalizeLiteOutput(repairedOutcome.structured);
   if (norm.fatalNoRepair) return { usable: false };
-  const valErr = validateLitePayload(norm.value, { assignedPaths, assignedBlockerIds });
+  const valErr = validateLitePayload(norm.value, { assignedPaths, assignedBlockers, assignedBlockerIds });
   if (valErr || !checkRepairFloor(firstOutput, norm.value)) return { usable: false };
   const notExamined = norm.value.complete ? [] : [...new Set(norm.value.not_examined.filter((p) => assignedPaths.includes(p)))].slice(0, 10);
   return { usable: true, partial: !norm.value.complete, notExamined, structured: norm.value, normalized: norm.normalized };
@@ -237,27 +312,55 @@ export function mergeLiteFindings({ priorFindings = [], blockerClaims = new Map(
     }
   }
 
-  let nextNum = result.reduce((m, f) => Math.max(m, /^F(\d+)$/.test(f.id) ? parseInt(f.id.slice(1), 10) : 0), 0) + 1;
-  const byKey = new Map(result.map((f) => [`${f.path}\0${f.title}`, f]));
+  const usedIds = new Set(result.map((f) => f.id));
+  const byKey = new Map(result.map((f) => [issueIdentityKey(f), f]));
   const p3List = [];
+  const p3ByKey = new Map();
   let omittedBlockers = 0;
 
   for (const nf of newFindings) {
-    if (nf.severity === 'P3') {
-      if (p3List.length < MAX_P3_ENTRIES) {
-        p3List.push({ id: `F${String(nextNum++).padStart(3, '0')}`, ...nf, verification: 'OPEN', checked_head_sha: headSha });
+    const key = issueIdentityKey(nf);
+    const existing = byKey.get(key);
+    if (existing) {
+      existing.severity = higherSeverity(existing.severity, nf.severity);
+      if (nf.severity !== 'P3') {
+        existing.verification = 'OPEN';
+        existing.checked_head_sha = headSha;
+        delete existing.note;
       }
       continue;
     }
-    const key = `${nf.path}\0${nf.title}`;
-    const existing = byKey.get(key);
-    if (existing) {
-      // Reopened entry keeps its stored failure_path.
-      existing.verification = 'OPEN';
-      existing.checked_head_sha = headSha;
-      delete existing.note;
-    } else if (result.length < MAX_FINDINGS) {
-      const entry = { id: `F${String(nextNum++).padStart(3, '0')}`, ...nf, verification: 'OPEN', checked_head_sha: headSha };
+
+    const existingP3 = p3ByKey.get(key);
+    if (nf.severity === 'P3') {
+      if (!existingP3 && p3List.length < MAX_P3_ENTRIES) {
+        const id = computeFindingId(nf, usedIds);
+        usedIds.add(id);
+        const entry = { id, ...nf, verification: 'OPEN', checked_head_sha: headSha };
+        p3List.push(entry);
+        p3ByKey.set(key, entry);
+      }
+      continue;
+    }
+
+    if (existingP3) {
+      const idx = p3List.indexOf(existingP3);
+      if (idx >= 0) p3List.splice(idx, 1);
+      p3ByKey.delete(key);
+      if (result.length < MAX_FINDINGS) {
+        const promoted = { ...existingP3, severity: higherSeverity(existingP3.severity, nf.severity), verification: 'OPEN', checked_head_sha: headSha };
+        result.push(promoted);
+        byKey.set(key, promoted);
+      } else {
+        omittedBlockers += 1;
+      }
+      continue;
+    }
+
+    if (result.length < MAX_FINDINGS) {
+      const id = computeFindingId(nf, usedIds);
+      usedIds.add(id);
+      const entry = { id, ...nf, verification: 'OPEN', checked_head_sha: headSha };
       result.push(entry);
       byKey.set(key, entry);
     } else {

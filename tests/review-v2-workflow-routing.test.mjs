@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { routeReviewCommand } from '../scripts/review.mjs';
 import { BOT_LOGIN as V2_BOT, MARKER, SCHEMA_VERSION_V3, renderV3Comment } from '../scripts/review-lite-contract.mjs';
+import { computeAssignmentRef } from '../scripts/review-lite-output.mjs';
 import { loadLiteContext } from '../scripts/review-lite.mjs';
 
 const sha = (seed) => crypto.createHash('sha1').update(seed).digest('hex');
@@ -347,7 +348,12 @@ test('incremental preparation, partial READY, and known-blocker preservation wor
             errorKind: 'none',
             structured: {
               findings: [],
-              prior_findings: [{ id: 'B1', verification: 'FIXED', note: 'verified fixed' }],
+              prior_findings: [{
+                id: 'B1',
+                ref: computeAssignmentRef({ id: 'B1', path: 'src/a.js', title: 'Prior bug', failure_path: 'null deref' }, HEAD_2),
+                verification: 'FIXED',
+                note: 'verified fixed',
+              }],
               complete: false,
               not_examined: ['src/c.js'],
             },
