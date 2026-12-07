@@ -29,7 +29,7 @@ There is no round limit or lifetime attempt budget: every legal HEAD can be revi
 
 ## Configuration
 
-Secrets: `APP_PRIVATE_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `DEEPSEEK_API_KEY`, `OPENCODE_GO_API_KEY`, `GEMINI_API_KEY`, `CLOUDFLARE_*` (Worker deploy). Variables: `APP_ID`, optional `REQUIRE_STATUS_CHECK=true`, optional `REVIEW_MAX_TURNS` (14), `REVIEW_MAX_BUDGET_USD` (0.5), `REVIEW_TIMEOUT_MS` (480000) per model execution. A repository can skip files with a `.reviewbotignore` read from the PR's base commit.
+Secrets: `APP_PRIVATE_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `DEEPSEEK_API_KEY`, `OPENCODE_GO_API_KEY`, `GEMINI_API_KEY`, `CLOUDFLARE_*` (Worker deploy). Variables: `APP_ID`, optional `REQUIRE_STATUS_CHECK=true`, optional `REVIEW_MAX_TURNS` (14; 6 for DeepSeek on OpenCode Go; an explicit value applies to every provider), `REVIEW_MAX_BUDGET_USD` (0.5), `REVIEW_TIMEOUT_MS` (480000) per model execution. A repository can skip files with a `.reviewbotignore` read from the PR's base commit.
 
 ### Review concurrency
 
@@ -46,7 +46,7 @@ The review runs one provider. An optional second provider replaces it only when 
 | `REVIEW_CLAUDE_MODEL` | `sonnet` | Claude model |
 | `DEEPSEEK_MODEL` | Endpoint-dependent: `deepseek-flash` for DeepSeek directly; maintained `DEFAULT_OPENCODE_GO_MODEL` for OpenCode Go | Optional explicit model ID; overrides the endpoint default and pauses automatic Go model update proposals |
 | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | any https OpenAI-compatible base URL (e.g. a gateway), so the endpoint can move |
-| `DEEPSEEK_REASONING_EFFORT` | `high` | thinking mode effort: `none`, `low`, `high`, `max` |
+| `DEEPSEEK_REASONING_EFFORT` | `high`; `low` on OpenCode Go | exploration thinking effort: `none`, `low`, `high`, `max` |
 | `GEMINI_MODEL` | `gemini-flash-latest` | Gemini model |
 | `GEMINI_THINKING_LEVEL` | `medium` | `minimal`, `low`, `medium`, `high` |
 
@@ -64,7 +64,9 @@ After the smoke passes and the change is merged, set:
 - `REVIEW_PROVIDER=deepseek`
 - `DEEPSEEK_BASE_URL=https://opencode.ai/inference/go/openai/v1`
 - Leave `DEEPSEEK_MODEL` unset to use the maintained `DEFAULT_OPENCODE_GO_MODEL` in `scripts/deepseek-provider.mjs`; set it only to deliberately pin a different model.
-- `DEEPSEEK_REASONING_EFFORT=high` (or retain your current setting)
+- Leave `DEEPSEEK_REASONING_EFFORT` unset (`low` on this endpoint)
+
+On exactly this endpoint DeepSeek reviews use the bounded strategy measured in `docs/experiments/local-review-strategy-round2-report.md`: `low` exploration effort, 6 total turns (4 exploration, 2 reserved for final output and repair), an appended diff-first / selective-tool instruction, and thinking disabled for every tool-disabled request (final, truncation recovery, format repair). `DEEPSEEK_REASONING_EFFORT` changes exploration only; `REVIEW_MAX_TURNS` changes the turn limit. The Gemini fallback keeps its own 14 turns and unchanged prompt. The evidence is a small local sample, so after merging, check 10-15 consecutive ordinary reviews (`lite_execution` log lines: usable rate, duration, thoughts tokens, fallback rate, `complete:false` rejections). To roll back the strategy, revert the commit that introduced it; it needs no variable change.
 
 Recheck any configured `DEEPSEEK_*_PRICE_PER_MTOK` against Go's nominal model rates before switching; these are budget/diagnostic estimates, not the subscription's quota meter or actual bill. To roll back, restore the previous DeepSeek base URL, model and nominal prices. The provider and fallback rules remain unchanged.
 
