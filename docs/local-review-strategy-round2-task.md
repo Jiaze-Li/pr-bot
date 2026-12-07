@@ -1,0 +1,31 @@
+# Second-round local review strategy experiments
+
+Baseline: main `bfe34f1b9d5e56beb7945be6b7796644467fa729`. Prior experiment [#165](https://github.com/Jiaze-Li/pr-bot/pull/165), [report at 941d37b](https://github.com/Jiaze-Li/pr-bot/blob/941d37b921718823e2a128c6ab39b865584f832b/docs/experiments/local-deepseek-review-experiments-report.md). #165 is a separate docs-only Draft at task creation. Use its actual configuration and data as references, not as proof of quality equivalence.
+
+## Goal
+
+Find a simple, transferable strategy that reduces DeepSeek primary failures and ordinary review latency without materially sacrificing risk discovery. The first round suggests low exploration effort, 8 total turns and disabled thinking during forced finalization (7/9 usable, median 156.1s, no timeout/truncation, one known P2 missed in one of two defect replays). Baseline high/14 had 3/6 usable, median 355.4s. These are small, non-identical samples. API time dominates local tool execution, but API time is not entirely reasoning time.
+
+Claude may autonomously design, parallelize, adapt and stop experiments within the cap below. The objective is learning which change is worthwhile on GitHub, not using the entire budget or maximizing a synthetic score.
+
+## Exploration priorities
+
+- Reproduce the strongest #165 candidate as a control, using exact current provider/schema/tool gateway and historical snapshots, same OC Go endpoint/model. Verify actual emitted parameters and identify any baseline changes. Compare on matched inputs and similar concurrency. Include a held-out material-defect case and a known-blocker re-review, not just previously timed-out clean PRs. Repeated quality checks on candidate and baseline are more useful than many one-off arms.
+- Compare OC CLI on the same historical review tasks against the actual PRBot adapter. Use isolated read-only snapshots and constrained tools; verify actual model, endpoint, reasoning setting, output/evaluation and context differences. Do not confuse CLI latency with bypassing the API or assume it is a drop-in replacement. Identify concrete transferable behavior if faster; if CLI cannot be made comparable, label it exploratory and stop early rather than build a new framework.
+- Explore supported ways to reduce thinking-token consumption: actual low/high/none behavior, supported per-request output/reasoning controls (do not assume an undocumented reasoning budget or silently ignored setting is effective), shorter targeted/diff-first prompts, earlier stopping, fewer exploration turns or a lighter single-shot/selective-tool approach. Test only promising combinations. Distinguish forced finalization from voluntary exploration answers; disabling thinking globally is not the candidate. Preserve actual assignment, completeness and host validation requirements. No automatic acceptance of wall_time/truncated outputs.
+- Investigate residual shape failures only if useful to candidate selection. A format repair may preserve evidence, but missing finding paths/assignment refs or invalid claims must never be invented; do not indiscriminately relax validation or discard real findings. Any experimental repair is isolated and counts toward budget. Production repair governance remains a separate decision.
+- Optional Gemini matched comparison only if existing authorized access already permits it and it is more useful than further DS trials; no new purchase, no replacement decision based on fallback-biased samples. Prefer DS-focused experiments first.
+
+## Evidence and quality
+
+Record every execution and outcome, including failures, rate limits and cancellations. Measure host usability, latency (exploration/final/API/tool as available), thinking/output/input tokens, nominal cost, tool/turn counts and coverage. Use exact historical HEAD/base, historical requirements/evidence and assignment context where reconstructable; no future fixes or answer labels in reviewer input. Independent evidence of material defects and known-blocker verdicts is the evaluation reference. Distinguish valid new findings, false positives, missed known defects and unavailable ground truth; finding count and schema pass are not quality. Where possible compare repeats on matched cases with concurrency controlled/interleaved; no claim of statistical equivalence from small samples. Include a somewhat larger or multi-batch case if it materially helps transferability; do not generalize small-PR results to every batch.
+
+## Limits
+
+Initial cap: **36 total model executions**, including controls, CLI/preflight, repeats, any extra agents/model calls or repairs (track individual API requests separately). Ordinary concurrency 3, up to 6 only if entitlement/rate limits permit; reduce on throttling and confirm promising arms at normal concurrency. Each execution at or below existing 14 turns / 480s / nominal $0.50, aggregate nominal ceiling $18 when measurable. Existing OC Go entitlement only, or already-authorized existing Gemini access as described above; no new spending, account changes, secret extraction or quota evasion. No unbounded retries. Stop early if additional experiments offer little decision value. Credentials never committed. Use local read-only harness/snapshots, no write-capable model tools or live GitHub comments/statuses. No production code, workflows, provider variables, merge, deployment or installed Deliver changes.
+
+## Deliverable
+
+Concise reproducible report and sanitized per-run data, including actual experimental configurations, comparison with #165, CLI-vs-adapter equivalence, quality and latency tradeoffs, and one concrete recommended GitHub strategy (or no-go if insufficient evidence). Explain whether improvement is due to configuration, prompt/agent execution paradigm, or unknown; distinguish API service time from proven reasoning time. Report how to reproduce and roll back the recommended change in a subsequent implementation PR; propose limited ordinary GitHub confirmation. Do not introduce an ongoing benchmark system. Keep Draft for owner acceptance.
+
+Deferred: timeout/fallback optimization, ineffective host/adapter repair governance, GitHub API transient failures, observational #163 follow-up. Do not implement these here.
