@@ -106,6 +106,16 @@ function validateCoverage(cov, batches, status) {
   return null;
 }
 
+// Current concluded full-scope review: coverage must account for exactly the reviewable scope files.
+// Kept separate from validateV3State so stale/wrong-scope comments still resolve to non-fatal WAIT first.
+export function fullScopeCountError(state) {
+  if (!['READY', 'CHANGES_REQUESTED'].includes(state?.status) || state.review?.kind !== 'full') return null;
+  const sc = state.scope; const cov = state.coverage;
+  if (!cov || !sc) return null;
+  return cov.files_total === sc.total_files - sc.skipped_files ? null
+    : 'full review coverage.files_total does not match scope.total_files - scope.skipped_files';
+}
+
 export function validateV3State(state, expected = {}) {
   if (!state || typeof state !== 'object') return 'state is not an object';
   if (state.schema_version !== SCHEMA_VERSION_V3) return `unsupported schema_version ${state.schema_version}`;
@@ -263,5 +273,7 @@ export function evaluateV3Comment({
   if (s.status === 'STOPPED') return { decision: 'STOPPED', fatal: false, stop_code: s.stop_code, reason: s.reason, state: s };
   if (currentMergeBase && s.scope.merge_base_sha !== currentMergeBase) return { decision: 'WAIT', fatal: false, reason: 'stale merge base' };
   if (currentRequirementsSha256 && s.scope.requirements_sha256 !== currentRequirementsSha256) return { decision: 'WAIT', fatal: false, reason: 'stale requirements digest' };
+  const countErr = fullScopeCountError(s);
+  if (countErr) return { decision: 'WAIT', fatal: true, reason: countErr };
   return { decision: s.status, fatal: false, reason: s.reason, state: s };
 }
