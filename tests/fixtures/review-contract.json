@@ -224,6 +224,70 @@
       }
     },
     {
+      "name": "contradictory_full_with_not_examined_fatal",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "READY",
+          "reason": "contradictory not_examined",
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 4,
+            "skipped_files": 0
+          },
+          "review": {
+            "kind": "full"
+          },
+          "batches": {
+            "total": 1,
+            "usable": 1,
+            "partial": 0,
+            "failed": 0
+          },
+          "coverage": {
+            "kind": "full",
+            "files_total": 4,
+            "files_assigned": 4,
+            "files_unassigned": 0,
+            "files_failed": 0,
+            "bytes_total": 12000,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [],
+            "failed_paths": [],
+            "not_examined_paths": [
+              "src/a.js"
+            ]
+          },
+          "execution": {
+            "elapsed_seconds": 60,
+            "warnings": []
+          },
+          "evidence": {
+            "status": "absent"
+          },
+          "findings": [],
+          "run_id": "1015",
+          "updated_at": "2026-12-06T00:09:00Z"
+        }
+      },
+      "expected": {
+        "decision": "WAIT",
+        "fatal": true
+      }
+    },
+    {
       "name": "v3_incremental_changes_requested",
       "input": {
         "repo": "owner/repo",

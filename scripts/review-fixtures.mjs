@@ -93,6 +93,22 @@ export function buildFixtures() {
       expected: { decision: 'WAIT', fatal: true },
     },
     {
+      name: 'contradictory_full_with_not_examined_fatal',
+      input: {
+        repo: 'owner/repo', prNumber: 123, localHead: H1, currentHead: H1, currentMergeBase: H2, currentRequirementsSha256: S3,
+        state: {
+          schema_version: SCHEMA_VERSION_V3, repo: 'owner/repo', pr_number: 123, head_sha: H1,
+          status: 'READY', reason: 'contradictory not_examined',
+          scope: baseScope({ total_files: 4 }), review: { kind: 'full' },
+          batches: { total: 1, usable: 1, partial: 0, failed: 0 },
+          coverage: baseCoverage({ kind: 'full', files_total: 4, files_assigned: 4, not_examined_paths: ['src/a.js'] }),
+          execution: { elapsed_seconds: 60, warnings: [] },
+          evidence: { status: 'absent' }, findings: [], run_id: '1015', updated_at: '2026-12-06T00:09:00Z',
+        },
+      },
+      expected: { decision: 'WAIT', fatal: true },
+    },
+    {
       name: 'v3_incremental_changes_requested',
       input: {
         repo: 'owner/repo', prNumber: 123, localHead: HA, currentHead: HA, currentMergeBase: H2, currentRequirementsSha256: S3,

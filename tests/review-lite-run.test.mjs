@@ -555,3 +555,48 @@ test('runLiteReview executes multiple batches concurrently when parallelism > 1'
   assert.equal(res.state.batches.usable, 2);
   assert.equal(maxActive, 2);
 });
+
+test('runLiteReview aborts all in-flight concurrent batches on mid-flight HEAD change without starting remaining batches', async () => {
+  let prCalls = 0;
+  const gh = {
+    statuses: [],
+    getPr: async () => {
+      prCalls += 1;
+      return { state: 'open', draft: false, head_sha: prCalls === 1 ? H1 : H2, base_sha: BASE, title: 'Multi', body: 'Cancel' };
+    },
+    getMergeBase: async () => BASE,
+    readRecords: async () => [],
+    createComment: async () => '99',
+    patchComment: async () => {},
+    postStatus: async (_sha, st) => { gh.statuses.push(st); },
+  };
+  const files = Array.from({ length: 22 }, (_, i) => `src/f${String(i).padStart(2, '0')}.js`);
+  const diffText = files.map((f) => makeDiff(f, ['+export const x = 1;'])).join('');
+  let started = 0;
+  let aborted = 0;
+  const provider = {
+    limits: { maxTurns: 14 }, name: 'deepseek', fallbackName: null, canFallback: false,
+    async run({ signal }) {
+      started += 1;
+      await new Promise((resolve) => {
+        if (signal.aborted) { aborted += 1; resolve(); return; }
+        signal.addEventListener('abort', () => { aborted += 1; resolve(); }, { once: true });
+      });
+      return { ok: false, errorKind: 'execution', error: 'aborted', meta: { provider: 'deepseek' } };
+    },
+  };
+  const res = await runLiteReview({
+    env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: 'par-cancel' },
+    github: gh, provider, scopePollMs: 10, parallelism: 2, log: () => {},
+    loadCtx: () => ({ changedFiles: files, diffText, ignoreText: '' }),
+  });
+  assert.equal(res.action, 'stopped');
+  assert.equal(res.state.status, 'STOPPED');
+  assert.equal(res.state.stop_code, 'scope_changed');
+  assert.equal(started, 2);
+  assert.equal(aborted, 2);
+  assert.equal(res.state.batches.total, 2);
+  assert.equal(res.state.batches.usable, 0);
+  assert.equal(res.state.coverage.files_unassigned, 2);
+  assert.equal(res.state.findings.length, 0);
+});
