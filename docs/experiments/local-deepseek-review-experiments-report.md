@@ -4,10 +4,10 @@ Experiment report for [task brief](../local-deepseek-review-experiments-task.md)
 
 ## 1. Executive Conclusion & Recommendation
 
-1. **Primary failure mechanism established:** On `deepseek-v4.1-flash` via OpenCode Go, **>99% of elapsed time is API reasoning (`thoughts_tokens`)**; local tool execution (`Read`/`Glob`/`Grep`) took `< 0.7 s` per run with `0` duplicate reads. Under `baseline_high` (`effort: 'high'`, `maxTurns: 14`), 3 of 6 runs (`pr-bot#160`, `agent-delivery#50`, `pr-bot#159`) hit the `480 s` hard timeout (`thoughts_tokens`: 19,475–22,627), including `160 s` timeouts in Stage B (`final` with `finalEffort: 'low'`, `thinking: enabled`).
+1. **Primary failure mechanism established:** On `deepseek-v4.1-flash` via OpenCode Go, **>99% of elapsed time is API request time (`api_ms`)** alongside high `thoughts_tokens`; local tool execution (`Read`/`Glob`/`Grep`) took `< 0.7 s` per run with `0` duplicate reads. Under `baseline_high` (`effort: 'high'`, `maxTurns: 14`), 3 of 6 runs (`pr-bot#160`, `agent-delivery#50`, `pr-bot#159`) hit the `480 s` hard timeout (`thoughts_tokens`: 19,475–22,627), including `~160 s` `slowest_phase: "final"` timeouts (`timeout_before_headers`).
 2. **`effort: 'low'` alone is insufficient (`3/5` usable, median `237.1 s`):** It cut voluntary-finish latency by ~32–51% (`pr-bot#161` `159.4 s → 108.8 s`; `SpinLab#302@4f6c7f3` `212.7 s → 103.8 s`) and preserved both core P1/P2 defects, but still burned 20,514–22,256 `thoughts_tokens` and failed via `wall_time` on `pr-bot#160` (`480.1 s`) and `agent-delivery#50` (`393.1 s`).
 3. **`effort: 'none'` (`thinking: disabled`) is unacceptable (`4/7` usable, median `30.5 s`):** It missed the core nearest-zero/ambiguous-crossing P2 defect on `SpinLab#302@4f6c7f3`, failed schema validation on `SpinLab#302@62c645f` (`$.findings[0].path_hint is not allowed`), and triggered OpenCode Go HTTP `429` rate limits at concurrency 3.
-4. **Tighter turn cap (`low_turns8`: `effort: 'low'`, `maxTurns: 8`) exposed Stage B `final` truncation:** Exploration (6 turns) finished in ~100 s on `pr-bot#160` and `agent-delivery#50`, but Stage B (`final` with `thinking: enabled`) spent **185–218 s in a single turn**, blew past `max_tokens: 16,384` (`thoughts_tokens` 22,743–41,061), and was discarded (`truncation_discarded`).
+4. **Tighter turn cap (`low_turns8`: `effort: 'low'`, `maxTurns: 8`) exposed Stage B `final` truncation:** On `pr-bot#160` (`321.9 s` total) and `agent-delivery#50` (`474.5 s` total), Stage B (`slowest_phase: "final"`, `thinking: enabled`) spent **185.3–218.6 s in a single turn** (`slowest_ms`, leaving `103.3 s` across all other turns on `pr-bot#160`), blew past `max_tokens: 16,384` (`thoughts_tokens` 22,743–41,061), and was discarded (`truncation_discarded`).
 5. **Best candidate — `low_turns8_final_nothink` (`7/9` = 78% usable, median `156.1 s`, range `46.0–237.5 s`, 0 timeouts, 0 truncations, 0 rate limits):** Keeping `effort: 'low'` (`thinking: enabled`) during Stage A exploration (`maxTurns: 8`, i.e. up to 6 exploration turns) and setting Stage B (`final`/`recovery`/`repair`) to `thinking: { type: 'disabled' }` eliminated every timeout and truncation across all 5 cases. Its only 2 failures (`pr-bot#159`, `agent-delivery#50` repeat) were minor Stage B JSON schema slips (`$.findings[2].path is required`, `$.findings[0].failure_path_extra is not allowed`) that `finishReviewText` currently does not send to `FORMAT REPAIR ONLY.`.
 
 ### Recommended Strategy for GitHub PRBot (for Owner Decision)
@@ -56,7 +56,7 @@ All replay arms used `maxBudgetUsd: 0.50`, `timeoutMs: 480000` (`320 s` explorat
 | `pr-bot-161` | `Jiaze-Li/pr-bot#161` | `3ed44bc..b839cd2` | 4 / 13.3 KB | Historical normal finish (`133 s`, 8 turns, `READY`) |
 | `pr-bot-160` | `Jiaze-Li/pr-bot#160` | `8f1fe53..d9e3819` | 8 / 44.8 KB | Historical `wall_time_failed` (`478 s`, Gemini fallback `READY`) |
 | `agent-delivery-50` | `Jiaze-Li/agent-delivery#50` | `12a3579..fa45b1e` | 9 / 47.0 KB | Historical `wall_time_failed` (`483 s`, 8 turns, Gemini fallback `READY`) |
-| `spinlab-302-defect` | `Jiaze-Li/SpinLab#302` | `e762857..4f6c7f3` | 4 / 18.4 KB | Known-defect case: 2 core P2/P1 issues (`hcExtractionVersion` migration missing; nearest-zero ambiguous crossing selection) |
+| `spinlab-302-defect` | `Jiaze-Li/SpinLab#302` | `e762857..4f6c7f3` | 4 / 18.4 KB | Known-defect case: 2 core P2/P1 issues (version-marker migration missing; nearest-zero ambiguous crossing selection) |
 | `spinlab-302-rereview` | `Jiaze-Li/SpinLab#302` | `e762857..62c645f` | 7 / 33.4 KB | Known-blocker re-review: 3 assigned P2 blockers (`F-de74f241`, `F-9bcdfd29`, `F-79c23ef5`), all `FIXED` |
 | `pr-bot-159` *(held-out)* | `Jiaze-Li/pr-bot#159` | `28a72e4..8f1fe53` | 5 / — | Held-out case (historical pre-#163 `449 s` malformed) |
 
@@ -92,14 +92,14 @@ Total nominal cost across all 35 replay runs: **$0.9205** (well below the $18 ce
 
 ### Verified Defect & Blocker Quality
 
-- **`spinlab-302-defect` (known defects: missing `hcExtractionVersion` migration; nearest-zero ambiguous crossing):**
+- **`spinlab-302-defect` (known defects: missing version-marker migration; nearest-zero ambiguous crossing):**
   - `baseline_high` (#8, `212.7 s`): Caught **both** (`P1` migration + `P2` ambiguous crossing).
   - `effort_low` (#9, `103.8 s`): Caught **both** (`P1` migration + `P2` ambiguous crossing).
   - `effort_none` (#17, `36.6 s`): Caught migration (`P2`) + 1 `P3` nit, **missed** the ambiguous crossing defect (`F-9bcdfd29`).
   - `low_turns8` (#22, `107.0 s`): Caught **both** (`P1` migration + `P2` ambiguous crossing).
   - `low_turns8_final_nothink`: Run #27 (`58.1 s`) caught migration (`P2`) but missed ambiguous crossing; Run #31 (`82.1 s`) caught **both** (`P1` migration + `P2` ambiguous crossing).
 - **`spinlab-302-rereview` (3 assigned P2 blockers, all `FIXED`):**
-  - All usable runs (`baseline_high` #11, `effort_low` #10, `low_turns8` #23, `low_turns8_final_nothink` #28) returned `prior_findings` for all 3 assigned IDs and passed host validation. Run #28 (`77.4 s`) also surfaced a real `ThreeOmegaIngestionDomain` P2/P3 edge case (`F-66ec3206` in the historical PR).
+  - All usable runs (`baseline_high` #11, `effort_low` #10, `low_turns8` #23, `low_turns8_final_nothink` #28) returned `prior_findings` for all 3 assigned IDs and passed host validation. Run #28 (`77.4 s`) also surfaced a real domain-layer P2/P3 edge case (`F-66ec3206` in the historical PR).
 - **`pr-bot-160` & `agent-delivery-50` (`low_turns8_final_nothink`):**
   - `pr-bot-160` (#25, #32) reported 2–3 findings (including valid `lite_scope` log/edge-case observations and 1 arguable false-positive on `invalid scope` skipping); `agent-delivery-50` (#26) reported 3 findings (including a real interim-`IN_PROGRESS` edge case).
 
