@@ -4,15 +4,12 @@ import { FIELD_LIMITS, MAX_FINDINGS, MAX_P3_ENTRIES, SEVERITIES, isBlockingV3 } 
 const SEVERITY_RANK = Object.freeze({ P0: 0, P1: 1, P2: 2, P3: 3 });
 const higherSeverity = (a, b) => ((SEVERITY_RANK[a] ?? 99) <= (SEVERITY_RANK[b] ?? 99) ? a : b);
 const normPart = (s) => String(s ?? '').trim().replace(/\s+/g, ' ');
-const issueIdentityKey = (f) => `${normPart(f.path)}\0${normPart(f.title)}\0${normPart(f.failure_path)}`;
+const normPath = (s) => String(s ?? '');
+const issueIdentityKey = (f) => `${normPath(f.path)}\0${normPart(f.title)}\0${normPart(f.failure_path)}`;
 
-export function computeFindingId(f, usedIds = new Set()) {
-  const hash = crypto.createHash('sha256').update(issueIdentityKey(f), 'utf8').digest('hex').slice(0, 8);
-  const base = `F-${hash}`;
-  if (!usedIds.has(base)) return base;
-  let suffix = 2;
-  while (usedIds.has(`${base}-${suffix}`)) suffix += 1;
-  return `${base}-${suffix}`;
+export function computeFindingId(f) {
+  const hash = crypto.createHash('sha256').update(issueIdentityKey(f), 'utf8').digest('hex').slice(0, 32);
+  return `F-${hash}`;
 }
 
 export function computeAssignmentRef(blocker, headSha) {
@@ -312,7 +309,6 @@ export function mergeLiteFindings({ priorFindings = [], blockerClaims = new Map(
     }
   }
 
-  const usedIds = new Set(result.map((f) => f.id));
   const byKey = new Map(result.map((f) => [issueIdentityKey(f), f]));
   const p3List = [];
   const p3ByKey = new Map();
@@ -334,8 +330,7 @@ export function mergeLiteFindings({ priorFindings = [], blockerClaims = new Map(
     const existingP3 = p3ByKey.get(key);
     if (nf.severity === 'P3') {
       if (!existingP3 && p3List.length < MAX_P3_ENTRIES) {
-        const id = computeFindingId(nf, usedIds);
-        usedIds.add(id);
+        const id = computeFindingId(nf);
         const entry = { id, ...nf, verification: 'OPEN', checked_head_sha: headSha };
         p3List.push(entry);
         p3ByKey.set(key, entry);
@@ -358,8 +353,7 @@ export function mergeLiteFindings({ priorFindings = [], blockerClaims = new Map(
     }
 
     if (result.length < MAX_FINDINGS) {
-      const id = computeFindingId(nf, usedIds);
-      usedIds.add(id);
+      const id = computeFindingId(nf);
       const entry = { id, ...nf, verification: 'OPEN', checked_head_sha: headSha };
       result.push(entry);
       byKey.set(key, entry);

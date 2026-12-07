@@ -618,7 +618,7 @@ test('PR #159 regression (#299): host-owned IDs never reuse retired P3 IDs, stay
   });
   const newEntry = merged.findings.find((f) => f.title === 'Gallery error');
   assert.ok(newEntry);
-  assert.match(newEntry.id, /^F-[0-9a-f]{8}$/);
+  assert.match(newEntry.id, /^F-[0-9a-f]{32}$/);
   assert.notEqual(newEntry.id, 'F001');
   assert.notEqual(newEntry.id, 'F002');
   assert.equal(merged.findings.some((f) => f.id === 'F002'), false);
@@ -752,4 +752,21 @@ test('PR #159 regression (#158): conservative duplicate handling preserves highe
   const m3 = mergeLiteFindings({ newFindings: [distinctSameTitle, distinctSameTitle2], headSha: H1 });
   assert.equal(m3.findings.length, 2);
   assert.notEqual(m3.findings[0].id, m3.findings[1].id);
+
+  // Exact file path identity: different internal whitespace in path must NOT collapse
+  const wsPath1 = { severity: 'P2', title: 'Null check missing', path: 'src/a b.js', failure_path: 'same fp' };
+  const wsPath2 = { severity: 'P2', title: 'Null check missing', path: 'src/a  b.js', failure_path: 'same fp' };
+  const m4 = mergeLiteFindings({
+    priorFindings: [{ id: 'F001', severity: 'P1', title: 'Legacy', path: 'legacy.js', failure_path: 'fp', verification: 'OPEN', checked_head_sha: H1 }],
+    newFindings: [wsPath1, wsPath2],
+    headSha: H2,
+  });
+  assert.equal(m4.findings.length, 3);
+  assert.equal(m4.findings[0].id, 'F001');
+  assert.match(m4.findings[1].id, /^F-[0-9a-f]{32}$/);
+  assert.match(m4.findings[2].id, /^F-[0-9a-f]{32}$/);
+  assert.notEqual(m4.findings[1].id, m4.findings[2].id);
+  // Deterministic regardless of prior occupancy (no -2/-3 suffix)
+  assert.equal(computeFindingId(wsPath1), m4.findings[1].id);
+  assert.equal(computeFindingId(wsPath2), m4.findings[2].id);
 });
