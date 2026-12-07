@@ -22,10 +22,17 @@ export function deepseekBaseUrl(env = process.env) {
   return normalizeBaseUrl(env?.DEEPSEEK_BASE_URL, { fallback: DEFAULT_DEEPSEEK_BASE_URL });
 }
 
+// The measured bounded strategy (low-effort exploration, 6 total turns, diff-first prompt, no thinking once tools
+// are disabled) was tested on this exact endpoint only; other endpoints keep the previous behaviour.
+export const OPENCODE_GO_MAX_TURNS = 6;
+
 // The Go key is bound to the exact subscription endpoint, not an arbitrary compatible gateway.
+export function isOpenCodeGo(env = process.env) {
+  return String(env?.DEEPSEEK_BASE_URL ?? '').trim().replace(/\/+$/, '') === OPENCODE_GO_BASE_URL;
+}
+
 export function deepseekCredentialEnv(env = process.env) {
-  const baseUrl = String(env?.DEEPSEEK_BASE_URL ?? '').trim().replace(/\/+$/, '');
-  return baseUrl === OPENCODE_GO_BASE_URL ? 'OPENCODE_GO_API_KEY' : 'DEEPSEEK_API_KEY';
+  return isOpenCodeGo(env) ? 'OPENCODE_GO_API_KEY' : 'DEEPSEEK_API_KEY';
 }
 
 export function deepseekModel(env = process.env) {
@@ -33,8 +40,9 @@ export function deepseekModel(env = process.env) {
 }
 
 export function deepseekEffort(env = process.env) {
-  const value = String(env?.DEEPSEEK_REASONING_EFFORT ?? 'high').trim();
-  return ['none', 'low', 'high', 'max'].includes(value) ? value : 'high';
+  // An unset Actions variable arrives as '', so the default applies to anything that is not a valid effort.
+  const value = String(env?.DEEPSEEK_REASONING_EFFORT ?? '').trim();
+  return ['none', 'low', 'high', 'max'].includes(value) ? value : isOpenCodeGo(env) ? 'low' : 'high';
 }
 
 // JSON Output on this API is `json_object`, not `json_schema`: the exact shape has to be stated in the prompt and the
@@ -192,7 +200,10 @@ export async function runDeepSeek({
   let lastContent = '';
   let explorationTruncated = false;
   const recoveryInstruction = 'The previous final JSON response was truncated and not accepted. Complete the same review now as one concise valid JSON object. Preserve supported findings, every prior_findings id, ref and verdict, and an honest complete / not_examined from the existing analysis; do not start a new review or use tools. Use only schema fields. JSON only.';
-  const finalEffort = effort === 'none' ? undefined : 'low';
+  // Tool-disabled requests (final, truncation recovery, format repair): no thinking on Go, whatever the
+  // exploration effort; elsewhere low effort.
+  const finalThinking = go ? { type: 'disabled' } : thinking;
+  const finalEffort = go || effort === 'none' ? undefined : 'low';
   const noteTurn = (payload) => trace.note({
     finishReason: payload?.choices?.[0]?.finish_reason, inputTokens: payload?.usage?.prompt_tokens,
     outputTokens: payload?.usage?.completion_tokens, reasoningTokens: payload?.usage?.completion_tokens_details?.reasoning_tokens,
@@ -288,7 +299,7 @@ export async function runDeepSeek({
       }
     }
     meta.exploration_stop_reason ??= 'turn_limit';
-    // Stage B: lower reasoning effort; keep prior reasoning and tools (disabled with tool_choice).
+    // Stage B: reduced or no reasoning; keep prior reasoning and tools (disabled with tool_choice).
     // A truncated final answer is not a verdict. One reserved turn may complete it; never retry an accepted
     // answer, an HTTP/safety failure, a tool request or an already attempted format repair.
     const request = async (instruction) => {
@@ -307,7 +318,7 @@ export async function runDeepSeek({
         const payload = await call({
           model, messages: [...messages, { role: 'user', content: instruction }],
           ...(tools.length ? { tools, tool_choice: 'none' } : {}),
-          thinking, reasoning_effort: finalEffort,
+          thinking: finalThinking, reasoning_effort: finalEffort,
           response_format: { type: 'json_object' }, max_tokens: maxOutputTokens,
         }, repairing ? 'repair' : (explorationTruncated || meta.truncation_recovery ? 'recovery' : 'final'));
         if (typeof payload?.model === 'string' && payload.model) resolvedModel = payload.model;

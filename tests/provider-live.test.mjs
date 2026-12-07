@@ -12,7 +12,7 @@ import path from 'node:path';
 import { LITE_RESULT_SCHEMA as RESULT_SCHEMA } from '../scripts/review-lite-output.mjs';
 import { buildLitePrompt } from '../scripts/review-lite.mjs';
 import { ReadOnlyToolGateway } from '../scripts/tool-gateway.mjs';
-import { runDeepSeek, OPENCODE_GO_BASE_URL, DEFAULT_OPENCODE_GO_MODEL } from '../scripts/deepseek-provider.mjs';
+import { runDeepSeek, isOpenCodeGo, OPENCODE_GO_BASE_URL, DEFAULT_OPENCODE_GO_MODEL } from '../scripts/deepseek-provider.mjs';
 import { runGemini } from '../scripts/gemini-provider.mjs';
 import { validateResult } from '../scripts/provider-common.mjs';
 
@@ -49,7 +49,7 @@ test('live DeepSeek: tool calling + thinking + structured output against the rea
   if (skip) return t.skip(skip);
   assert.equal(outcome.ok, true, outcome.error);
   assert.equal(outcome.meta.provider, 'deepseek');
-  assert.equal(outcome.meta.final_effort, process.env.DEEPSEEK_REASONING_EFFORT === 'none' ? 'none' : 'low');
+  assert.equal(outcome.meta.final_effort, process.env.DEEPSEEK_REASONING_EFFORT === 'none' || isOpenCodeGo(process.env) ? 'none' : 'low');
   assert.equal(outcome.meta.num_turns, 2, 'one tool turn and the reserved final turn');
   assert.ok(outcome.meta.input_tokens > 0 && outcome.meta.output_tokens > 0, 'the API reported token usage');
   assert.ok(outcome.meta.duration_ms > 0);

@@ -18,6 +18,8 @@ export const RUN_WALL_MS = 30 * 60 * 1000;
 export const SLOW_RUN_SECONDS = 600;
 export const SCOPE_POLL_MS = 30 * 1000;
 export const DEFAULT_PARALLELISM = 3;
+// Verbatim from the tested arm: docs/experiments/local-review-strategy-round2-report.md §6.
+export const DIFF_FIRST_GUIDANCE = 'Efficiency discipline (diff-first): The assigned diff is already inlined in full above. First analyze the diff directly. Only call Read/Glob/Grep if you have a specific, concrete cross-file question (e.g., verifying a caller, schema, or assigned blocker). Do not re-read assigned files just to confirm diff lines. Stop exploring and emit the final JSON as soon as your open questions are answered.';
 const sha256 = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('hex');
 
 function resolveLiteLimits(env = {}) {
@@ -103,7 +105,7 @@ function relevancePolicyLines({ reviewKind, fromSha, hasBlockers }) {
   return lines;
 }
 
-export function buildLitePrompt({ repo, prNumber, headSha, reviewKind, fromSha = null, requirementsText, evidenceText = '', changedFiles = [], assignedPaths = [], diffText = '', blockers = [], maxTurns = 14 }) {
+export function buildLitePrompt({ repo, prNumber, headSha, reviewKind, fromSha = null, requirementsText, evidenceText = '', changedFiles = [], assignedPaths = [], diffText = '', blockers = [], maxTurns = 14, diffFirst = false }) {
   const lines = [
     `Review PR #${prNumber} in ${repo} at HEAD ${headSha} (${reviewKind}${fromSha ? ` from ${fromSha}` : ''}).`,
     'Goal: within your budget, find defects with the worst real consequences introduced by this change (silent wrong results, data corruption/loss, irreversible actions, security/permission issues, cascading failures, unmet core requirements) and judge all assigned blockers. Report each distinct defect once with exact path, concise title, and concrete failure_path. Do not seek naming, style, or micro-optimizations.',
@@ -120,6 +122,7 @@ export function buildLitePrompt({ repo, prNumber, headSha, reviewKind, fromSha =
     );
   }
   lines.push('', `Changed files (${changedFiles.length}): ${changedFiles.slice(0, 60).join(', ')}${changedFiles.length > 60 ? ', ...' : ''}`, `Assigned files in this batch (${assignedPaths.length}): ${assignedPaths.join(', ')}`, '', 'Assigned diff (inlined in full):', '<<<DIFF', diffText || '(no textual diff)', 'DIFF>>>');
+  if (diffFirst) lines.push('', DIFF_FIRST_GUIDANCE);
   return lines.join('\n');
 }
 
@@ -187,12 +190,20 @@ export async function createLiteProvider({ env = process.env, cwd = process.cwd(
   const safeRoot = path.resolve(env.SAFE_REPO_DIR ?? 'safe-target');
   const baseRoot = path.resolve(env.BASE_REPO_DIR ?? 'base-target');
   const hasBase = fs.existsSync(baseRoot);
+  const { isOpenCodeGo, OPENCODE_GO_MAX_TURNS } = await import('./deepseek-provider.mjs');
   const config = resolveProviderConfig(env);
   const selected = {
     primary: { name: config.primary.name, model: config.primary.model, injected: runModel },
     fallback: config.fallback ? { name: config.fallback.name, model: config.fallback.model, injected: runFallbackModel } : null,
   };
-  const invoke = async (entry, { prompt, ignore = [], fallback = false, schema = LITE_RESULT_SCHEMA, signal = null, maxTurns = limits.maxTurns, maxCalls = limits.maxTurns * 4 }) => {
+  const entryFor = (fallback) => (fallback && selected.fallback ? selected.fallback : selected.primary);
+  // Per provider, so the DeepSeek strategy never shrinks the other provider's budget. An explicit REVIEW_MAX_TURNS
+  // still applies to both.
+  const strategyOf = (entry) => {
+    const bounded = entry.name === 'deepseek' && isOpenCodeGo(env);
+    return { maxTurns: bounded && !(Number(env.REVIEW_MAX_TURNS) > 0) ? OPENCODE_GO_MAX_TURNS : limits.maxTurns, diffFirst: bounded };
+  };
+  const invoke = async (entry, { prompt, ignore = [], fallback = false, schema = LITE_RESULT_SCHEMA, signal = null, maxTurns = strategyOf(entry).maxTurns, maxCalls = maxTurns * 4 }) => {
     const toolGateway = new ReadOnlyToolGateway({ safeRoot, contextRoot, baseRoot: hasBase ? baseRoot : null, cwd, ignorePatterns: ignore, maxCalls, allowedContextFiles: ['pr.diff', 'changed-files.txt', 'diff-stat.txt', 'pr.json', 'skipped-files.txt'] });
     const outcome = await (entry.injected ?? providerRunner(entry.name))({ prompt, schema, toolGateway, cwd, env, model: entry.model, fallback, signal, maxTurns, maxBudgetUsd: limits.maxBudgetUsd, timeoutMs: limits.timeoutMs });
     return { ...outcome, meta: { ...(outcome.meta ?? {}), provider: outcome.meta?.provider ?? entry.name } };
@@ -206,12 +217,13 @@ export async function createLiteProvider({ env = process.env, cwd = process.cwd(
       }
       if (!fs.existsSync(safeRoot)) throw new Error('safe source snapshot is missing');
     },
+    strategy: (fallback = false) => strategyOf(entryFor(fallback)),
     run({ prompt, ignore, fallback = false, schema = LITE_RESULT_SCHEMA, signal = null }) {
-      const entry = fallback && selected.fallback ? selected.fallback : selected.primary;
+      const entry = entryFor(fallback);
       return invoke(entry, { prompt, ignore, fallback, schema, signal });
     },
     repair({ firstOutput, reason, fallback = false, schema = LITE_RESULT_SCHEMA, signal = null }) {
-      const entry = fallback && selected.fallback ? selected.fallback : selected.primary;
+      const entry = entryFor(fallback);
       const repairPrompt = `Repair the following JSON review output so it satisfies the schema (${reason}). Preserve all findings, prior_findings ids/refs/verdicts, and complete=false if set. Do not manufacture FIXED or REFUTED verdicts for missing or unverified items. Return JSON only.\n${JSON.stringify(firstOutput)}`;
       return invoke(entry, { prompt: repairPrompt, fallback, schema, signal, maxTurns: 1, maxCalls: 0 });
     },
@@ -502,12 +514,12 @@ export async function runLiteReview({
     const batchBlockers = batchBlockersMap.get(batch.index) ?? [];
     const batchAssignedBlockers = batchBlockers.map((b) => ({ id: b.id, ref: computeAssignmentRef(b, headSha) }));
     const batchAssignedMap = new Map(batchAssignedBlockers.map((b) => [b.id, b.ref]));
-    const prompt = buildLitePrompt({
+    const promptFor = (strategy) => buildLitePrompt({
       repo, prNumber, headSha, reviewKind, fromSha, requirementsText: req.requirementsText,
       evidenceText: req.evidence.status === 'used' ? req.evidenceText : '', changedFiles: allChanged,
       assignedPaths: batch.paths, diffText: batch.diffText,
       blockers: batchBlockers.map((b) => ({ ...b, ref: batchAssignedMap.get(b.id) })),
-      maxTurns: provider.limits?.maxTurns ?? DEFAULT_LIMITS.maxTurns,
+      ...strategy,
     });
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       if (ac.signal.aborted || overflowOmitted > 0 || executionsUsed >= MAX_EXECUTIONS) break;
@@ -529,11 +541,13 @@ export async function runLiteReview({
         result, evaluation, durationMs: Math.round(performance.now() - startedMs), cancelReason: cancelReason(),
         batch: batch.index, attempt, phase, provider: targetProvider, fallback: useFallback, maxTurns,
       }))}`);
+      const strategy = provider.strategy?.(useFallback) ?? { maxTurns: provider.limits?.maxTurns ?? DEFAULT_LIMITS.maxTurns };
+      const prompt = promptFor(strategy);
       // Monotonic and separate from now(), which drives the run's own time limit.
       const startedMs = performance.now();
       const outcome = await provider.run({ prompt, ignore: ignorePatterns, fallback: useFallback, schema: LITE_RESULT_SCHEMA, signal: ac.signal });
       let ev = evaluateExecution({ outcome, assignedPaths: batch.paths, assignedBlockers: batchAssignedBlockers });
-      logExecution(outcome, ev, 'review', provider.limits?.maxTurns ?? DEFAULT_LIMITS.maxTurns, startedMs);
+      logExecution(outcome, ev, 'review', strategy.maxTurns, startedMs);
       const cancelled = ac.signal.aborted;
       const pName = outcome?.meta?.provider ?? targetProvider;
 

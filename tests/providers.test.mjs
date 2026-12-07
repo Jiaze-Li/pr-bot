@@ -1248,3 +1248,59 @@ test('tool-call budget exhaustion is distinct from a turn-limit stop in both pro
     assert.equal(outcome.meta.num_turns, 1);
   }
 });
+
+test('OpenCode Go: low-effort exploration, thinking disabled on every tool-disabled request', async () => {
+  const goEnv = { OPENCODE_GO_API_KEY: 'go-key', DEEPSEEK_BASE_URL: OPENCODE_GO_BASE_URL, DEEPSEEK_REASONING_EFFORT: '' };
+  const read = () => deepseekReply({ toolCalls: [{ id: 'c', type: 'function', function: { name: 'Read', arguments: '{"file_path":"src/a.js"}' } }] });
+  const good = () => deepseekReply({ content: JSON.stringify(VALID) });
+  const run = async (replies, extra = {}) => {
+    const f = scriptedFetch(replies);
+    const r = await runDeepSeek({ prompt: 'p', schema: RESULT_SCHEMA, toolGateway: gateway(), env: goEnv, fetchImpl: f, maxTurns: 6, ...extra });
+    assert.equal(r.ok, true, r.error);
+    return { r, bodies: f.calls.map((c) => c.body) };
+  };
+  const assertExplore = (body, effort = 'low') => {
+    assert.deepEqual(body.thinking, { type: 'enabled' });
+    assert.equal(body.reasoning_effort, effort);
+    assert.equal(body.tool_choice, undefined);
+  };
+  const assertClosed = (body) => {
+    assert.deepEqual(body.thinking, { type: 'disabled' });
+    assert.ok(!('reasoning_effort' in body));
+    assert.equal(body.tool_choice, 'none');
+    assert.deepEqual(body.response_format, { type: 'json_object' });
+  };
+
+  // Forced finish: four exploration turns, then the reserved final request.
+  const forced = await run([read(), read(), read(), read(), good()]);
+  assert.equal(forced.bodies.length, 5);
+  forced.bodies.slice(0, 4).forEach((b) => assertExplore(b));
+  assertClosed(forced.bodies[4]);
+  assert.equal(forced.r.meta.final_effort, 'none');
+
+  // Voluntary valid answer: no extra request.
+  const voluntary = await run([good()]);
+  assert.equal(voluntary.bodies.length, 1);
+  assertExplore(voluntary.bodies[0]);
+
+  // Non-JSON voluntary answer, then truncated final, then recovery.
+  const recovery = await run([deepseekReply({ content: 'done' }), deepseekReply({ content: '{', finish: 'length' }), good()]);
+  assert.equal(recovery.bodies.length, 3);
+  recovery.bodies.slice(1).forEach(assertClosed);
+
+  // The one-turn host repair is a single tool-disabled request.
+  const repair = await run([good()], { maxTurns: 1 });
+  assert.equal(repair.bodies.length, 1);
+  assertClosed(repair.bodies[0]);
+
+  // An explicit effort changes exploration only.
+  const explicit = await run([deepseekReply({ content: 'done' }), good()], { env: { ...goEnv, DEEPSEEK_REASONING_EFFORT: 'high' } });
+  assertExplore(explicit.bodies[0], 'high');
+  assertClosed(explicit.bodies[1]);
+
+  // Other endpoints are unchanged, including with an empty Actions variable.
+  const direct = await run([deepseekReply({ content: 'done' }), good()], { env: { ...env, DEEPSEEK_REASONING_EFFORT: '' } });
+  assertExplore(direct.bodies[0], 'high');
+  assert.deepEqual(direct.bodies[1].thinking, { type: 'enabled' });
+  assert.equal(direct.bodies[1].reasoning_effort, 'low');
+});
