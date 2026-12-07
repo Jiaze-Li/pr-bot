@@ -32,6 +32,8 @@ test('65-file PR: 5-file follow-up fix is incremental, and every fallback branch
     [{ priorState: null }, 'no prior v3 conclusion'],
     [{ priorState: prior({ status: 'IN_PROGRESS' }) }, 'prior state not concluded'],
     [{ priorState: prior({ coverage: { kind: 'partial' } }) }, 'prior coverage was partial'],
+    [{ priorState: prior({ review: { kind: 'full' }, scope: { ...prior().scope, total_files: 65, skipped_files: 0 }, coverage: { kind: 'full', files_total: 60 } }) }, 'prior full baseline file count inconsistent'],
+    [{ priorState: prior({ review: { kind: 'full' }, scope: { ...prior().scope, total_files: 65, skipped_files: 5 }, coverage: { kind: 'full', files_total: 65 } }) }, 'prior full baseline file count inconsistent'],
     [{ mergeBaseSha: '4'.repeat(40) }, 'merge base changed'],
     [{ requirementsSha256: 'b'.repeat(64) }, 'requirements changed or truncated'],
     [{ requirementsTruncated: true }, 'requirements changed or truncated'],
@@ -67,6 +69,13 @@ test('outstanding blockers outside the delta join the single batch; overflow or 
   const gone = select({ blockerPaths: new Set(['src/removed.js']) });
   assert.equal(gone.kind, 'full');
   assert.equal(gone.reason, 'outstanding blocker path not in reviewable PR diff');
+});
+
+test('consistent full baseline (with skipped files) and incremental baselines stay eligible', () => {
+  const okFull = prior({ review: { kind: 'full' }, scope: { ...prior().scope, total_files: 65, skipped_files: 5 }, coverage: { kind: 'full', files_total: 60 } });
+  assert.equal(select({ priorState: okFull }).kind, 'incremental');
+  const incBase = prior({ review: { kind: 'incremental', from_sha: H1 }, scope: { ...prior().scope, total_files: 65, skipped_files: 0 }, coverage: { kind: 'full', files_total: 5 } });
+  assert.equal(select({ priorState: incBase }).kind, 'incremental');
 });
 
 test('requirements digest: report-only edits are stable, real requirement edits change it', () => {

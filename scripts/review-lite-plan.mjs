@@ -1,5 +1,5 @@
 import {
-  FIELD_LIMITS, MAX_BATCHES, MAX_UNASSIGNED_PATHS, MAX_FAILED_PATHS, MAX_NOT_EXAMINED_PATHS, DISPLAY_PATH_MAX,
+  FIELD_LIMITS, MAX_BATCHES, MAX_UNASSIGNED_PATHS, MAX_FAILED_PATHS, MAX_NOT_EXAMINED_PATHS, DISPLAY_PATH_MAX, fullScopeCountError,
 } from './review-lite-contract.mjs';
 
 export const MAX_FILES_PER_BATCH = 10;
@@ -164,6 +164,7 @@ export function selectIncrementalScope({ priorState, mergeBaseSha, requirementsS
   if (!priorState || priorState.schema_version !== 3) return { kind: 'full', reason: 'no prior v3 conclusion' };
   if (!['READY', 'CHANGES_REQUESTED'].includes(priorState.status)) return { kind: 'full', reason: 'prior state not concluded' };
   if (priorState.coverage?.kind !== 'full') return { kind: 'full', reason: 'prior coverage was partial' };
+  if (fullScopeCountError(priorState)) return { kind: 'full', reason: 'prior full baseline file count inconsistent' };
   if (priorState.scope?.merge_base_sha !== mergeBaseSha) return { kind: 'full', reason: 'merge base changed' };
   if (priorState.scope?.requirements_sha256 !== requirementsSha256 || requirementsTruncated || priorState.scope?.requirements_truncated) {
     return { kind: 'full', reason: 'requirements changed or truncated' };
