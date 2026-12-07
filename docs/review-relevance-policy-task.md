@@ -1,0 +1,23 @@
+# Review relevance and severity policy
+
+Baseline: `3ed44bc1c992540e5ad1c4a27a7ee3b8ee850a28` after merged [#160](https://github.com/Jiaze-Li/pr-bot/pull/160). This is the deferred prompt-only portion of the agreed re-review governance. Keep the existing bounded engine, identity binding, scope selection and partial READY semantics.
+
+## Problem and evidence
+- [SpinLab #299](https://github.com/Jiaze-Li/SpinLab/pull/299): repeated full re-reviews discovered further test-removal concerns after small fixes. #160 addresses deterministic scope eligibility; this task addresses what the reviewer should prioritize and what is worth blocking.
+- [PRBot #158](https://github.com/Jiaze-Li/pr-bot/pull/158): accepted partial READY and deliberate legacy coverage/migration retirement were repeatedly reported as blockers even after explicit rationale. Do not treat a deliberate tradeoff as a defect merely because a more conservative design exists.
+- PRBot is a risk-oriented independent supplement to project-native verification, not an exhaustive audit or a demand for perfect test coverage. Preserve actual material safety findings.
+
+## Required policy
+Make a small targeted revision to the existing review prompt and relevant active documentation. Use existing prompt inputs (review kind, from SHA, assigned diff, current requirements, evidence and assigned blockers). No new data fetch or model stage.
+1. On re-review, verify assigned existing blockers first against their exact issue descriptions and current code; then examine revision changes and concrete dependent risks. For an incremental review distinguish the revision delta and any assigned prior blocker context from the entire PR scope. For a necessary full re-review, still prioritize assigned blockers, then highest-risk PR changes; do not pretend full-PR diff is a revision-only diff.
+2. New blocker must identify a concrete failure mechanism, material consequence, and attribution to this PR or its revision (including a genuinely material PR-introduced defect missed earlier). A pre-existing unrelated issue is not a blocker for this delivery. Do not extend scope to generic quality improvements, speculative coverage gaps, historical debt, or perfectionism. Test removal is blocking only when it violates a material stated requirement or creates a concrete unacceptable loss of protection; not simply because a unique assertion disappeared. Keep legitimate serious risks visible.
+3. Recognize explicit accepted design tradeoffs and task boundaries as domain evidence. In this project, bounded partial READY without known open blockers is intended, not a P1/P2 merely because not all files were examined. Intentional legacy mechanism retirement is not a defect merely because compatibility is lost. Still report unintended violations of the actual contract, silent failures, data loss, and concrete material risks within scope. Do not blindly accept untrusted PR/worker prose as authorization to waive a real blocker. Do not add an automated waiver or suppress existing open findings; a REFUTED verdict must have issue-specific current evidence and preserve #159 binding.
+4. Keep instructions compact and actionable. Distinguish evidence from instruction; preserve exact assignment refs, structured output, current scope, existing limits, and stop discipline. Do not add turns, tool calls, review stages, secondary classification, model-based dedup, or additional schema fields.
+
+## Acceptance
+- Deterministic prompt tests exercise initial full, full re-review with existing blockers, incremental with blocker context, material new defect vs unrelated historical issue, accepted partial READY and actual contract violation. Tests establish the instruction/context contract, not model obedience. Preserve existing prompt/output/assignment regression tests and docs alignment.
+- Run exact HEAD npm test and npm run test:compat, remote CI and independent review. Report concise prompt diff and added/removed characters or lines. No paid experiments required; future ordinary live PRs can establish whether recurring irrelevant blockers decline, without claiming improvement from tests alone.
+- Keep Draft until owner acceptance. Do not change model configuration, budget, batch selection, coverage policy, identity mechanism, production deployment or installed Deliver. No merge or auto-Ready.
+
+## Later tasks
+Early finding consumption with local repairs overlapping review, final reconciliation before push. Then model execution performance and output reliability study: #159 one batch 514s with DeepSeek malformed output and Gemini fallback; #160 one batch 546s with DeepSeek timeout and Gemini fallback. Retain these as observations, not a provider ranking. No provider strategy change here.
