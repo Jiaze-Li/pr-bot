@@ -61,10 +61,12 @@ Decision is one of `READY | CHANGES_REQUESTED | STOPPED | WAIT`. `WAIT` is a dis
 2. `head_sha` must equal both the consumer's local HEAD and the remote's current HEAD; otherwise `WAIT`. For `READY` and `CHANGES_REQUESTED`, `scope.merge_base_sha` and `scope.requirements_sha256` must match the current PR scope; otherwise `WAIT`. A trusted `STOPPED` for the current HEAD is reported as `STOPPED`.
 3. `IN_PROGRESS` is `WAIT`. Otherwise the decision is the status.
 4. Contradictory states (e.g., `READY` with an open blocker, `coverage.kind === 'full'` with failed/unassigned/not_examined files or failed batches, or `STOPPED` without a valid `stop_code`) are rejected (`fatal: true`, `WAIT`).
+5. For a current concluded (`READY`/`CHANGES_REQUESTED`) state with `review.kind === 'full'`, `coverage.files_total` must equal `scope.total_files - scope.skipped_files`, whether `coverage.kind` is `full` or `partial`; otherwise `WAIT` (`fatal: true`) and the producer neither publishes nor reuses it. This is checked after the stale-scope rules, so stale states stay non-fatal `WAIT`. Incremental reviews report delta coverage and are exempt.
 
 ## Execution rules
 
 - Non-draft PRs only. One workflow run executes up to 8 risk-ordered batches (`MAX_EXECUTIONS = 16` including fallback) within a 30-minute wall-clock cap; there is no cross-workflow continuation.
+- Incremental review applies only when exact ancestry, merge base, requirements digest, a concluded full-coverage baseline, a modified-only delta and a single batch all hold. Open blockers whose paths are outside the delta are added to that one batch; if delta plus blocker files exceed it, the run falls back to a full review. Every selection logs `lite_scope {kind, reason}`.
 - Earlier open blockers are re-verified on the new HEAD (`FIXED`, `STILL_OPEN`, `REFUTED`, or `UNVERIFIED` on omitted/failed paths).
 - Requirement digest hashes the untruncated PR title and body with only `<!-- pr-bot:report:begin -->...<!-- pr-bot:report:end -->` stripped (the model prompt text is bounded to 8,000 chars). Optional verification evidence inside `<!-- pr-bot:verification:begin head=<sha> -->...<!-- pr-bot:verification:end -->` is passed as an untrusted lead when `head` matches the current HEAD and size <= 4,000 chars.
 - Any legacy v2 record is rejected rather than silently discarded and requires manual cleanup.

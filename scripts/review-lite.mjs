@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import {
   SCHEMA_VERSION_V3, BOT_LOGIN, WARNING_CODES, FIELD_LIMITS, MAX_EXECUTIONS,
   normalizeLogin, parseComment, isBlockingV3, extractRequirementsAndEvidence,
-  validateV3State, commitStatusForV3, renderV3Comment,
+  validateV3State, fullScopeCountError, commitStatusForV3, renderV3Comment,
 } from './review-lite-contract.mjs';
 import { packBatches, selectIncrementalScope, computeCoverage } from './review-lite-plan.mjs';
 import { LITE_RESULT_SCHEMA, computeAssignmentRef, evaluateExecution, evaluateRepairedExecution, mergeLiteFindings } from './review-lite-output.mjs';
@@ -184,7 +184,7 @@ export async function planLiteReview({ env = process.env, github, log = console.
   if (existingState && ['READY', 'CHANGES_REQUESTED'].includes(existingState.status) && existingState.head_sha === pr.head_sha) {
     const mergeBaseSha = await github.getMergeBase(pr.base_sha, pr.head_sha);
     const req = extractRequirementsAndEvidence(pr, pr.head_sha);
-    if (existingState.scope.merge_base_sha === mergeBaseSha && existingState.scope.requirements_sha256 === req.requirements_sha256) {
+    if (existingState.scope.merge_base_sha === mergeBaseSha && existingState.scope.requirements_sha256 === req.requirements_sha256 && !fullScopeCountError(existingState)) {
       const reason = 'existing v3 conclusion matches current scope';
       log(`lite plan ${repo}#${prNumber}: reuse: ${reason}`);
       return { action: 'reuse', run: false, revisionBase: null, reason };
@@ -283,6 +283,8 @@ export async function runLiteReview({
     if (noPublish) return state;
     const cur = readLiteComments(await github.readRecords(), { botLogin, repo, prNumber });
     if (cur.kind === 'ok' && lastWrittenUpdatedAt && cur.state.updated_at !== lastWrittenUpdatedAt) throw new Error('concurrent bot comment modification detected');
+    const countErr = fullScopeCountError(state);
+    if (countErr) throw new Error(`refusing to publish invalid concluded state: ${countErr}`);
     const body = renderV3Comment(state);
     if (commentId) await github.patchComment(commentId, body);
     else commentId = await github.createComment(body);
@@ -297,7 +299,7 @@ export async function runLiteReview({
     return { action: 'stopped', state: carried };
   }
   if (existingState && ['READY', 'CHANGES_REQUESTED'].includes(existingState.status) && existingState.head_sha === headSha
-    && existingState.scope.merge_base_sha === mergeBaseSha && existingState.scope.requirements_sha256 === req.requirements_sha256) {
+    && existingState.scope.merge_base_sha === mergeBaseSha && existingState.scope.requirements_sha256 === req.requirements_sha256 && !fullScopeCountError(existingState)) {
     return { action: 'reuse', state: existingState };
   }
 
@@ -340,20 +342,29 @@ export async function runLiteReview({
   const openBlockers = priorFindings.filter(isBlockingV3);
   const blockerPaths = new Set(openBlockers.map((b) => b.path));
   let derivedInc = priorIncremental;
-  if (!derivedInc && ctx.revisionDelta && existingState?.head_sha === ctx.revisionDelta.fromSha && ctx.revisionDelta.toSha === headSha) {
-    let isAncestor = false;
+  let noIncReason = null;
+  if (!derivedInc) {
+    if (!existingState || !['READY', 'CHANGES_REQUESTED'].includes(existingState.status)) noIncReason = 'no prior concluded v3 state';
+    else if (!ctx.revisionDelta) noIncReason = 'revision context missing or empty';
+    else if (existingState.head_sha !== ctx.revisionDelta.fromSha) noIncReason = 'revision context from_sha does not match prior state head';
+    else if (ctx.revisionDelta.toSha !== headSha) noIncReason = 'revision context to_sha does not match current head';
+  }
+  if (!derivedInc && !noIncReason) {
+    let isAncestor = false; let ancestryUnavailable = false;
     if (typeof github.getRevisionComparison === 'function') {
       try {
         const cmp = await github.getRevisionComparison(ctx.revisionDelta.fromSha, headSha);
         isAncestor = Boolean(cmp && cmp.status === 'ahead' && cmp.behind_by === 0 && cmp.merge_base_commit?.sha === ctx.revisionDelta.fromSha && cmp.base_commit?.sha === ctx.revisionDelta.fromSha);
-      } catch { isAncestor = false; }
-    }
-    derivedInc = { isAncestor, deltaChunks: ctx.revisionDelta.chunks };
+      } catch { ancestryUnavailable = true; }
+    } else ancestryUnavailable = true;
+    derivedInc = { isAncestor, ancestryUnavailable, deltaChunks: ctx.revisionDelta.chunks };
   }
   const incCheck = derivedInc ? selectIncrementalScope({
     priorState: existingState, mergeBaseSha, requirementsSha256: req.requirements_sha256, requirementsTruncated: req.requirements_truncated,
-    isAncestor: derivedInc.isAncestor, deltaChunks: derivedInc.deltaChunks, fullDiffPaths, deltaError: derivedInc.deltaError,
-  }) : { kind: 'full' };
+    isAncestor: derivedInc.isAncestor, ancestryUnavailable: derivedInc.ancestryUnavailable, deltaChunks: derivedInc.deltaChunks, fullDiffPaths,
+    fullChunks, blockerPaths, deltaError: derivedInc.deltaError,
+  }) : { kind: 'full', reason: noIncReason };
+  log(`lite_scope ${JSON.stringify({ kind: incCheck.kind, reason: String(incCheck.reason ?? '').slice(0, 160) })}`);
 
   const reviewKind = incCheck.kind; const fromSha = incCheck.from_sha;
   const scopeChunks = reviewKind === 'incremental' ? incCheck.chunks : fullChunks;

@@ -160,7 +160,7 @@ export function packBatches(chunks, { blockerPaths = new Set(), maxBatches = MAX
   };
 }
 
-export function selectIncrementalScope({ priorState, mergeBaseSha, requirementsSha256, requirementsTruncated, isAncestor, deltaChunks, fullDiffPaths, deltaError = false }) {
+export function selectIncrementalScope({ priorState, mergeBaseSha, requirementsSha256, requirementsTruncated, isAncestor, ancestryUnavailable = false, deltaChunks, fullDiffPaths, fullChunks = [], blockerPaths = new Set(), deltaError = false }) {
   if (!priorState || priorState.schema_version !== 3) return { kind: 'full', reason: 'no prior v3 conclusion' };
   if (!['READY', 'CHANGES_REQUESTED'].includes(priorState.status)) return { kind: 'full', reason: 'prior state not concluded' };
   if (priorState.coverage?.kind !== 'full') return { kind: 'full', reason: 'prior coverage was partial' };
@@ -168,14 +168,27 @@ export function selectIncrementalScope({ priorState, mergeBaseSha, requirementsS
   if (priorState.scope?.requirements_sha256 !== requirementsSha256 || requirementsTruncated || priorState.scope?.requirements_truncated) {
     return { kind: 'full', reason: 'requirements changed or truncated' };
   }
-  if (!isAncestor) return { kind: 'full', reason: 'prior HEAD is not an ancestor' };
+  if (!isAncestor) return { kind: 'full', reason: ancestryUnavailable ? 'ancestry check unavailable' : 'prior HEAD is not an ancestor' };
   if (deltaError || !Array.isArray(deltaChunks) || deltaChunks.length === 0) return { kind: 'full', reason: 'delta unavailable or empty' };
   if (deltaChunks.some((c) => c.status !== 'modified' || !fullDiffPaths.has(c.path) || c.path.length > FIELD_LIMITS.path)) {
     return { kind: 'full', reason: 'delta includes structural or non-PR-diff changes' };
   }
-  const packed = packBatches(deltaChunks, { maxBatches: 1 });
-  if (packed.unassigned.length > 0 || packed.batches.length !== 1) return { kind: 'full', reason: 'delta exceeds one ordinary batch' };
-  return { kind: 'incremental', from_sha: priorState.head_sha, chunks: deltaChunks, packed };
+  // Outstanding blockers outside the delta must still be assigned: add their full-PR diff chunks to the single batch,
+  // or fall back to full review (never silently drop or leave them unassigned).
+  const deltaPaths = new Set(deltaChunks.map((c) => c.path));
+  const extraPaths = [...blockerPaths].filter((p) => !deltaPaths.has(p));
+  const extraChunks = [];
+  for (const p of extraPaths) {
+    const chunks = fullChunks.filter((c) => c.path === p);
+    if (chunks.length === 0) return { kind: 'full', reason: 'outstanding blocker path not in reviewable PR diff' };
+    extraChunks.push(...chunks);
+  }
+  const chunks = [...deltaChunks, ...extraChunks];
+  const packed = packBatches(chunks, { maxBatches: 1 });
+  if (packed.unassigned.length > 0 || packed.batches.length !== 1) {
+    return { kind: 'full', reason: extraChunks.length > 0 ? 'delta plus outstanding blocker files exceed one ordinary batch' : 'delta exceeds one ordinary batch' };
+  }
+  return { kind: 'incremental', reason: `eligible: ${deltaPaths.size} delta file(s), ${extraPaths.length} outstanding-blocker file(s) outside delta`, from_sha: priorState.head_sha, chunks, packed };
 }
 
 const sanitizeDisplayPath = (p) => String(p ?? '').replace(/[\r\n\t]+/g, ' ').slice(0, DISPLAY_PATH_MAX);

@@ -109,6 +109,54 @@ export function buildFixtures() {
       expected: { decision: 'WAIT', fatal: true },
     },
     {
+      name: 'full_files_total_mismatch_fatal',
+      input: {
+        repo: 'owner/repo', prNumber: 123, localHead: H1, currentHead: H1, currentMergeBase: H2, currentRequirementsSha256: S3,
+        state: {
+          schema_version: SCHEMA_VERSION_V3, repo: 'owner/repo', pr_number: 123, head_sha: H1,
+          status: 'READY', reason: 'current full review with inconsistent file count',
+          scope: baseScope({ total_files: 5 }), review: { kind: 'full' },
+          batches: { total: 1, usable: 1, partial: 0, failed: 0 },
+          coverage: baseCoverage({ files_total: 3, files_assigned: 3 }),
+          execution: { elapsed_seconds: 30, warnings: [] },
+          evidence: { status: 'absent' }, findings: [], run_id: '1020', updated_at: '2026-12-06T00:10:00Z',
+        },
+      },
+      expected: { decision: 'WAIT', fatal: true },
+    },
+    {
+      name: 'full_skipped_files_mismatch_fatal',
+      input: {
+        repo: 'owner/repo', prNumber: 123, localHead: H1, currentHead: H1, currentMergeBase: H2, currentRequirementsSha256: S3,
+        state: {
+          schema_version: SCHEMA_VERSION_V3, repo: 'owner/repo', pr_number: 123, head_sha: H1,
+          status: 'READY', reason: 'current full review with inconsistent file count',
+          scope: baseScope({ total_files: 5, skipped_files: 2 }), review: { kind: 'full' },
+          batches: { total: 1, usable: 1, partial: 0, failed: 0 },
+          coverage: baseCoverage({ files_total: 5, files_assigned: 5 }),
+          execution: { elapsed_seconds: 30, warnings: [] },
+          evidence: { status: 'absent' }, findings: [], run_id: '1021', updated_at: '2026-12-06T00:10:00Z',
+        },
+      },
+      expected: { decision: 'WAIT', fatal: true },
+    },
+    {
+      name: 'partial_full_files_total_mismatch_fatal',
+      input: {
+        repo: 'owner/repo', prNumber: 123, localHead: H1, currentHead: H1, currentMergeBase: H2, currentRequirementsSha256: S3,
+        state: {
+          schema_version: SCHEMA_VERSION_V3, repo: 'owner/repo', pr_number: 123, head_sha: H1,
+          status: 'READY', reason: 'current full review with inconsistent file count',
+          scope: baseScope({ total_files: 10 }), review: { kind: 'full' },
+          batches: { total: 1, usable: 1, partial: 0, failed: 0 },
+          coverage: baseCoverage({ kind: 'partial', files_total: 8, files_assigned: 5, files_unassigned: 3, bytes_unassigned: 100, unassigned_paths: ['src/x.js'] }),
+          execution: { elapsed_seconds: 30, warnings: [] },
+          evidence: { status: 'absent' }, findings: [], run_id: '1022', updated_at: '2026-12-06T00:10:00Z',
+        },
+      },
+      expected: { decision: 'WAIT', fatal: true },
+    },
+    {
       name: 'v3_incremental_changes_requested',
       input: {
         repo: 'owner/repo', prNumber: 123, localHead: HA, currentHead: HA, currentMergeBase: H2, currentRequirementsSha256: S3,
