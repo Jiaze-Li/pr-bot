@@ -8,7 +8,7 @@ import {
   validateV3State, fullScopeCountError, commitStatusForV3, renderV3Comment,
 } from './review-lite-contract.mjs';
 import { packBatches, selectIncrementalScope, computeCoverage } from './review-lite-plan.mjs';
-import { LITE_RESULT_SCHEMA, computeAssignmentRef, evaluateExecution, evaluateRepairedExecution, hostRejectionCode, mergeLiteFindings } from './review-lite-output.mjs';
+import { LITE_RESULT_SCHEMA, computeAssignmentRef, evaluateExecution, hostRejectionCode, mergeLiteFindings } from './review-lite-output.mjs';
 import { DEFAULT_IGNORE, parseIgnorePatterns, matchesIgnore, decodeGitPath, splitDiffByFile, assertDiffCoverage } from './shared-diff.mjs';
 import { createGithubClient } from './shared-github.mjs';
 import { RESULT_ERROR_KINDS } from './provider-common.mjs';
@@ -47,16 +47,16 @@ function unsafeLegacyReason(read) {
 export function readLiteComments(records, { botLogin = BOT_LOGIN, repo, prNumber } = {}) {
   const bot = normalizeLogin(botLogin);
   const authored = (records ?? []).filter((r) => r?.type === 'Bot' && normalizeLogin(r?.login) === bot)
-    .map((r) => ({ id: r.id, parsed: parseComment(r?.body) })).filter((x) => x.parsed);
+    .map((r) => ({ id: r.id, body: r?.body ?? '', parsed: parseComment(r?.body) })).filter((x) => x.parsed);
   if (!authored.length) return { kind: 'none' };
   if (authored.length > 1) return { kind: 'conflict', reason: `found ${authored.length} bot comments` };
-  const [{ id, parsed }] = authored;
+  const [{ id, body, parsed }] = authored;
   if (parsed.error) return { kind: 'invalid', commentId: id, reason: parsed.error };
   const s = parsed.value;
   if (s?.schema_version === 2) return { kind: 'legacy_v2', commentId: id, state: s };
   if (s?.schema_version !== SCHEMA_VERSION_V3) return { kind: 'invalid', commentId: id, reason: `unknown schema ${s?.schema_version}` };
   const err = validateV3State(s, { repo, prNumber });
-  return err ? { kind: 'invalid', commentId: id, reason: err } : { kind: 'ok', commentId: id, state: s };
+  return err ? { kind: 'invalid', commentId: id, reason: err } : { kind: 'ok', commentId: id, state: s, body };
 }
 
 
@@ -222,11 +222,6 @@ export async function createLiteProvider({ env = process.env, cwd = process.cwd(
       const entry = entryFor(fallback);
       return invoke(entry, { prompt, ignore, fallback, schema, signal });
     },
-    repair({ firstOutput, reason, fallback = false, schema = LITE_RESULT_SCHEMA, signal = null }) {
-      const entry = entryFor(fallback);
-      const repairPrompt = `Repair the following JSON review output so it satisfies the schema (${reason}). Preserve all findings, prior_findings ids/refs/verdicts, and complete=false if set. Do not manufacture FIXED or REFUTED verdicts for missing or unverified items. Return JSON only.\n${JSON.stringify(firstOutput)}`;
-      return invoke(entry, { prompt: repairPrompt, fallback, schema, signal, maxTurns: 1, maxCalls: 0 });
-    },
   };
 }
 
@@ -311,7 +306,13 @@ export async function abortLiteReview({ env = process.env, github, reason = 'wor
         run_id: runId,
         updated_at: new Date(now()).toISOString(),
       };
-      await github.patchComment(read.commentId, renderV3Comment(stopped));
+      await github.patchComment(read.commentId, renderV3Comment(stopped), {
+        expectedBody: read.body,
+        verifyScope: async () => {
+          const curPr = await github.getPr();
+          if (curPr.state !== 'open' || curPr.draft || curPr.head_sha !== pr.head_sha) throw new Error('scope changed before PATCH retry');
+        },
+      });
       try { await github.postStatus(pr.head_sha, commitStatusForV3(stopped)); } catch (e) { log(`::warning::status post failed: ${e.message}`); }
       return { action: 'stopped', state: stopped };
     }
@@ -335,6 +336,7 @@ export async function runLiteReview({
   const read = readLiteComments(records, { botLogin, repo, prNumber });
   let commentId = read.commentId ?? null;
   let lastWrittenUpdatedAt = read.state?.updated_at ?? null;
+  let lastWrittenBody = read.kind === 'ok' ? read.body : null;
   const existingState = read.kind === 'ok' ? read.state : null;
 
   if (env.HEAD_SHA && env.HEAD_SHA !== headSha) {
@@ -362,9 +364,20 @@ export async function runLiteReview({
     const countErr = fullScopeCountError(state);
     if (countErr) throw new Error(`refusing to publish invalid concluded state: ${countErr}`);
     const body = renderV3Comment(state);
-    if (commentId) await github.patchComment(commentId, body);
-    else commentId = await github.createComment(body);
+    if (commentId) {
+      await github.patchComment(commentId, body, {
+        expectedBody: lastWrittenBody,
+        verifyScope: async () => {
+          const curPr = await github.getPr();
+          if (curPr.state !== 'open' || curPr.draft) throw new Error('PR closed or drafted before PATCH retry');
+          if (state.stop_code !== 'scope_changed' && curPr.head_sha !== headSha) throw new Error('PR HEAD moved before PATCH retry');
+        },
+      });
+    } else {
+      commentId = await github.createComment(body);
+    }
     lastWrittenUpdatedAt = state.updated_at;
+    lastWrittenBody = body;
     try { await github.postStatus(state.head_sha, commitStatusForV3(state)); } catch (e) { log(`::warning::status post failed: ${e.message}`); }
     return state;
   };
@@ -550,15 +563,6 @@ export async function runLiteReview({
       logExecution(outcome, ev, 'review', strategy.maxTurns, startedMs);
       const cancelled = ac.signal.aborted;
       const pName = outcome?.meta?.provider ?? targetProvider;
-
-      if (!ev.usable && ev.needsRepair && typeof provider.repair === 'function' && !ac.signal.aborted) {
-        const repairStartedMs = performance.now();
-        const repOutcome = await provider.repair({ prompt, firstOutput: ev.normalizedFirst, reason: ev.reason, schema: LITE_RESULT_SCHEMA, fallback: useFallback, signal: ac.signal });
-        const repEv = evaluateRepairedExecution({ repairedOutcome: repOutcome, firstOutput: ev.normalizedFirst, assignedPaths: batch.paths, assignedBlockers: batchAssignedBlockers });
-        logExecution(repOutcome, repEv, 'repair', 1, repairStartedMs);
-        addWarning(warningsMap, 'format_repair', `${pName} batch ${batch.index}`);
-        if (repEv.usable) ev = { ...repEv, normalized: ev.normalized || repEv.normalized };
-      }
 
       if (outcome?.errorKind === 'unavailable') { unavailableProviders.add(pName); addWarning(warningsMap, 'provider_unavailable', pName); }
       else if ((outcome?.errorKind === 'timeout' && !cancelled) || outcome?.meta?.exploration_stop_reason === 'wall_time') addWarning(warningsMap, 'timeout', `${pName} batch ${batch.index}`);

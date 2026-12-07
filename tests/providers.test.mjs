@@ -1288,7 +1288,7 @@ test('OpenCode Go: low-effort exploration, thinking disabled on every tool-disab
   assert.equal(recovery.bodies.length, 3);
   recovery.bodies.slice(1).forEach(assertClosed);
 
-  // The one-turn host repair is a single tool-disabled request.
+  // A single-turn tool-disabled request runs with thinking and tools closed.
   const repair = await run([good()], { maxTurns: 1 });
   assert.equal(repair.bodies.length, 1);
   assertClosed(repair.bodies[0]);

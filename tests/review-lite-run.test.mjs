@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { packBatches, selectIncrementalScope } from '../scripts/review-lite-plan.mjs';
-import { computeAssignmentRef, computeFindingId, evaluateExecution, evaluateRepairedExecution, checkRepairFloor, mergeLiteFindings, salvageItems, validateLitePayload } from '../scripts/review-lite-output.mjs';
+import { computeAssignmentRef, computeFindingId, evaluateExecution, mergeLiteFindings, salvageItems, validateLitePayload } from '../scripts/review-lite-output.mjs';
+import { createGithubClient } from '../scripts/shared-github.mjs';
 import { DIFF_FIRST_GUIDANCE, buildLitePrompt, runLiteReview, planLiteReview, loadLiteContext, createLiteProvider } from '../scripts/review-lite.mjs';
 import { MARKER, evaluateV3Comment, renderV3Comment, validateV3State } from '../scripts/review-lite-contract.mjs';
 
@@ -89,7 +90,7 @@ test('historical large workloads pack within 8-batch budget without preflight re
   }
 });
 
-test('usability, normalization, repair floor, and complete:false guards', () => {
+test('usability, normalization, and complete:false guards', () => {
   // Turn-limit finish is usable; wall_time is not
   assert.equal(evaluateExecution({ outcome: { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: true }, meta: { num_turns: 14 } }, assignedPaths: ['a.js'], assignedBlockerIds: [] }).usable, true);
   assert.equal(evaluateExecution({ outcome: { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: true }, meta: { exploration_stop_reason: 'wall_time' } }, assignedPaths: ['a.js'], assignedBlockerIds: [] }).usable, false);
@@ -108,14 +109,13 @@ test('usability, normalization, repair floor, and complete:false guards', () => 
   assert.equal(normRes.normalized, true);
   assert.ok(normRes.structured.findings[0].title.endsWith('... [truncated]'));
 
-  // complete:false with empty list -> needsRepair; all assigned listed -> unusable without repair
-  assert.equal(evaluateExecution({ outcome: { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: false, not_examined: [] } }, assignedPaths: ['a.js'], assignedBlockerIds: [] }).needsRepair, true);
+  // complete:false with empty list -> rejected; all assigned listed -> rejected with noRepair
+  const missingNotEx = evaluateExecution({ outcome: { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: false, not_examined: [] } }, assignedPaths: ['a.js'], assignedBlockerIds: [] });
+  assert.equal(missingNotEx.usable, false);
+  assert.equal(missingNotEx.reason, 'complete:false requires non-empty not_examined from assigned paths');
   const allNotEx = evaluateExecution({ outcome: { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: false, not_examined: ['a.js'] } }, assignedPaths: ['a.js'], assignedBlockerIds: [] });
   assert.equal(allNotEx.usable, false);
-  assert.equal(allNotEx.needsRepair, false);
-
-  // Repair floor rejects dropped claim
-  assert.equal(checkRepairFloor({ complete: false, findings: [{ severity: 'P1', title: 't', path: 'a.js', failure_path: 'fp' }], prior_findings: [] }, { complete: false, findings: [], prior_findings: [] }), false);
+  assert.equal(allNotEx.noRepair, true);
 });
 
 test('F002 conflict resolution: unusable primary vs fallback, usable STILL_OPEN, historical closure, omission', () => {
@@ -330,46 +330,33 @@ test('findings_overflow latches permanently across new HEADs with 0 model calls'
   assert.equal(res2.state.omitted_blockers, 1);
 });
 
-test('format repair wiring: valid repair succeeds; floor violation triggers fallback and salvages first finding', async () => {
+test('host rejection falls back without extra host repair call and salvages valid findings', async () => {
   const pr = { state: 'open', draft: false, head_sha: H1, base_sha: BASE, title: 'T', body: 'B' };
-  const gh1 = makeMockGithub({ pr });
-  let fallbackCalls1 = 0;
-  const p1 = {
+  const gh = makeMockGithub({ pr });
+  let modelCalls = 0;
+  let fallbackCalls = 0;
+  let repairCalls = 0;
+  const p = {
     limits: { maxTurns: 14 }, name: 'deepseek', fallbackName: 'gemini', canFallback: true,
     async run({ fallback }) {
-      if (fallback) fallbackCalls1 += 1;
-      return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: false, not_examined: [] }, meta: { provider: 'deepseek' } };
-    },
-    async repair() {
-      return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: false, not_examined: ['a.js'] }, meta: { provider: 'deepseek' } };
-    },
-  };
-  const r1 = await runLiteReview({ env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: '20' }, github: gh1, provider: p1, scopePollMs: 0, loadCtx: () => ({ changedFiles: ['a.js', 'b.js'], diffText: makeDiff('a.js', ['+1']) + makeDiff('b.js', ['+1']), ignoreText: '' }) });
-  assert.equal(fallbackCalls1, 0);
-  assert.equal(r1.state.status, 'READY');
-  assert.equal(r1.state.coverage.kind, 'partial');
-  assert.ok(r1.state.execution.warnings.some((w) => w.code === 'format_repair'));
-
-  // Floor violation: repair drops finding from first answer -> rejected, salvaged, fallback runs
-  const gh2 = makeMockGithub({ pr });
-  let fallbackCalls2 = 0;
-  const p2 = {
-    limits: { maxTurns: 14 }, name: 'deepseek', fallbackName: 'gemini', canFallback: true,
-    async run({ fallback }) {
+      modelCalls += 1;
       if (fallback) {
-        fallbackCalls2 += 1;
+        fallbackCalls += 1;
         return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: true }, meta: { provider: 'gemini' } };
       }
       return { ok: true, errorKind: 'none', structured: { findings: [{ severity: 'P1', title: 'Kept', path: 'a.js', failure_path: 'fp' }], prior_findings: [], complete: false, not_examined: [] }, meta: { provider: 'deepseek' } };
     },
     async repair() {
+      repairCalls += 1;
       return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: false, not_examined: ['a.js'] }, meta: { provider: 'deepseek' } };
     },
   };
-  const r2 = await runLiteReview({ env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: '21' }, github: gh2, provider: p2, scopePollMs: 0, loadCtx: () => ({ changedFiles: ['a.js', 'b.js'], diffText: makeDiff('a.js', ['+1']) + makeDiff('b.js', ['+1']), ignoreText: '' }) });
-  assert.equal(fallbackCalls2, 1);
-  assert.equal(r2.state.status, 'CHANGES_REQUESTED');
-  assert.ok(r2.state.findings.some((f) => f.title === 'Kept'));
+  const r = await runLiteReview({ env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: '21' }, github: gh, provider: p, scopePollMs: 0, loadCtx: () => ({ changedFiles: ['a.js', 'b.js'], diffText: makeDiff('a.js', ['+1']) + makeDiff('b.js', ['+1']), ignoreText: '' }) });
+  assert.equal(repairCalls, 0);
+  assert.equal(modelCalls, 2);
+  assert.equal(fallbackCalls, 1);
+  assert.equal(r.state.status, 'CHANGES_REQUESTED');
+  assert.ok(r.state.findings.some((f) => f.title === 'Kept'));
 });
 
 test('real context loader and createLiteProvider integration', async () => {
@@ -684,17 +671,6 @@ test('PR #159 regression (#299): assignment-bound verification rejects foreign, 
   assert.match(validateLitePayload({ complete: true, findings: [], prior_findings: [{ id: 'F002', ref: ref1, verification: 'STILL_OPEN', note: 'open' }, { id: 'F002', ref: ref1, verification: 'FIXED', note: 'fixed' }] }, { assignedPaths: ['AHE.swift'], assignedBlockers }), /duplicate verdict for blocker F002/);
   assert.match(validateLitePayload({ complete: true, findings: [], prior_findings: [{ id: 'F002', ref: ref1, verification: 'FIXED', note: '   ' }] }, { assignedPaths: ['AHE.swift'], assignedBlockers }), /invalid prior_findings entry/);
 
-  // Repair cannot manufacture FIXED/REFUTED when firstOutput omitted or mismatched the blocker
-  assert.equal(checkRepairFloor(
-    { complete: false, findings: [], prior_findings: [] },
-    { complete: false, not_examined: ['AHE.swift'], findings: [], prior_findings: [{ id: 'F002', ref: ref1, verification: 'FIXED', note: 'manufactured' }] },
-  ), false);
-  // Repair MAY preserve an already-valid FIXED verdict from firstOutput when repairing only not_examined
-  assert.equal(checkRepairFloor(
-    { complete: false, not_examined: [], findings: [], prior_findings: [{ id: 'F002', ref: ref1, verification: 'FIXED', note: 'verified in AHE.swift' }] },
-    { complete: false, not_examined: ['other.swift'], findings: [], prior_findings: [{ id: 'F002', ref: ref1, verification: 'FIXED', note: 'verified in AHE.swift' }] },
-  ), true);
-
   // Salvage rejects foreign, mismatched, and duplicate STILL_OPEN claims, accepts valid assigned STILL_OPEN
   assert.deepEqual(salvageItems({ prior_findings: [
     { id: 'F002', ref: 'wrongref', verification: 'STILL_OPEN', note: 'x' },
@@ -848,5 +824,58 @@ test('bounded DeepSeek strategy on OpenCode Go never narrows the Gemini fallback
     const direct = await review({});
     assert.deepEqual(direct.map((s) => s.maxTurns), [14, 14]);
     assert.ok(!direct[0].prompt.includes(DIFF_FIRST_GUIDANCE));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('createLiteProvider exposes no host repair method and #302 transient PATCH 502 recovers without rerunning provider', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gh302-'));
+  try {
+    const provider = await createLiteProvider({
+      env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '302', GITHUB_RUN_ID: '99', REVIEW_PROVIDER: 'deepseek', REVIEW_FALLBACK_PROVIDER: 'gemini', SAFE_REPO_DIR: dir, REVIEW_CONTEXT_DIR: dir },
+      runModel: async () => ({ ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: true }, meta: { provider: 'deepseek' } }),
+      runFallbackModel: async () => { throw new Error('fallback should not run'); },
+    });
+    assert.equal(provider.repair, undefined);
+
+    let commentBody = null;
+    let patchAttempts = 0;
+    let modelRuns = 0;
+    const origRun = provider.run;
+    provider.run = (args) => { modelRuns += 1; return origRun(args); };
+
+    const fetchImpl = async (url, init = {}) => {
+      const method = init.method ?? 'GET';
+      const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+      if (method === 'GET' && url.includes('/pulls/302')) return json({ state: 'open', draft: false, head: { sha: H1 }, base: { sha: BASE }, title: 'T', body: 'B' });
+      if (method === 'GET' && url.includes('/compare/')) return json({ merge_base_commit: { sha: BASE } });
+      if (method === 'GET' && url.includes('/issues/302/comments')) {
+        return json(commentBody ? [{ id: 77, user: { login: 'jiaze-claude-review-bot[bot]', type: 'Bot' }, body: commentBody }] : []);
+      }
+      if (method === 'POST' && url.includes('/issues/302/comments')) {
+        commentBody = JSON.parse(init.body).body;
+        return json({ id: 77, body: commentBody }, 201);
+      }
+      if (method === 'GET' && url.includes('/issues/comments/77')) {
+        return json({ id: 77, user: { login: 'jiaze-claude-review-bot[bot]', type: 'Bot' }, body: commentBody });
+      }
+      if (method === 'PATCH' && url.includes('/issues/comments/77')) {
+        patchAttempts += 1;
+        if (patchAttempts === 2) return json({ message: 'Bad Gateway' }, 502);
+        commentBody = JSON.parse(init.body).body;
+        return json({ id: 77, body: commentBody }, 200);
+      }
+      if (method === 'POST' && url.includes('/statuses/')) return json({}, 201);
+      throw new Error(`Unexpected ${method} ${url}`);
+    };
+
+    const github = createGithubClient({ fetchImpl, token: 'tok', statusToken: 'tok', target: 'owner/repo', prNumber: 302, retryDelaysMs: [0, 0] });
+    const res = await runLiteReview({
+      env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '302', GITHUB_RUN_ID: '99' },
+      github, provider, scopePollMs: 0,
+      loadCtx: () => ({ changedFiles: ['a.js'], diffText: makeDiff('a.js', ['+1']), ignoreText: '' }),
+    });
+    assert.equal(res.state.status, 'READY');
+    assert.equal(modelRuns, 1);
+    assert.equal(patchAttempts, 3);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
