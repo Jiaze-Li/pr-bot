@@ -24,3 +24,20 @@ Research baseline (32 completed review runs; two-day census): DeepSeek 96/118 us
 ## Explicitly deferred
 
 Changing primary/fallback order, accepting wall-time results or cutting exploration earlier, reasoning effort and limits tuning, any paid replay/comparison, GitHub API 5xx retries (SpinLab #302), and further workflow optimizations. Use results of ordinary reviews to decide later.
+
+## Comparison protocol (after merge)
+
+Sample: the next 20–30 completed review runs after this change is on `main`, taken in order, none skipped. Collect as in the [#162 report](https://github.com/Jiaze-Li/pr-bot/blob/84f23bb8c1bb5a779c5ff773c8b55b9fab89dcaf/docs/provider-performance-study-report.md#reproducing), reading `outcome`, `rejection_codes`, `duration_ms`, tokens and cost from `lite_execution` instead of inferring them. Record the control SHA and effective configuration per run; report runs from a different configuration separately.
+
+Denominators: DeepSeek `review`-phase executions, excluding `outcome: cancelled`; fallback rate per completed run.
+
+| Measure | Baseline | Note |
+|---|---|---|
+| DeepSeek malformed (`error_kind: malformed`) | 15/118 | Primary measure. 12 of the 15 were inferred. |
+| DeepSeek usable | 96/118 (single-batch 6/12) | |
+| Runs using fallback | single-batch 5/11, multi-batch 10/19 | |
+| Single-batch review-step median | 223 s without fallback (n=6), 555 s with (n=5) | Not expected to move much: 5 of the 6 single-batch failures were wall time, which this change does not address. |
+
+Also report per-execution latency, tokens and nominal cost with the number of lines missing each. Nominal cost is an estimate from configured prices, not billing. The window is small and not randomised: a difference is an observation, not proof of cause. If malformed output stays common, `rejection_codes` says which rule failed.
+
+Not covered: a workflow cancelled by GitHub kills the process, so its running executions log nothing.

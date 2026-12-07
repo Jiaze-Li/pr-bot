@@ -258,7 +258,7 @@ export async function runGemini({
       if (budgetError) throw Object.assign(new Error(budgetError), { kind: 'budget' });
       const candidate = payload?.candidates?.[0];
       meta.finish_reason = typeof candidate?.finishReason === 'string' ? candidate.finishReason.slice(0, 40) : null;
-      if (candidate?.finishReason === 'MAX_TOKENS') throw Object.assign(new Error('Gemini truncated the structured result (finishReason=MAX_TOKENS)'), { kind: 'malformed' });
+      if (candidate?.finishReason === 'MAX_TOKENS') throw Object.assign(new Error('Gemini truncated the structured result (finishReason=MAX_TOKENS)'), { kind: 'malformed', codes: ['truncated'] });
       if (candidate?.finishReason !== 'STOP' || candidate?.content?.parts?.some((part) => part.functionCall)) {
         throw Object.assign(new Error(`Gemini did not finish the tool-disabled final review (finishReason=${candidate?.finishReason ?? 'missing'})`), { kind: 'execution' });
       }
@@ -268,10 +268,10 @@ export async function runGemini({
     };
     const result = await finishReviewText({ initialText: textOf(lastCandidate), schema, canRequest: () => turns < Math.max(1, maxTurns), request });
     const finalMeta = finalizeMeta({ num_turns: turns, tool_calls: toolCalls, resolved_model: resolvedModel, used_response_json_schema: usedResponseJsonSchema, format_repair: meta.format_repair || result.repaired === true, format_normalization: result.normalized === true });
-    if (!result.ok) return failure('malformed', `Gemini structured result did not match the review schema: ${result.error}`, finalMeta);
+    if (!result.ok) return failure('malformed', `Gemini structured result did not match the review schema: ${result.error}`, { ...finalMeta, rejection_codes: result.codes });
     return { ok: true, structured: result.structured, errorKind: 'none', error: null, meta: finalMeta };
   } catch (error) {
     return failure(error?.kind ?? 'execution', error?.message ?? String(error),
-      finalizeMeta({ num_turns: turns, tool_calls: toolCalls, resolved_model: resolvedModel, ...(error?.status ? { http_status: error.status } : {}) }));
+      finalizeMeta({ num_turns: turns, tool_calls: toolCalls, resolved_model: resolvedModel, ...(error?.status ? { http_status: error.status } : {}), ...(error?.codes ? { rejection_codes: error.codes } : {}) }));
   }
 }

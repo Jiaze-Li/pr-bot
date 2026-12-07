@@ -179,6 +179,22 @@ export function validateLitePayload(value, { assignedPaths = [], assignedBlocker
   return null;
 }
 
+// Maps the rejection reasons produced above to fixed codes for logs; reasons can carry model-chosen ids and keys.
+const HOST_REJECTIONS = [
+  ['output is not a JSON object', 'invalid_type'], ['payload must be an object', 'invalid_type'],
+  ['complete must be a boolean', 'invalid_type'], ['findings must be an array', 'invalid_type'],
+  ['prior_findings must be an array', 'invalid_type'], ['not_examined must be an array', 'invalid_type'],
+  ['unknown ', 'forbidden_field'], ['invalid finding entry', 'invalid_finding'], ['invalid prior_findings entry', 'invalid_prior_entry'],
+  ['duplicate verdict for blocker ', 'duplicate_verdict'], ['unassigned blocker verdict ', 'unassigned_verdict'],
+  ['mismatched assignment ref ', 'assignment_ref_mismatch'], ['missing verdict for assigned blocker ', 'missing_verdict'],
+  ['complete:false requires ', 'missing_not_examined'], ['all_not_examined', 'all_not_examined'], ['repair_floor', 'repair_floor'],
+];
+
+export function hostRejectionCode(reason) {
+  if (/^unknown container field: (coverage|revision_impact)$/.test(reason)) return 'forbidden_legacy_field';
+  return HOST_REJECTIONS.find(([prefix]) => String(reason).startsWith(prefix))?.[1] ?? 'other';
+}
+
 export function checkRepairFloor(first, repaired) {
   if (!first || !repaired) return false;
   if (first.complete === false && repaired.complete !== false) return false;
@@ -270,9 +286,10 @@ export function evaluateExecution({ outcome, assignedPaths, assignedBlockers = [
 export function evaluateRepairedExecution({ repairedOutcome, firstOutput, assignedPaths, assignedBlockers = [], assignedBlockerIds = [] }) {
   if (!repairedOutcome?.ok || repairedOutcome?.errorKind !== 'none') return { usable: false };
   const norm = normalizeLiteOutput(repairedOutcome.structured);
-  if (norm.fatalNoRepair) return { usable: false };
+  if (norm.fatalNoRepair) return { usable: false, reason: norm.fatalNoRepair };
   const valErr = validateLitePayload(norm.value, { assignedPaths, assignedBlockers, assignedBlockerIds });
-  if (valErr || !checkRepairFloor(firstOutput, norm.value)) return { usable: false };
+  if (valErr) return { usable: false, reason: valErr };
+  if (!checkRepairFloor(firstOutput, norm.value)) return { usable: false, reason: 'repair_floor' };
   const notExamined = norm.value.complete ? [] : [...new Set(norm.value.not_examined.filter((p) => assignedPaths.includes(p)))].slice(0, 10);
   return { usable: true, partial: !norm.value.complete, notExamined, structured: norm.value, normalized: norm.normalized };
 }
