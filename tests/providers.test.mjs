@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ReadOnlyToolGateway } from '../scripts/tool-gateway.mjs';
 import { runDeepSeek, deepseekBaseUrl, deepseekModel, OPENCODE_GO_BASE_URL, DEFAULT_OPENCODE_GO_MODEL, schemaInstruction } from '../scripts/deepseek-provider.mjs';
+import { LITE_RESULT_SCHEMA } from '../scripts/review-lite-output.mjs';
 import { providerCredentialProblem } from '../scripts/model-provider.mjs';
 import { runGemini, toGeminiJsonSchema, geminiBaseUrl } from '../scripts/gemini-provider.mjs';
 import { explorationDeadline, lengthRepairPlan, validateResult } from '../scripts/provider-common.mjs';
@@ -508,7 +509,8 @@ test('both providers reserve the final turn when exploration keeps requesting to
   assert.deepEqual(dsFinal.response_format, { type: 'json_object' });
   assert.deepEqual(dsFinal.messages.filter((m) => m.role === 'assistant').map((m) => m.reasoning_content), ['read 1', 'read 2']);
   assert.deepEqual(dsFinal.messages.filter((m) => m.role === 'tool').map((m) => m.tool_call_id), ['call_1', 'call_2']);
-  assert.match(dsFinal.messages.at(-1).content, /coverage.unreviewedPaths/);
+  assert.match(dsFinal.messages.at(-1).content, /not_examined/);
+  assert.doesNotMatch(dsFinal.messages.at(-1).content, /unreviewedPaths|reviewedPaths/);
 
   const gmGateway = gateway();
   const gmFetch = scriptedFetch([
@@ -531,7 +533,8 @@ test('both providers reserve the final turn when exploration keeps requesting to
   assert.ok(gmFinal.generationConfig.responseJsonSchema);
   assert.deepEqual(gmFinal.contents.filter((c) => c.role === 'model').map((c) => c.parts.find((p) => p.functionCall).thoughtSignature), ['sig-1', 'sig-2']);
   assert.deepEqual(gmFinal.contents.flatMap((c) => c.parts.filter((p) => p.functionResponse).map((p) => p.functionResponse.id)), ['call_1', 'call_2']);
-  assert.match(gmFinal.contents.at(-1).parts.at(-1).text, /coverage.unreviewedPaths/);
+  assert.match(gmFinal.contents.at(-1).parts.at(-1).text, /not_examined/);
+  assert.doesNotMatch(gmFinal.contents.at(-1).parts.at(-1).text, /unreviewedPaths|reviewedPaths/);
 });
 
 test('wall-clock reservation leaves finalization time and preserves prior completed tool exchanges', async () => {
@@ -1016,12 +1019,10 @@ test('schema instructions are generated from the real schema', () => {
   assert.match(schemaInstruction(RESULT_SCHEMA), /"prior_findings"/);
   assert.match(schemaInstruction(RESULT_SCHEMA), /Each finding has only these keys: severity, title, path, failure_path/);
   assert.match(schemaInstruction(RESULT_SCHEMA), /Aim for at most 450 characters/);
-  for (const schema of [RESULT_SCHEMA, REVISION_RESULT_SCHEMA]) {
-    const lines = schemaInstruction(schema).split('\n');
-    const i = lines.findIndex(line => line.startsWith('Illustrative JSON shape only'));
-    assert.ok(i >= 0);
-    assert.equal(validateResult(JSON.parse(lines[i + 1]), schema).ok, true);
-  }
+  const lines = schemaInstruction(LITE_RESULT_SCHEMA).split('\n');
+  const i = lines.findIndex(line => line.startsWith('Illustrative JSON shape only'));
+  assert.ok(i >= 0);
+  assert.equal(validateResult(JSON.parse(lines[i + 1]), LITE_RESULT_SCHEMA).ok, true);
   const gemini = toGeminiJsonSchema(RESULT_SCHEMA);
   assert.equal(gemini.properties.summary.minLength, undefined);
   assert.equal(gemini.properties.findings.maxItems, undefined);

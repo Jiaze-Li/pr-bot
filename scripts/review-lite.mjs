@@ -8,9 +8,10 @@ import {
   validateV3State, fullScopeCountError, commitStatusForV3, renderV3Comment,
 } from './review-lite-contract.mjs';
 import { packBatches, selectIncrementalScope, computeCoverage } from './review-lite-plan.mjs';
-import { LITE_RESULT_SCHEMA, computeAssignmentRef, evaluateExecution, evaluateRepairedExecution, mergeLiteFindings } from './review-lite-output.mjs';
+import { LITE_RESULT_SCHEMA, computeAssignmentRef, evaluateExecution, evaluateRepairedExecution, hostRejectionCode, mergeLiteFindings } from './review-lite-output.mjs';
 import { DEFAULT_IGNORE, parseIgnorePatterns, matchesIgnore, decodeGitPath, splitDiffByFile, assertDiffCoverage } from './shared-diff.mjs';
 import { createGithubClient } from './shared-github.mjs';
+import { RESULT_ERROR_KINDS } from './provider-common.mjs';
 
 export const DEFAULT_LIMITS = Object.freeze({ maxTurns: 14, maxBudgetUsd: 0.5, timeoutMs: 8 * 60 * 1000 });
 export const RUN_WALL_MS = 30 * 60 * 1000;
@@ -128,6 +129,52 @@ function addWarning(warningsMap, code, detail = null) {
   cur.count += 1;
   if (detail && !cur.detail) cur.detail = String(detail).replace(/[\r\n\t]+/g, ' ').slice(0, FIELD_LIMITS.detail);
   warningsMap.set(code, cur);
+}
+
+const count = (n) => (Number.isSafeInteger(n) && n >= 0 ? n : null);
+const amount = (n) => (Number.isFinite(n) && n >= 0 ? n : null);
+const oneOf = (value, allowed, fallback = null) => (allowed.includes(value) ? value : fallback);
+const modelId = (value) => (typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:\/-]{0,79}$/.test(value) ? value : null);
+
+// The lite_execution log line. Everything in it is a number, a boolean, a fixed code or a checked model id: never
+// model output, prompts, tool results, error text or anything else the PR or provider can write. null = not reported.
+export function executionDiagnostics({ result, evaluation, durationMs, cancelReason = null, ...context }) {
+  const meta = result?.meta ?? {};
+  const errorKind = oneOf(result?.errorKind, RESULT_ERROR_KINDS);
+  const stop = oneOf(meta.exploration_stop_reason, ['voluntary', 'turn_limit', 'wall_time', 'context_limit', 'truncated', 'tool_call_limit'], 'unknown');
+  // Adapters report an aborted request as 'timeout'; when the run itself aborted, it was cancelled, not slow.
+  const cancelled = Boolean(cancelReason) && !result?.ok && ['timeout', 'execution'].includes(errorKind);
+  let outcome = 'accepted';
+  if (cancelled) outcome = 'cancelled';
+  else if (!evaluation.usable && !result?.ok) outcome = 'adapter_failed';
+  else if (!evaluation.usable && context.phase === 'review' && stop === 'wall_time') outcome = 'wall_time_discarded';
+  else if (!evaluation.usable && context.phase === 'review' && meta.truncation_recovery) outcome = 'truncation_discarded';
+  else if (!evaluation.usable) outcome = 'host_rejected';
+  let rejectionCodes = [];
+  if (outcome === 'host_rejected') rejectionCodes = [hostRejectionCode(evaluation.reason)];
+  else if (outcome === 'adapter_failed' && errorKind === 'malformed') {
+    const codes = ['empty_output', 'not_json', 'truncated', 'missing_required_field', 'forbidden_field', 'forbidden_legacy_field', 'invalid_type', 'invalid_value', 'out_of_bounds', 'repair_failed'];
+    rejectionCodes = Array.isArray(meta.rejection_codes) ? meta.rejection_codes.filter((c) => codes.includes(c)).slice(0, 5) : [];
+    if (!rejectionCodes.length && stop === 'truncated') rejectionCodes = ['truncated'];
+  }
+  const timing = meta.timing;
+  const slowest = timing?.turns?.find((t) => t.turn === timing.slowest_turn);
+  const turnOutcome = (value) => (/^http_\d{3}$/.test(value) ? value : oneOf(value, ['ok', 'pending', 'timeout_before_headers', 'timeout_reading_body', 'network_error', 'unreadable_body']));
+  return {
+    batch: context.batch, attempt: context.attempt, phase: context.phase, provider: context.provider, fallback: context.fallback,
+    turns_used: count(meta.num_turns), max_turns: count(context.maxTurns), tool_calls: count(meta.tool_calls), exploration_stop_reason: stop,
+    ok: Boolean(result?.ok), usable: Boolean(evaluation.usable), outcome, rejection_codes: rejectionCodes,
+    error_kind: cancelled ? 'cancelled' : errorKind, cancel_reason: cancelReason, http_status: count(meta.http_status),
+    duration_ms: count(durationMs), requested_model: modelId(meta.requested_model), resolved_model: modelId(meta.resolved_model),
+    input_tokens: count(meta.input_tokens), output_tokens: count(meta.output_tokens), cache_read_input_tokens: count(meta.cache_read_input_tokens),
+    thoughts_tokens: count(meta.thoughts_tokens), total_tokens: count(meta.total_tokens),
+    cost_usd_nominal: amount(meta.cost_usd_nominal), cost_source: oneOf(meta.cost_source, ['configured-prices', 'sdk', 'unknown']),
+    timing: timing ? {
+      api_ms: count(timing.api_ms), tool_ms: count(timing.tool_ms), requests: count(timing.requests),
+      slowest_turn: count(timing.slowest_turn), slowest_ms: count(timing.slowest_ms),
+      slowest_phase: oneOf(slowest?.phase, ['explore', 'final', 'recovery', 'repair']), last_outcome: turnOutcome(timing.last_outcome),
+    } : null,
+  };
 }
 
 const stopPrecedence = (flags) => ['pr_inactive', 'scope_changed', 'findings_overflow', 'execution_failed', 'time_limit'].find((c) => flags[c]) ?? 'execution_failed';
@@ -472,30 +519,35 @@ export async function runLiteReview({
       }
       executionsUsed += 1;
       if (useFallback) addWarning(warningsMap, 'fallback_used', provider.fallbackName);
-      const outcome = await provider.run({ prompt, ignore: ignorePatterns, fallback: useFallback, schema: LITE_RESULT_SCHEMA, signal: ac.signal });
-      const logExecution = (result, phase, maxTurns) => {
-        const meta = result?.meta ?? {};
-        const count = (n) => Number.isSafeInteger(n) && n >= 0 ? n : null;
-        const stop = ['voluntary', 'turn_limit', 'wall_time', 'context_limit', 'truncated', 'tool_call_limit'].includes(meta.exploration_stop_reason)
-          ? meta.exploration_stop_reason : 'unknown';
-        log(`lite_execution ${JSON.stringify({ batch: batch.index, attempt, phase, provider: targetProvider, fallback: useFallback,
-          turns_used: count(meta.num_turns), max_turns: count(maxTurns), tool_calls: count(meta.tool_calls), exploration_stop_reason: stop,
-          ok: Boolean(result?.ok) })}`);
+      const cancelReason = () => {
+        if (!ac.signal.aborted) return null;
+        if (overflowOmitted > 0) return 'findings_overflow';
+        if (prInactiveStop) return 'pr_inactive';
+        return scopeAbortReason === 'HEAD changed' ? 'head_changed' : 'requirements_changed';
       };
-      logExecution(outcome, 'review', provider.limits?.maxTurns ?? DEFAULT_LIMITS.maxTurns);
+      const logExecution = (result, evaluation, phase, maxTurns, startedMs) => log(`lite_execution ${JSON.stringify(executionDiagnostics({
+        result, evaluation, durationMs: Math.round(performance.now() - startedMs), cancelReason: cancelReason(),
+        batch: batch.index, attempt, phase, provider: targetProvider, fallback: useFallback, maxTurns,
+      }))}`);
+      // Monotonic and separate from now(), which drives the run's own time limit.
+      const startedMs = performance.now();
+      const outcome = await provider.run({ prompt, ignore: ignorePatterns, fallback: useFallback, schema: LITE_RESULT_SCHEMA, signal: ac.signal });
       let ev = evaluateExecution({ outcome, assignedPaths: batch.paths, assignedBlockers: batchAssignedBlockers });
+      logExecution(outcome, ev, 'review', provider.limits?.maxTurns ?? DEFAULT_LIMITS.maxTurns, startedMs);
+      const cancelled = ac.signal.aborted;
       const pName = outcome?.meta?.provider ?? targetProvider;
 
       if (!ev.usable && ev.needsRepair && typeof provider.repair === 'function' && !ac.signal.aborted) {
+        const repairStartedMs = performance.now();
         const repOutcome = await provider.repair({ prompt, firstOutput: ev.normalizedFirst, reason: ev.reason, schema: LITE_RESULT_SCHEMA, fallback: useFallback, signal: ac.signal });
-        logExecution(repOutcome, 'repair', 1);
         const repEv = evaluateRepairedExecution({ repairedOutcome: repOutcome, firstOutput: ev.normalizedFirst, assignedPaths: batch.paths, assignedBlockers: batchAssignedBlockers });
+        logExecution(repOutcome, repEv, 'repair', 1, repairStartedMs);
         addWarning(warningsMap, 'format_repair', `${pName} batch ${batch.index}`);
         if (repEv.usable) ev = { ...repEv, normalized: ev.normalized || repEv.normalized };
       }
 
       if (outcome?.errorKind === 'unavailable') { unavailableProviders.add(pName); addWarning(warningsMap, 'provider_unavailable', pName); }
-      else if (outcome?.errorKind === 'timeout' || outcome?.meta?.exploration_stop_reason === 'wall_time') addWarning(warningsMap, 'timeout', `${pName} batch ${batch.index}`);
+      else if ((outcome?.errorKind === 'timeout' && !cancelled) || outcome?.meta?.exploration_stop_reason === 'wall_time') addWarning(warningsMap, 'timeout', `${pName} batch ${batch.index}`);
       else if (!ev.usable && ['execution', 'budget', 'turns', 'config'].includes(outcome?.errorKind)) addWarning(warningsMap, 'provider_error', `${pName} batch ${batch.index}`);
       else if (!ev.usable && outcome?.errorKind === 'malformed') addWarning(warningsMap, 'malformed_output', `${pName} batch ${batch.index}: malformed`.slice(0, FIELD_LIMITS.detail));
       else if (!ev.usable && outcome?.ok) addWarning(warningsMap, 'malformed_output', `${pName} batch ${batch.index}: ${ev.reason}`.slice(0, FIELD_LIMITS.detail));

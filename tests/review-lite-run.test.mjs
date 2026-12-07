@@ -160,7 +160,14 @@ test('runLiteReview: fallback recovery, partial READY, F003 stop codes, overflow
   assert.equal(diagnostics.length, 2);
   assert.equal(diagnostics[0].turns_used, null);
   assert.equal(diagnostics[0].exploration_stop_reason, 'unknown');
-  assert.deepEqual(diagnostics[1], { batch: 1, attempt: 2, phase: 'review', provider: 'gemini', fallback: true, turns_used: 3, max_turns: 14, tool_calls: 2, exploration_stop_reason: 'voluntary', ok: true });
+  const { duration_ms: durationMs, ...second } = diagnostics[1];
+  assert.ok(Number.isSafeInteger(durationMs));
+  assert.deepEqual(second, {
+    batch: 1, attempt: 2, phase: 'review', provider: 'gemini', fallback: true, turns_used: 3, max_turns: 14, tool_calls: 2,
+    exploration_stop_reason: 'voluntary', ok: true, usable: true, outcome: 'accepted', rejection_codes: [], error_kind: 'none',
+    cancel_reason: null, http_status: null, requested_model: null, resolved_model: null, input_tokens: null, output_tokens: null,
+    cache_read_input_tokens: null, thoughts_tokens: null, total_tokens: null, cost_usd_nominal: null, cost_source: null, timing: null,
+  });
   assert.equal(res.state.status, 'READY');
   assert.ok(res.state.execution.warnings.some((w) => w.code === 'fallback_used'));
   const malformedWarn = res.state.execution.warnings.find((w) => w.code === 'malformed_output');

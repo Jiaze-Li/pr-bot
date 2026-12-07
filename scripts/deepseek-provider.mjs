@@ -7,7 +7,7 @@
 // One reserved turn can recover an incomplete final output or repair overlong descriptive fields.
 import { randomUUID } from 'node:crypto';
 import {
-  baseMeta, checkBudgetCap, createTurnTrace, estimateCostUsd, explorationDeadline, explorationTurnLimit, failure, finishReviewText, normalizeBaseUrl, num, priceFromEnv, readToolDeclarations, reviewLengthInstruction, statusClass,
+  baseMeta, checkBudgetCap, createTurnTrace, estimateCostUsd, explorationDeadline, explorationTurnLimit, failure, finishReviewText, normalizeBaseUrl, num, priceFromEnv, readToolDeclarations, RESULT_RULES, reviewLengthInstruction, statusClass,
 } from './provider-common.mjs';
 
 export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
@@ -40,23 +40,21 @@ export function deepseekEffort(env = process.env) {
 // JSON Output on this API is `json_object`, not `json_schema`: the exact shape has to be stated in the prompt and the
 // answer has to be validated here. The schema instruction is derived from the real schema, not written by hand.
 export function schemaInstruction(schema) {
-  // Concrete shape examples help JSON-mode models follow field names; they are not findings or coverage claims.
+  // A concrete shape helps JSON-mode models follow field names. It is valid only when no blocker is assigned.
   const example = {
     findings: [{ severity: 'P2', title: 'Example title', path: 'src/example.js', failure_path: 'When X occurs, Y returns incorrectly, causing Z; see symbol A.' }],
-    coverage: { complete: true, reviewedPaths: ['src/example.js'], unreviewedPaths: [] },
+    prior_findings: [],
+    complete: true,
   };
-  if (schema?.properties?.revision_impact) {
-    example.revision_impact = { reuse_safe: true, scope: 'local', evidence: 'Example impact evidence', checked_paths: ['src/example.js'] };
-  }
   const findingKeys = Object.keys(schema?.properties?.findings?.items?.properties ?? {});
   const failureLimit = schema?.properties?.findings?.items?.properties?.failure_path?.maxLength;
   return [
     'Use tools only while gathering necessary review evidence. Once review is complete: Return ONLY one JSON object. No prose, no markdown fences, no commentary before or after it.',
     'For normal review output the object must match this JSON Schema exactly; do not add properties that are not listed. The only exception is a later host-generated FORMAT REPAIR ONLY. request, which supplies its own replacement-string schema and requires only that small object:',
     JSON.stringify(schema),
-    'Illustrative JSON shape only; never copy its example findings, paths, prior verdicts or coverage. Use empty arrays where appropriate:',
+    'Illustrative JSON shape only, for a task with no assigned blockers; never copy its example findings or paths. Use empty arrays where appropriate:',
     JSON.stringify(example),
-    'Omit optional summary and coverage.note unless useful. Include prior_findings only for supported historical verdicts; its absence does not verify any finding. Always explicitly return findings and coverage.',
+    `${RESULT_RULES} Omit the optional summary unless useful.`,
     findingKeys.length ? `Each finding has only these keys: ${findingKeys.join(', ')}. Put all supporting evidence in failure_path, not a separate note or extra field.` : '',
     Number.isInteger(failureLimit) && failureLimit >= 200 ? `Aim for at most ${Math.floor(failureLimit * 0.75)} characters in failure_path; the actual hard limit is ${failureLimit}. State the trigger, wrong behavior, consequence and decisive evidence once, without repeating it. Do not omit a material finding to fit the target.` : '',
     reviewLengthInstruction(schema),
@@ -193,7 +191,7 @@ export async function runDeepSeek({
   let resolvedModel = model;
   let lastContent = '';
   let explorationTruncated = false;
-  const recoveryInstruction = 'The previous final JSON response was truncated and not accepted. Complete the same review now as one concise valid JSON object. Preserve supported findings, prior verdicts and honest coverage from the existing analysis; do not start a new review or use tools. Use only schema fields. JSON only.';
+  const recoveryInstruction = 'The previous final JSON response was truncated and not accepted. Complete the same review now as one concise valid JSON object. Preserve supported findings, every prior_findings id, ref and verdict, and an honest complete / not_examined from the existing analysis; do not start a new review or use tools. Use only schema fields. JSON only.';
   const finalEffort = effort === 'none' ? undefined : 'low';
   const noteTurn = (payload) => trace.note({
     finishReason: payload?.choices?.[0]?.finish_reason, inputTokens: payload?.usage?.prompt_tokens,
@@ -322,7 +320,7 @@ export async function runDeepSeek({
         if (choice?.message?.tool_calls?.length) throw Object.assign(new Error('DeepSeek requested a tool during the tool-disabled final review'), { kind: 'execution' });
         if (choice?.finish_reason === 'length') {
           if (repairing || meta.truncation_recovery || turns >= Math.max(1, maxTurns)) {
-            throw Object.assign(new Error('DeepSeek truncated the structured result (finish_reason=length)'), { kind: 'malformed' });
+            throw Object.assign(new Error('DeepSeek truncated the structured result (finish_reason=length)'), { kind: 'malformed', codes: ['truncated'] });
           }
           meta.truncation_recovery = true;
           // Preserve completed analysis and the incomplete response verbatim.
@@ -347,11 +345,11 @@ export async function runDeepSeek({
     };
     const result = await finishReviewText({ initialText: lastContent, schema, canRequest: () => !meta.truncation_recovery && turns < Math.max(1, maxTurns), request });
     const finalMeta = finalizeMeta({ num_turns: turns, tool_calls: toolCalls, resolved_model: resolvedModel, format_repair: meta.format_repair || result.repaired === true, format_normalization: result.normalized === true });
-    if (!result.ok) return failure('malformed', `DeepSeek structured result did not match the review schema: ${result.error}`, finalMeta);
+    if (!result.ok) return failure('malformed', `DeepSeek structured result did not match the review schema: ${result.error}`, { ...finalMeta, rejection_codes: result.codes });
     return { ok: true, structured: result.structured, errorKind: 'none', error: null, meta: finalMeta };
   } catch (error) {
     return failure(error?.kind ?? 'execution', error?.message ?? String(error),
-      finalizeMeta({ num_turns: turns, tool_calls: toolCalls, resolved_model: resolvedModel, ...(error?.status ? { http_status: error.status } : {}) }));
+      finalizeMeta({ num_turns: turns, tool_calls: toolCalls, resolved_model: resolvedModel, ...(error?.status ? { http_status: error.status } : {}), ...(error?.codes ? { rejection_codes: error.codes } : {}) }));
   } finally {
     clearTimeout(timer);
     controller.abort();
