@@ -952,4 +952,43 @@ test('PATCH retry scope guard: refuses stale READY when requirements or merge-ba
   assert.equal(stopped.res.state.stop_code, 'scope_changed');
   assert.equal(stopped.getPatchAttempts(), 2);
   assert.match(stopped.getCommentBody(), /"status":\s*"STOPPED"/);
+
+  // Non-scope_changed STOPPED (execution_failed) must still refuse PATCH retry if scope moved
+  let execFailBody = null;
+  let execFailPatches = 0;
+  let execScopeMoved = false;
+  const execGh = createGithubClient({
+    token: 'tok', statusToken: 'tok', target: 'owner/repo', prNumber: 304, retryDelaysMs: [0, 0],
+    fetchImpl: async (url, init = {}) => {
+      const method = init.method ?? 'GET';
+      if (method === 'GET' && url.includes('/pulls/304')) {
+        return json({ state: 'open', draft: false, head: { sha: execScopeMoved ? H2 : H1 }, base: { sha: BASE }, title: 'T', body: 'B' });
+      }
+      if (method === 'GET' && url.includes('/compare/')) return json({ merge_base_commit: { sha: BASE } });
+      if (method === 'GET' && url.includes('/issues/304/comments')) {
+        return json(execFailBody ? [{ id: 89, user: { login: 'jiaze-claude-review-bot[bot]', type: 'Bot' }, body: execFailBody }] : []);
+      }
+      if (method === 'POST' && url.includes('/issues/304/comments')) {
+        execFailBody = JSON.parse(init.body).body;
+        return json({ id: 89, body: execFailBody }, 201);
+      }
+      if (method === 'GET' && url.includes('/issues/comments/89')) {
+        return json({ id: 89, user: { login: 'jiaze-claude-review-bot[bot]', type: 'Bot' }, body: execFailBody });
+      }
+      if (method === 'PATCH' && url.includes('/issues/comments/89')) {
+        execFailPatches += 1;
+        execScopeMoved = true;
+        return json({ message: 'Bad Gateway' }, 502);
+      }
+      if (method === 'POST' && url.includes('/statuses/')) return json({}, 201);
+      throw new Error(`Unexpected ${method} ${url}`);
+    },
+  });
+  await assert.rejects(() => runLiteReview({
+    env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '304', GITHUB_RUN_ID: '101' },
+    github: execGh, scopePollMs: 0,
+    provider: { limits: { maxTurns: 14 }, name: 'deepseek', fallbackName: 'gemini', canFallback: false, async run() { return { ok: false, errorKind: 'execution', error: 'boom', meta: {} }; } },
+    loadCtx: () => ({ changedFiles: ['a.js'], diffText: makeDiff('a.js', ['+1']), ignoreText: '' }),
+  }), /PR HEAD moved before PATCH retry/);
+  assert.equal(execFailPatches, 1);
 });

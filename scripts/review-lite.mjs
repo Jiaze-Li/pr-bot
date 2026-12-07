@@ -368,9 +368,10 @@ export async function runLiteReview({
       await github.patchComment(commentId, body, {
         expectedBody: lastWrittenBody,
         verifyScope: async () => {
+          if (state.stop_code === 'pr_inactive') return;
           const curPr = await github.getPr();
           if (curPr.state !== 'open' || curPr.draft) throw new Error('PR closed or drafted before PATCH retry');
-          if (state.status === 'STOPPED') return;
+          if (state.stop_code === 'scope_changed') return;
           if (curPr.head_sha !== headSha) throw new Error('PR HEAD moved before PATCH retry');
           if (extractRequirementsAndEvidence(curPr, headSha).requirements_sha256 !== req.requirements_sha256) {
             throw new Error('PR requirements changed before PATCH retry');
