@@ -41,8 +41,9 @@ test('65-file PR: 5-file follow-up fix is incremental, and every fallback branch
     [{ isAncestor: false, ancestryUnavailable: true }, 'ancestry check unavailable'],
     [{ deltaChunks: [] }, 'delta unavailable or empty'],
     [{ deltaError: true }, 'delta unavailable or empty'],
-    [{ deltaChunks: [{ ...chunk(files65[0]), status: 'added' }] }, 'delta includes structural or non-PR-diff changes'],
-    [{ deltaChunks: [chunk('not/in/pr.js')] }, 'delta includes structural or non-PR-diff changes'],
+    [{ deltaChunks: [{ ...chunk(files65[0]), status: 'renamed' }] }, 'delta includes renamed or non-PR-diff changes'],
+    [{ deltaChunks: [chunk('not/in/pr.js')] }, 'delta includes renamed or non-PR-diff changes'],
+    [{ deltaChunks: [{ ...chunk('test/new.test.js'), status: 'added' }] }, 'delta includes renamed or non-PR-diff changes'],
   ];
   for (const [over, reason] of cases) {
     const r = select(over);
@@ -53,6 +54,17 @@ test('65-file PR: 5-file follow-up fix is incremental, and every fallback branch
   const oversized = select({ deltaChunks: [big] });
   assert.equal(oversized.kind, 'full');
   assert.equal(oversized.reason, 'delta exceeds one ordinary batch');
+});
+
+test('a follow-up that adds or deletes PR files stays incremental', () => {
+  const paths = new Set([...files65, 'test/new.test.js']);
+  const r = select({
+    fullDiffPaths: paths,
+    deltaChunks: [chunk(files65[0], ['+2']), { ...chunk('test/new.test.js'), status: 'added' }, { ...chunk(files65[1]), status: 'deleted' }],
+  });
+  assert.equal(r.kind, 'incremental');
+  assert.match(r.reason, /^eligible: 3 delta file\(s\)/);
+  assert.deepEqual(r.packed.batches[0].paths.sort(), [files65[0], files65[1], 'test/new.test.js'].sort());
 });
 
 test('outstanding blockers outside the delta join the single batch; overflow or missing path falls back to full', () => {
