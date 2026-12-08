@@ -160,6 +160,8 @@ export function packBatches(chunks, { blockerPaths = new Set(), maxBatches = MAX
   };
 }
 
+const INCREMENTAL_DELTA_STATUSES = new Set(['modified', 'added', 'deleted']);
+
 export function selectIncrementalScope({ priorState, mergeBaseSha, requirementsSha256, requirementsTruncated, isAncestor, ancestryUnavailable = false, deltaChunks, fullDiffPaths, fullChunks = [], blockerPaths = new Set(), deltaError = false }) {
   if (!priorState || priorState.schema_version !== 3) return { kind: 'full', reason: 'no prior v3 conclusion' };
   if (!['READY', 'CHANGES_REQUESTED'].includes(priorState.status)) return { kind: 'full', reason: 'prior state not concluded' };
@@ -171,8 +173,10 @@ export function selectIncrementalScope({ priorState, mergeBaseSha, requirementsS
   }
   if (!isAncestor) return { kind: 'full', reason: ancestryUnavailable ? 'ancestry check unavailable' : 'prior HEAD is not an ancestor' };
   if (deltaError || !Array.isArray(deltaChunks) || deltaChunks.length === 0) return { kind: 'full', reason: 'delta unavailable or empty' };
-  if (deltaChunks.some((c) => c.status !== 'modified' || !fullDiffPaths.has(c.path) || c.path.length > FIELD_LIMITS.path)) {
-    return { kind: 'full', reason: 'delta includes structural or non-PR-diff changes' };
+  // Added and deleted files are ordinary follow-up fixes (a new test, a removed helper); a rename, or a delta file that is
+  // not part of the PR's own diff against its merge base, still needs a full review.
+  if (deltaChunks.some((c) => !INCREMENTAL_DELTA_STATUSES.has(c.status) || !fullDiffPaths.has(c.path) || c.path.length > FIELD_LIMITS.path)) {
+    return { kind: 'full', reason: 'delta includes renamed or non-PR-diff changes' };
   }
   // Outstanding blockers outside the delta must still be assigned: add their full-PR diff chunks to the single batch,
   // or fall back to full review (never silently drop or leave them unassigned).
