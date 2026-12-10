@@ -16,6 +16,7 @@ export const WARNING_CODES = Object.freeze([
 ]);
 export const FIELD_LIMITS = Object.freeze({ title: 200, path: 260, failure_path: 300, note: 200, reason: 500, detail: 120 });
 export const MAX_P3_ENTRIES = 20;
+export const CLOSED_TEXT_MAX = 80;
 export const MAX_BATCHES = 8;
 export const MAX_EXECUTIONS = 16;
 export const MAX_UNASSIGNED_PATHS = 15;
@@ -167,15 +168,15 @@ export function validateV3State(state, expected = {}) {
   if (!Array.isArray(state.findings)) return 'findings must be an array';
 
   const ids = new Set();
-  let coreCount = 0; let p3Count = 0;
+  let openCount = 0; let p3Count = 0;
   for (const f of state.findings) {
     const ferr = validateV3Finding(f);
     if (ferr) return ferr;
     if (ids.has(f.id)) return `duplicate finding id ${f.id}`;
     ids.add(f.id);
-    if (f.severity === 'P3') p3Count += 1; else coreCount += 1;
+    if (f.severity === 'P3') p3Count += 1; else if (isBlockingV3(f)) openCount += 1;
   }
-  if (coreCount > MAX_FINDINGS) return `too many P0-P2 findings (${coreCount})`;
+  if (openCount > MAX_FINDINGS) return `too many unresolved P0-P2 findings (${openCount})`;
   if (p3Count > MAX_P3_ENTRIES) return `too many P3 findings (${p3Count})`;
 
   const hasBlocker = state.findings.some(isBlockingV3);
@@ -186,6 +187,10 @@ export function validateV3State(state, expected = {}) {
   if (state.status === 'STOPPED' && state.stop_code === 'findings_overflow') {
     if (!Number.isInteger(state.omitted_blockers) || state.omitted_blockers < 1) return 'findings_overflow requires omitted_blockers >= 1';
   } else if (state.omitted_blockers !== undefined) return 'omitted_blockers only allowed on STOPPED findings_overflow';
+  if (state.pending_omitted !== undefined) {
+    if (!Number.isInteger(state.pending_omitted) || state.pending_omitted < 1) return 'invalid pending_omitted';
+    if (state.status === 'READY') return 'READY while omitted blockers are pending a full review';
+  }
   return null;
 }
 
@@ -245,7 +250,19 @@ export function renderV3Comment(input) {
     text = build(trimmed, opts);
     if (text.length <= MAX_COMMENT_CHARS) return text;
   }
-  throw new Error('v3 review state does not fit in one comment');
+  // Closed history gives way to the size limit: first shortened, then the oldest evicted. Unresolved findings and
+  // findings closed on this HEAD are never dropped, so a consumer can still observe how they ended.
+  const isClosed = (f) => f.severity !== 'P3' && !isBlockingV3(f);
+  const findings = trimmed.findings.map((f) => (isClosed(f)
+    ? { ...f, title: f.title.slice(0, CLOSED_TEXT_MAX), failure_path: '', ...(f.note ? { note: f.note.slice(0, CLOSED_TEXT_MAX) } : {}) }
+    : f));
+  for (;;) {
+    text = build({ ...trimmed, findings }, { includeTable: false, compact: true });
+    if (text.length <= MAX_COMMENT_CHARS) return text;
+    const oldest = findings.findIndex((f) => isClosed(f) && f.checked_head_sha !== trimmed.head_sha);
+    if (oldest < 0) throw new Error('v3 review state does not fit in one comment');
+    findings.splice(oldest, 1);
+  }
 }
 
 export function evaluateV3Comment({

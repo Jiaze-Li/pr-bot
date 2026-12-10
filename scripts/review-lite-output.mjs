@@ -25,7 +25,11 @@ export const LITE_RESULT_SCHEMA = {
       type: 'array',
       items: {
         type: 'object', additionalProperties: false, required: ['severity', 'title', 'path', 'failure_path'],
-        properties: { severity: { type: 'string', enum: ['P0', 'P1', 'P2', 'P3'] }, title: { type: 'string' }, path: { type: 'string' }, failure_path: { type: 'string' } },
+        properties: {
+          severity: { type: 'string', enum: ['P0', 'P1', 'P2', 'P3'] }, title: { type: 'string' }, path: { type: 'string' }, failure_path: { type: 'string' },
+          // Only for challenging an already closed finding; never stored as-is.
+          reopens: { type: 'string' }, new_evidence: { type: 'string' },
+        },
       },
     },
     prior_findings: {
@@ -63,7 +67,7 @@ function stripUnknownScalars(obj, allowedKeys) {
 }
 
 const ROOT_KEYS = new Set(['summary', 'complete', 'not_examined', 'findings', 'prior_findings']);
-const FINDING_KEYS = new Set(['severity', 'title', 'path', 'failure_path']);
+const FINDING_KEYS = new Set(['severity', 'title', 'path', 'failure_path', 'reopens', 'new_evidence']);
 const PRIOR_KEYS = new Set(['id', 'ref', 'verification', 'note']);
 
 // Normalizes descriptive length and drops unknown scalar fields.
@@ -95,6 +99,8 @@ export function normalizeLiteOutput(raw) {
       if (s.fatalUnknownContainer) return { fatalNoRepair: `unknown finding container: ${s.fatalUnknownContainer}` };
       normalized ||= s.dropped;
       const item = { ...s.out };
+      for (const k of ['reopens', 'new_evidence']) if (k in item && (typeof item[k] !== 'string' || !item[k].trim())) delete item[k];
+      if (item.new_evidence) { const t = truncateMarked(item.new_evidence, FIELD_LIMITS.note); item.new_evidence = t.value; normalized ||= t.changed; }
       if (typeof item.title === 'string') { const t = truncateMarked(item.title, FIELD_LIMITS.title); item.title = t.value; normalized ||= t.changed; }
       if (typeof item.failure_path === 'string') { const t = truncateMarked(item.failure_path, FIELD_LIMITS.failure_path); item.failure_path = t.value; normalized ||= t.changed; }
       next.push(item);
@@ -251,7 +257,7 @@ export function evaluateExecution({ outcome, assignedPaths, assignedBlockers = [
 }
 
 // Merges prior findings, per-blocker claims across batches/attempts (F002), and new findings.
-export function mergeLiteFindings({ priorFindings = [], blockerClaims = new Map(), newFindings = [], headSha, assignedBlockerIds = new Set(), unverifiedBlockerIds = new Set(), applyResolutions = true }) {
+export function mergeLiteFindings({ priorFindings = [], blockerClaims = new Map(), newFindings = [], headSha, assignedBlockerIds = new Set(), unverifiedBlockerIds = new Set(), applyResolutions = true, publishedIds = new Set() }) {
   const result = [];
   for (const prev of priorFindings) {
     if (prev.severity === 'P3') continue; // P3 belongs only to the run that reported it
@@ -283,56 +289,54 @@ export function mergeLiteFindings({ priorFindings = [], blockerClaims = new Map(
   }
 
   const byKey = new Map(result.map((f) => [issueIdentityKey(f), f]));
-  const p3List = [];
-  const p3ByKey = new Map();
-  let omittedBlockers = 0;
+  const byId = new Map(result.map((f) => [f.id, f]));
+  const closedBefore = new Set(priorFindings.filter((f) => f.severity !== 'P3' && !isBlockingV3(f)).map((f) => f.id));
 
+  // Collapse identical reports from different batches/attempts first, keeping the highest severity.
+  const reports = new Map();
   for (const nf of newFindings) {
     const key = issueIdentityKey(nf);
-    const existing = byKey.get(key);
+    const seen = reports.get(key);
+    reports.set(key, seen ? { ...seen, ...nf, severity: higherSeverity(seen.severity, nf.severity) } : { ...nf });
+  }
+
+  const candidates = []; // blockers that need a free slot: new ones and reopened ones
+  const p3List = [];
+  for (const [key, { reopens, new_evidence: evidence, ...nf }] of reports) {
+    // A closed entry may have been compacted, so also match on the id derived from the original description.
+    let existing = byKey.get(key) ?? byId.get(computeFindingId(nf));
+    const referenced = reopens && evidence ? byId.get(reopens) : null;
+    if (!existing && referenced && closedBefore.has(referenced.id) && referenced.path === nf.path) existing = referenced;
     if (existing) {
-      existing.severity = higherSeverity(existing.severity, nf.severity);
-      if (nf.severity !== 'P3') {
+      if (nf.severity === 'P3') continue;
+      if (closedBefore.has(existing.id)) {
+        // A refutation stands until someone brings new current-code evidence. A re-reported FIXED issue is a regression.
+        if (existing.verification === 'REFUTED' && !evidence) continue;
+        const reopened = { ...existing, ...nf, severity: higherSeverity(existing.severity, nf.severity), verification: 'OPEN', checked_head_sha: headSha };
+        if (evidence) reopened.note = evidence; else delete reopened.note;
+        candidates.push(reopened);
+      } else {
+        existing.severity = higherSeverity(existing.severity, nf.severity);
         existing.verification = 'OPEN';
         existing.checked_head_sha = headSha;
         delete existing.note;
       }
       continue;
     }
+    const entry = { id: computeFindingId(nf), ...nf, verification: 'OPEN', checked_head_sha: headSha };
+    if (nf.severity !== 'P3') candidates.push(entry);
+    else if (p3List.length < MAX_P3_ENTRIES) p3List.push(entry);
+  }
 
-    const existingP3 = p3ByKey.get(key);
-    if (nf.severity === 'P3') {
-      if (!existingP3 && p3List.length < MAX_P3_ENTRIES) {
-        const id = computeFindingId(nf);
-        const entry = { id, ...nf, verification: 'OPEN', checked_head_sha: headSha };
-        p3List.push(entry);
-        p3ByKey.set(key, entry);
-      }
-      continue;
-    }
-
-    if (existingP3) {
-      const idx = p3List.indexOf(existingP3);
-      if (idx >= 0) p3List.splice(idx, 1);
-      p3ByKey.delete(key);
-      if (result.length < MAX_FINDINGS) {
-        const promoted = { ...existingP3, severity: higherSeverity(existingP3.severity, nf.severity), verification: 'OPEN', checked_head_sha: headSha };
-        result.push(promoted);
-        byKey.set(key, promoted);
-      } else {
-        omittedBlockers += 1;
-      }
-      continue;
-    }
-
-    if (result.length < MAX_FINDINGS) {
-      const id = computeFindingId(nf);
-      const entry = { id, ...nf, verification: 'OPEN', checked_head_sha: headSha };
-      result.push(entry);
-      byKey.set(key, entry);
-    } else {
-      omittedBlockers += 1;
-    }
+  // Earlier open findings always keep their slot, then ids already published during this run, then by severity.
+  candidates.sort((a, b) => (publishedIds.has(b.id) - publishedIds.has(a.id)) || (SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]));
+  let open = result.filter(isBlockingV3).length;
+  let omittedBlockers = 0;
+  for (const c of candidates) {
+    if (open >= MAX_FINDINGS) { omittedBlockers += 1; continue; }
+    open += 1;
+    const at = result.findIndex((f) => f.id === c.id);
+    if (at >= 0) result[at] = c; else result.push(c);
   }
 
   return { findings: [...result, ...p3List], omittedBlockers };

@@ -194,6 +194,27 @@ export function buildFixtures() {
       expected: { decision: 'STOPPED', fatal: false, stop_code: 'findings_overflow' },
     },
     {
+      name: 'v3_closed_history_beyond_40_with_pending_omitted',
+      input: {
+        repo: 'owner/repo', prNumber: 123, localHead: H1, currentHead: H1, currentMergeBase: H2, currentRequirementsSha256: S3,
+        state: {
+          schema_version: SCHEMA_VERSION_V3, repo: 'owner/repo', pr_number: 123, head_sha: H1,
+          status: 'CHANGES_REQUESTED', reason: '1 unresolved blocking finding(s)', pending_omitted: 2,
+          scope: baseScope(), review: { kind: 'full' },
+          batches: { total: 1, usable: 1, partial: 0, failed: 0 },
+          coverage: baseCoverage({ kind: 'partial', files_total: 5, files_unassigned: 1, unassigned_paths: ['src/big.js'] }),
+          execution: { elapsed_seconds: 20, warnings: [] },
+          evidence: { status: 'absent' },
+          findings: Array.from({ length: 41 }, (_, i) => ({
+            id: `F${String(i + 1).padStart(3, '0')}`, severity: 'P2', title: `Issue ${i + 1}`, path: 'src/auth.js', failure_path: '',
+            ...(i === 40 ? { verification: 'OPEN' } : { verification: 'REFUTED', note: 'guard exists' }), checked_head_sha: H1,
+          })),
+          run_id: '1017', updated_at: '2026-12-10T00:00:00Z',
+        },
+      },
+      expected: { decision: 'CHANGES_REQUESTED', fatal: false },
+    },
+    {
       name: 'untrusted_forged_user_author_rejected',
       input: {
         repo: 'owner/repo', prNumber: 123, localHead: H1, currentHead: H1, currentMergeBase: H2, currentRequirementsSha256: S3,

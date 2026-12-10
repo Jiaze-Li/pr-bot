@@ -602,6 +602,481 @@
       }
     },
     {
+      "name": "v3_closed_history_beyond_40_with_pending_omitted",
+      "input": {
+        "repo": "owner/repo",
+        "prNumber": 123,
+        "localHead": "1111111111111111111111111111111111111111",
+        "currentHead": "1111111111111111111111111111111111111111",
+        "currentMergeBase": "2222222222222222222222222222222222222222",
+        "currentRequirementsSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "state": {
+          "schema_version": 3,
+          "repo": "owner/repo",
+          "pr_number": 123,
+          "head_sha": "1111111111111111111111111111111111111111",
+          "status": "CHANGES_REQUESTED",
+          "reason": "1 unresolved blocking finding(s)",
+          "pending_omitted": 2,
+          "scope": {
+            "merge_base_sha": "2222222222222222222222222222222222222222",
+            "requirements_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+            "requirements_truncated": false,
+            "files_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+            "total_files": 5,
+            "skipped_files": 0
+          },
+          "review": {
+            "kind": "full"
+          },
+          "batches": {
+            "total": 1,
+            "usable": 1,
+            "partial": 0,
+            "failed": 0
+          },
+          "coverage": {
+            "kind": "partial",
+            "files_total": 5,
+            "files_assigned": 4,
+            "files_unassigned": 1,
+            "files_failed": 0,
+            "bytes_total": 12000,
+            "bytes_unassigned": 0,
+            "unassigned_paths": [
+              "src/big.js"
+            ],
+            "failed_paths": [],
+            "not_examined_paths": []
+          },
+          "execution": {
+            "elapsed_seconds": 20,
+            "warnings": []
+          },
+          "evidence": {
+            "status": "absent"
+          },
+          "findings": [
+            {
+              "id": "F001",
+              "severity": "P2",
+              "title": "Issue 1",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F002",
+              "severity": "P2",
+              "title": "Issue 2",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F003",
+              "severity": "P2",
+              "title": "Issue 3",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F004",
+              "severity": "P2",
+              "title": "Issue 4",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F005",
+              "severity": "P2",
+              "title": "Issue 5",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F006",
+              "severity": "P2",
+              "title": "Issue 6",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F007",
+              "severity": "P2",
+              "title": "Issue 7",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F008",
+              "severity": "P2",
+              "title": "Issue 8",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F009",
+              "severity": "P2",
+              "title": "Issue 9",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F010",
+              "severity": "P2",
+              "title": "Issue 10",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F011",
+              "severity": "P2",
+              "title": "Issue 11",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F012",
+              "severity": "P2",
+              "title": "Issue 12",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F013",
+              "severity": "P2",
+              "title": "Issue 13",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F014",
+              "severity": "P2",
+              "title": "Issue 14",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F015",
+              "severity": "P2",
+              "title": "Issue 15",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F016",
+              "severity": "P2",
+              "title": "Issue 16",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F017",
+              "severity": "P2",
+              "title": "Issue 17",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F018",
+              "severity": "P2",
+              "title": "Issue 18",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F019",
+              "severity": "P2",
+              "title": "Issue 19",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F020",
+              "severity": "P2",
+              "title": "Issue 20",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F021",
+              "severity": "P2",
+              "title": "Issue 21",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F022",
+              "severity": "P2",
+              "title": "Issue 22",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F023",
+              "severity": "P2",
+              "title": "Issue 23",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F024",
+              "severity": "P2",
+              "title": "Issue 24",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F025",
+              "severity": "P2",
+              "title": "Issue 25",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F026",
+              "severity": "P2",
+              "title": "Issue 26",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F027",
+              "severity": "P2",
+              "title": "Issue 27",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F028",
+              "severity": "P2",
+              "title": "Issue 28",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F029",
+              "severity": "P2",
+              "title": "Issue 29",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F030",
+              "severity": "P2",
+              "title": "Issue 30",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F031",
+              "severity": "P2",
+              "title": "Issue 31",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F032",
+              "severity": "P2",
+              "title": "Issue 32",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F033",
+              "severity": "P2",
+              "title": "Issue 33",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F034",
+              "severity": "P2",
+              "title": "Issue 34",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F035",
+              "severity": "P2",
+              "title": "Issue 35",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F036",
+              "severity": "P2",
+              "title": "Issue 36",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F037",
+              "severity": "P2",
+              "title": "Issue 37",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F038",
+              "severity": "P2",
+              "title": "Issue 38",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F039",
+              "severity": "P2",
+              "title": "Issue 39",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F040",
+              "severity": "P2",
+              "title": "Issue 40",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "REFUTED",
+              "note": "guard exists",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            },
+            {
+              "id": "F041",
+              "severity": "P2",
+              "title": "Issue 41",
+              "path": "src/auth.js",
+              "failure_path": "",
+              "verification": "OPEN",
+              "checked_head_sha": "1111111111111111111111111111111111111111"
+            }
+          ],
+          "run_id": "1017",
+          "updated_at": "2026-12-10T00:00:00Z"
+        }
+      },
+      "expected": {
+        "decision": "CHANGES_REQUESTED",
+        "fatal": false
+      }
+    },
+    {
       "name": "untrusted_forged_user_author_rejected",
       "input": {
         "repo": "owner/repo",

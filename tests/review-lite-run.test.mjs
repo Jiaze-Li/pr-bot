@@ -8,7 +8,7 @@ import { packBatches, selectIncrementalScope } from '../scripts/review-lite-plan
 import { computeAssignmentRef, computeFindingId, evaluateExecution, mergeLiteFindings, salvageItems, validateLitePayload } from '../scripts/review-lite-output.mjs';
 import { createGithubClient } from '../scripts/shared-github.mjs';
 import { DIFF_FIRST_GUIDANCE, buildLitePrompt, runLiteReview, planLiteReview, loadLiteContext, createLiteProvider } from '../scripts/review-lite.mjs';
-import { MARKER, evaluateV3Comment, renderV3Comment, validateV3State } from '../scripts/review-lite-contract.mjs';
+import { MARKER, evaluateV3Comment, parseComment, renderV3Comment, validateV3State } from '../scripts/review-lite-contract.mjs';
 
 const H1 = '1'.repeat(40);
 const H2 = '2'.repeat(40);
@@ -281,53 +281,153 @@ test('in-progress and STOPPED cancellation never persist FIXED; batch 1 findings
   assert.equal(res.state.findings.some((f) => f.title === 'New bug'), true);
 });
 
-test('findings_overflow latches permanently across new HEADs with 0 model calls', async () => {
-  const existing39 = Array.from({ length: 39 }, (_, i) => ({
-    id: `F${String(i + 1).padStart(3, '0')}`, severity: 'P2', title: `T${i}`, path: 'a.js', failure_path: 'fp', verification: 'OPEN', checked_head_sha: '0'.repeat(40),
-  }));
-  const priorState = {
-    schema_version: 3, repo: 'owner/repo', pr_number: 123, head_sha: '0'.repeat(40), status: 'CHANGES_REQUESTED',
-    reason: '39 open', scope: { merge_base_sha: BASE, requirements_sha256: 'a'.repeat(64), requirements_truncated: false, files_sha256: 'b'.repeat(64), total_files: 1, skipped_files: 0 },
-    review: { kind: 'full' }, batches: { total: 1, usable: 1, partial: 0, failed: 0 },
-    coverage: { kind: 'full', files_total: 1, files_assigned: 1, files_unassigned: 0, files_failed: 0, bytes_total: 100, bytes_unassigned: 0, unassigned_paths: [], failed_paths: [], not_examined_paths: [] },
-    execution: { elapsed_seconds: 10, warnings: [] }, evidence: { status: 'absent' },
-    findings: existing39, run_id: '10', updated_at: '2026-12-06T00:00:00Z',
-  };
-  const pr = { state: 'open', draft: false, head_sha: H1, base_sha: BASE, title: 'T', body: 'B' };
-  const gh = makeMockGithub({ pr, comments: [{ id: '1', type: 'Bot', login: 'jiaze-claude-review-bot[bot]', body: `${MARKER}\n\`\`\`json\n${JSON.stringify(priorState)}\n\`\`\`\n` }] });
-  const provider = {
-    limits: { maxTurns: 14 }, name: 'deepseek', fallbackName: null, canFallback: false,
-    async run() {
-      return {
-        ok: true, errorKind: 'none',
-        structured: {
-          findings: [{ severity: 'P1', title: 'F40', path: 'a.js', failure_path: 'fp' }, { severity: 'P1', title: 'F41', path: 'a.js', failure_path: 'fp' }],
-          prior_findings: existing39.map((f) => ({ id: f.id, ref: computeAssignmentRef(f, H1), verification: 'STILL_OPEN', note: 'open' })),
-          complete: true,
-        },
-        meta: { provider: 'deepseek' },
-      };
-    },
-  };
-  const res = await runLiteReview({
-    env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: '12' },
-    github: gh, provider, scopePollMs: 0,
-    loadCtx: () => ({ changedFiles: ['a.js'], diffText: makeDiff('a.js', ['+1']), ignoreText: '' }),
-  });
-  assert.equal(res.state.status, 'STOPPED');
-  assert.equal(res.state.stop_code, 'findings_overflow');
-  assert.equal(res.state.omitted_blockers, 1);
+const OLD_HEAD = '0'.repeat(40);
+const tracked = (i, over = {}) => ({
+  id: `F${String(i).padStart(3, '0')}`, severity: 'P2', title: `Tracked ${i}`, path: 'a.js', failure_path: `fp ${i}`, verification: 'OPEN', checked_head_sha: OLD_HEAD, ...over,
+});
+const priorWith = (findings, over = {}) => ({
+  schema_version: 3, repo: 'owner/repo', pr_number: 123, head_sha: OLD_HEAD, status: 'CHANGES_REQUESTED',
+  reason: 'prior', scope: { merge_base_sha: BASE, requirements_sha256: 'a'.repeat(64), requirements_truncated: false, files_sha256: 'b'.repeat(64), total_files: 2, skipped_files: 0 },
+  review: { kind: 'full' }, batches: { total: 1, usable: 1, partial: 0, failed: 0 },
+  coverage: { kind: 'full', files_total: 2, files_assigned: 2, files_unassigned: 0, files_failed: 0, bytes_total: 200, bytes_unassigned: 0, unassigned_paths: [], failed_paths: [], not_examined_paths: [] },
+  execution: { elapsed_seconds: 10, warnings: [] }, evidence: { status: 'absent' }, findings, run_id: '10', updated_at: '2026-12-06T00:00:00Z', ...over,
+});
+const ghWith = (state, head = H1) => makeMockGithub({
+  pr: { state: 'open', draft: false, head_sha: head, base_sha: BASE, title: 'T', body: 'B' },
+  comments: [{ id: '1', type: 'Bot', login: 'jiaze-claude-review-bot[bot]', body: `${MARKER}\n\`\`\`json\n${JSON.stringify(state)}\n\`\`\`\n` }],
+});
+// Answers every blocker the prompt assigns with `verdict`.
+const answering = ({ verdict = 'STILL_OPEN', findings = [], complete = true, prompts = [] } = {}) => ({
+  limits: { maxTurns: 14 }, name: 'deepseek', fallbackName: null, canFallback: false,
+  async run({ prompt }) {
+    prompts.push(prompt);
+    const prior = [...prompt.matchAll(/^- id=(\S+) ref=(\S+) /gm)].map(([, id, ref]) => ({ id, ref, verification: verdict, note: 'checked' }));
+    return { ok: true, errorKind: 'none', structured: { findings, prior_findings: prior, complete, ...(complete ? {} : { not_examined: ['b.js'] }) }, meta: { provider: 'deepseek' } };
+  },
+});
+const review = (github, provider, runId = '20') => runLiteReview({
+  env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: runId }, github, provider, scopePollMs: 0,
+  loadCtx: () => ({ changedFiles: ['a.js', 'b.js'], diffText: makeDiff('a.js', ['+1']) + makeDiff('b.js', ['+1']), ignoreText: '' }),
+});
+const isOpen = (f) => !['FIXED', 'REFUTED'].includes(f.verification);
+const nf = (title, severity = 'P2', over = {}) => ({ severity, title, path: 'a.js', failure_path: `${title} fails`, ...over });
 
-  // Subsequent run on new HEAD stays STOPPED findings_overflow with 0 model calls
-  gh.getPr = async () => ({ ...pr, head_sha: H2 });
-  const res2 = await runLiteReview({
-    env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: '13' },
-    github: gh, provider: { ...provider, run: () => { throw new Error('must not call model'); } }, scopePollMs: 0,
-    loadCtx: () => ({ changedFiles: ['a.js'], diffText: makeDiff('a.js', ['+1']), ignoreText: '' }),
+// SpinLab #390: 40 retained (7 FIXED, 19 REFUTED, 9 STILL_OPEN, 5 OPEN), 2 omitted, latched STOPPED.
+const incident390 = (head) => priorWith([
+  ...Array.from({ length: 7 }, (_, i) => tracked(i + 1, { verification: 'FIXED', note: 'fixed in code' })),
+  ...Array.from({ length: 19 }, (_, i) => tracked(i + 8, { verification: 'REFUTED', note: `guard ${i + 8} exists` })),
+  ...Array.from({ length: 9 }, (_, i) => tracked(i + 27, { verification: 'STILL_OPEN' })),
+  ...Array.from({ length: 5 }, (_, i) => tracked(i + 36)),
+], { head_sha: head, status: 'STOPPED', stop_code: 'findings_overflow', omitted_blockers: 2, coverage: undefined });
+
+for (const [label, oldHead] of [['same HEAD', H1], ['new HEAD', OLD_HEAD]]) {
+  test(`#390 regression: a latched legacy overflow recovers on ${label} and closed entries take no capacity`, async () => {
+    const gh = ghWith(incident390(oldHead));
+    const plan = await planLiteReview({ env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123' }, github: gh, log: () => {} });
+    assert.equal(plan.run, true);
+    const prompts = [];
+    const refutedRepeat = { severity: 'P2', title: 'Tracked 8', path: 'a.js', failure_path: 'fp 8' };
+    const res = await review(gh, answering({ findings: [nf('new one'), nf('new two'), nf('new three'), refutedRepeat], prompts }));
+    assert.equal(res.state.status, 'CHANGES_REQUESTED');
+    assert.equal(res.state.review.kind, 'full');
+    assert.equal(res.state.pending_omitted, undefined);
+    assert.equal(res.state.findings.length, 43);
+    assert.equal(res.state.findings.filter(isOpen).length, 17);
+    assert.equal(res.state.findings.find((f) => f.id === 'F008').verification, 'REFUTED');
+    assert.match(prompts[0], /id=F008 \[REFUTED\] a\.js: Tracked 8 \| closed because: guard 8 exists/);
   });
-  assert.equal(res2.state.status, 'STOPPED');
-  assert.equal(res2.state.stop_code, 'findings_overflow');
-  assert.equal(res2.state.omitted_blockers, 1);
+}
+
+test('overflow keeps earlier ids then the most severe, and READY stays impossible until a full-coverage review', async () => {
+  const gh = ghWith(priorWith(Array.from({ length: 39 }, (_, i) => tracked(i + 1))));
+  const over = await review(gh, answering({ findings: [nf('minor'), nf('major', 'P1')] }));
+  assert.equal(over.state.status, 'STOPPED');
+  assert.equal(over.state.stop_code, 'findings_overflow');
+  assert.equal(over.state.omitted_blockers, 1);
+  assert.equal(over.state.findings.length, 40);
+  assert.ok(over.state.findings.some((f) => f.title === 'major'));
+  assert.ok(!over.state.findings.some((f) => f.title === 'minor'));
+
+  // Everything listed gets fixed, but coverage is partial: the unlisted blocker may still be there.
+  const partial = await review(gh, answering({ verdict: 'FIXED', complete: false }), '21');
+  assert.equal(partial.state.status, 'STOPPED');
+  assert.equal(partial.state.stop_code, 'findings_overflow');
+  assert.equal(partial.state.pending_omitted, 1);
+
+  // A failed run in between must not forget the debt.
+  const failed = await review(gh, { ...answering(), run: async () => ({ ok: false, errorKind: 'execution', error: 'boom', meta: { provider: 'deepseek' } }) }, '22');
+  assert.equal(failed.state.stop_code, 'execution_failed');
+  assert.equal(failed.state.pending_omitted, 1);
+
+  const full = await review(gh, answering(), '23');
+  assert.equal(full.state.status, 'READY');
+  assert.equal(full.state.pending_omitted, undefined);
+});
+
+test('a partial recovery that still has blockers asks for changes and keeps the debt', async () => {
+  const gh = ghWith(priorWith([tracked(1)], { status: 'STOPPED', stop_code: 'findings_overflow', omitted_blockers: 2, coverage: undefined }));
+  const res = await review(gh, answering({ complete: false }));
+  assert.equal(res.state.status, 'CHANGES_REQUESTED');
+  assert.equal(res.state.pending_omitted, 2);
+});
+
+test('no premature abort: resolutions in the same run free slots for new findings', async () => {
+  const gh = ghWith(priorWith(Array.from({ length: 40 }, (_, i) => tracked(i + 1))));
+  const res = await review(gh, answering({ verdict: 'FIXED', findings: Array.from({ length: 5 }, (_, i) => nf(`fresh ${i}`)) }));
+  assert.equal(res.state.status, 'CHANGES_REQUESTED');
+  assert.equal(res.state.findings.filter(isOpen).length, 5);
+  assert.equal(res.state.findings.length, 45);
+});
+
+test('closed findings reopen only with evidence (REFUTED) or as a regression (FIXED)', () => {
+  const refuted = tracked(1, { id: computeFindingId(nf('r')), ...nf('r'), verification: 'REFUTED', note: 'guarded' });
+  const fixed = tracked(2, { ...nf('f'), verification: 'FIXED', note: 'patched' });
+  const merge = (newFindings, priorFindings = [refuted, fixed]) => mergeLiteFindings({ priorFindings, newFindings, headSha: H1 }).findings;
+
+  assert.deepEqual(merge([nf('r')]), [refuted, fixed]);
+  assert.deepEqual(merge([nf('r', 'P3')]), [refuted, fixed]);
+  const [challenged] = merge([nf('r', 'P2', { new_evidence: 'guard removed at line 3' })]);
+  assert.deepEqual([challenged.id, challenged.verification, challenged.note], [refuted.id, 'OPEN', 'guard removed at line 3']);
+  assert.equal(merge([nf('f')])[1].verification, 'OPEN');
+
+  // A reworded challenge names the id; it needs evidence and the same file, otherwise it is a separate finding.
+  const reworded = merge([nf('reworded', 'P2', { reopens: refuted.id, new_evidence: 'still reachable' })]);
+  assert.deepEqual([reworded.length, reworded[0].id, reworded[0].title], [2, refuted.id, 'reworded']);
+  assert.equal(merge([nf('reworded', 'P2', { reopens: refuted.id })]).length, 3);
+  assert.equal(merge([{ ...nf('elsewhere', 'P2', { reopens: refuted.id, new_evidence: 'x' }), path: 'b.js' }]).length, 3);
+  assert.ok(!('reopens' in reworded[0]) && !('new_evidence' in reworded[0]));
+
+  // Compaction shortens the stored description; an exact re-report still matches by id.
+  const compacted = { ...refuted, title: 'r', failure_path: '' };
+  assert.deepEqual(merge([nf('r')], [compacted]), [compacted]);
+});
+
+test('ids already published in progress keep their slot over a later, more severe finding', () => {
+  const prior = Array.from({ length: 39 }, (_, i) => tracked(i + 1));
+  const first = nf('published first');
+  const merged = mergeLiteFindings({ priorFindings: prior, newFindings: [first, nf('late', 'P0')], headSha: H1, publishedIds: new Set([computeFindingId(first)]) });
+  assert.equal(merged.omittedBlockers, 1);
+  assert.ok(merged.findings.some((f) => f.title === 'published first'));
+});
+
+test('oversized history is shortened then evicted oldest first; open and just-closed findings survive', () => {
+  const long = { title: 't'.repeat(200), failure_path: 'f'.repeat(300), path: `src/${'p'.repeat(80)}.js` };
+  const old = Array.from({ length: 200 }, (_, i) => tracked(i + 1, { ...long, verification: 'REFUTED', note: 'n'.repeat(200) }));
+  const justClosed = tracked(500, { ...long, verification: 'FIXED', note: 'done', checked_head_sha: H1 });
+  const open = Array.from({ length: 40 }, (_, i) => tracked(600 + i, long));
+  const body = renderV3Comment(priorWith([justClosed, ...old, ...open], { head_sha: H1 }));
+  assert.ok(body.length <= 60000);
+  const state = parseComment(body).value;
+  assert.equal(validateV3State(state), null);
+  const ids = new Set(state.findings.map((f) => f.id));
+  assert.ok([justClosed, ...open].every((f) => ids.has(f.id)));
+  const kept = old.filter((f) => ids.has(f.id));
+  assert.ok(kept.length > 0 && kept.length < old.length);
+  assert.deepEqual(kept.map((f) => f.id), old.slice(-kept.length).map((f) => f.id));
+});
+
+test('READY cannot be published while omitted blockers are pending', () => {
+  assert.match(validateV3State(priorWith([], { status: 'READY', pending_omitted: 1 })), /pending a full review/);
 });
 
 test('host rejection falls back without extra host repair call and salvages valid findings', async () => {
