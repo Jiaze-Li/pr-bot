@@ -372,6 +372,16 @@ test('a partial recovery that still has blockers asks for changes and keeps the 
   const res = await review(gh, answering({ complete: false }));
   assert.equal(res.state.status, 'CHANGES_REQUESTED');
   assert.equal(res.state.pending_omitted, 2);
+
+  // Same HEAD: the conclusion is reused like any CHANGES_REQUESTED. The fixing push gets a full review.
+  const plan = () => planLiteReview({ env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123' }, github: gh, log: () => {} });
+  gh.getMergeBase = async () => res.state.scope.merge_base_sha;
+  assert.equal((await plan()).action, 'reuse');
+  const pushed = await gh.getPr();
+  gh.getPr = async () => ({ ...pushed, head_sha: H2 });
+  assert.equal((await plan()).run, true);
+  const next = await review(gh, answering({ verdict: 'FIXED' }), '21');
+  assert.deepEqual([next.state.review.kind, next.state.status, next.state.pending_omitted], ['full', 'READY', undefined]);
 });
 
 test('no premature abort: resolutions in the same run free slots for new findings', async () => {
