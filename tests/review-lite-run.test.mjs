@@ -347,6 +347,9 @@ test('overflow keeps earlier ids then the most severe, and READY stays impossibl
   assert.equal(over.state.findings.length, 40);
   assert.ok(over.state.findings.some((f) => f.title === 'major'));
   assert.ok(!over.state.findings.some((f) => f.title === 'minor'));
+  // STOPPED is never reused: a trigger on the very same HEAD runs again.
+  const retry = await planLiteReview({ env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123' }, github: gh, log: () => {} });
+  assert.deepEqual([retry.action, retry.run], ['run', true]);
 
   // Everything listed gets fixed, but coverage is partial: the unlisted blocker may still be there.
   const partial = await review(gh, answering({ verdict: 'FIXED', complete: false }), '21');
@@ -400,6 +403,9 @@ test('closed findings reopen only with evidence (REFUTED) or as a regression (FI
   // Compaction shortens the stored description; an exact re-report still matches by id.
   const compacted = { ...refuted, title: 'r', failure_path: '' };
   assert.deepEqual(merge([nf('r')], [compacted]), [compacted]);
+  // Reopening takes the new report's full description, not the shortened stored one.
+  const [restored] = merge([nf('r', 'P2', { new_evidence: 'reachable again' })], [compacted]);
+  assert.deepEqual([restored.id, restored.title, restored.failure_path], [refuted.id, 'r', 'r fails']);
 });
 
 test('ids already published in progress keep their slot over a later, more severe finding', () => {
