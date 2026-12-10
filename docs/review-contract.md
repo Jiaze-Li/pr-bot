@@ -45,13 +45,25 @@ One conversation comment per PR, authored by the review App (`jiaze-claude-revie
     { "id": "F001", "severity": "P0|P1|P2|P3", "title": "", "path": "", "failure_path": "", "verification": "OPEN|FIXED|STILL_OPEN|REFUTED|UNVERIFIED", "checked_head_sha": "<40 hex>", "note": "..." }
   ],
   "stop_code": "execution_failed | time_limit | findings_overflow | scope_changed | pr_inactive", // STOPPED only
-  "omitted_blockers": 0,             // optional, findings_overflow only
+  "omitted_blockers": 1,             // findings_overflow only, >= 1
+  "pending_omitted": 1,              // optional, >= 1, never on READY; see Findings capacity
   "run_id": "1001",
   "updated_at": "ISO"
 }
 ```
 
-A blocking finding is `severity in P0..P2` and `verification` not in `['FIXED', 'REFUTED']`. P3 never blocks and is not a historical verification assignment. Up to 40 findings are retained; exceeding 40 P0–P2 blockers latches `STOPPED` with `stop_code: "findings_overflow"`.
+A blocking finding is `severity in P0..P2` and `verification` not in `['FIXED', 'REFUTED']`. P3 never blocks and is not a historical verification assignment.
+
+## Findings capacity
+
+- At most 40 **unresolved** P0-P2 findings are listed. FIXED and REFUTED history does not count.
+- Closed history is bounded only by the comment size. When a record does not fit, closed entries are shortened (`failure_path` emptied, `title` and `note` cut to 80 characters) and then evicted oldest first. Unresolved findings and findings closed on the record's HEAD are never evicted. A consumer whose saved observation predates an evicted finding's closure reports it as vanished and needs a human reset.
+- The count is taken after a run's verdicts are applied; a run is never aborted for it. Above 40, earlier open findings keep their place, then ids already published during the run, then new ones by severity. The run ends `STOPPED` / `findings_overflow` with `omitted_blockers`. This is not permanent: the next push or authorized trigger reviews in full.
+- `pending_omitted` records blockers that were not listed. Every later record carries it until a full review with full coverage concludes without overflowing. Until then there is no incremental review and no `READY`: a partial run with no open blocker ends `STOPPED` / `findings_overflow`. A legacy overflow record (`omitted_blockers` without `pending_omitted`) is treated the same way. A `CHANGES_REQUESTED` record carrying it is reused on the same HEAD like any other conclusion; the push that fixes the listed blockers starts the full review. A PR too large to ever reach full coverage cannot clear it and has to be split or have the bot comment reset by a human.
+
+## Reopening
+
+Every batch is shown the findings already tracked, with the reason each closed one was closed. An identical re-report of a REFUTED finding is ignored unless it carries `new_evidence`; an identical re-report of a FIXED finding reopens it as a regression. A reworded challenge reopens an id only with `reopens`, `new_evidence` and the same path. There is no semantic matching: other rewordings are new findings.
 
 ## Consumer rules (`evaluateV3Comment`)
 
