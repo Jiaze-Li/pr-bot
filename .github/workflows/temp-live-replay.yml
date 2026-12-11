@@ -28,6 +28,7 @@ jobs:
           set -euo pipefail
           git clone --no-tags https://github.com/Jiaze-Li/SpinLab.git /tmp/spinlab
           git clone --no-tags https://github.com/Jiaze-Li/Transport-all.git /tmp/transport
+          git -C /tmp/transport fetch --no-tags --depth=1 origin 6806f07289a5eaffcfe2f7ab9435760c9caa40ca 702e2426a4400489de7b51ae0807b328e42c5bb6
           gh api repos/Jiaze-Li/SpinLab/pulls/433 --jq '{title, body}' > /tmp/spinlab-pr433.json
         env:
           GH_TOKEN: ${{ github.token }}

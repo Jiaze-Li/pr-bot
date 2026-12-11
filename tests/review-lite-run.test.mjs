@@ -893,7 +893,7 @@ test('review relevance policy: prompt carries scope-specific priorities and bloc
     assert.match(p, /P0 = data loss\/corruption, security vulnerability, or wrong irreversible action/);
     assert.match(p, /P1 = core requirement fails or silently wrong results in normal use/);
     assert.match(p, /P2 = defect that realistically triggers in normal use and causes material harm/);
-    assert.match(p, /P3 = requires a rare crash\/race, manual tampering, or unusual state/);
+    assert.match(p, /P3 = requires a rare crash\/race, transient failure between steps, manual tampering, or unusual state/);
     assert.match(p, /When in doubt between P2 and P3 on a non-data, non-security issue, pick P3/);
     // material new defect vs unrelated historical issue
     assert.match(p, /concrete failure mechanism, a material consequence, and attribution to this PR or its revision/);
