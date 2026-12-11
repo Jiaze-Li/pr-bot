@@ -1,0 +1,249 @@
+name: Temporary Live Replay Acceptance (PR #173)
+
+on:
+  push:
+    branches:
+      - impl/severity-definitions
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+
+      - name: Clone public replay target repos
+        run: |
+          set -euo pipefail
+          git clone --no-tags https://github.com/Jiaze-Li/SpinLab.git /tmp/spinlab
+          git clone --no-tags https://github.com/Jiaze-Li/Transport-all.git /tmp/transport
+          gh api repos/Jiaze-Li/SpinLab/pulls/433 --jq '{title, body}' > /tmp/spinlab-pr433.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Run live replay cases (cap 5 USD)
+        id: replay
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          REVIEW_PROVIDER: ${{ vars.REVIEW_PROVIDER }}
+          REVIEW_FALLBACK_PROVIDER: ${{ vars.REVIEW_FALLBACK_PROVIDER }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
+          DEEPSEEK_BASE_URL: ${{ vars.DEEPSEEK_BASE_URL }}
+          DEEPSEEK_MODEL: ${{ vars.DEEPSEEK_MODEL }}
+          DEEPSEEK_REASONING_EFFORT: ${{ vars.DEEPSEEK_REASONING_EFFORT }}
+          DEEPSEEK_INPUT_PRICE_PER_MTOK: ${{ vars.DEEPSEEK_INPUT_PRICE_PER_MTOK }}
+          DEEPSEEK_OUTPUT_PRICE_PER_MTOK: ${{ vars.DEEPSEEK_OUTPUT_PRICE_PER_MTOK }}
+          DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK: ${{ vars.DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          GEMINI_THINKING_LEVEL: ${{ vars.GEMINI_THINKING_LEVEL }}
+          GEMINI_INPUT_PRICE_PER_MTOK: ${{ vars.GEMINI_INPUT_PRICE_PER_MTOK }}
+          GEMINI_OUTPUT_PRICE_PER_MTOK: ${{ vars.GEMINI_OUTPUT_PRICE_PER_MTOK }}
+          GEMINI_CACHED_INPUT_PRICE_PER_MTOK: ${{ vars.GEMINI_CACHED_INPUT_PRICE_PER_MTOK }}
+          REVIEW_MAX_TURNS: ${{ vars.REVIEW_MAX_TURNS }}
+          REVIEW_MAX_BUDGET_USD: ${{ vars.REVIEW_MAX_BUDGET_USD }}
+          REVIEW_TIMEOUT_MS: ${{ vars.REVIEW_TIMEOUT_MS }}
+        run: |
+          node --input-type=module - <<'EOF'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import { execFileSync } from 'node:child_process';
+          import { createLiteProvider, buildLitePrompt } from './scripts/review-lite.mjs';
+          import { evaluateExecution, LITE_RESULT_SCHEMA } from './scripts/review-lite-output.mjs';
+          import { DEFAULT_IGNORE, splitDiffByFile } from './scripts/shared-diff.mjs';
+
+          const NOMINAL_CAP_USD = 5.0;
+          const STOP_BEFORE_USD = 4.5;
+
+          const spinlabPr = JSON.parse(fs.readFileSync('/tmp/spinlab-pr433.json', 'utf8'));
+          const spinlabReq = `${spinlabPr.title}\n\n${spinlabPr.body}`.slice(0, 8000);
+          const transportManifest = JSON.parse(fs.readFileSync('benchmark/review-quality/manifest.json', 'utf8'));
+          const transportReq = fs.readFileSync('benchmark/review-quality/requirements.txt', 'utf8').slice(0, 8000);
+
+          const cases = [
+            {
+              id: 'spinlab-433-r1',
+              label: 'SpinLab #433 @ 881b30be (F-4a1f7333, F-8b4db534)',
+              repo: 'Jiaze-Li/SpinLab',
+              prNumber: 433,
+              sourceDir: '/tmp/spinlab',
+              baseSha: '9df7cf0221a2320d24bd29e3bda6642a27382338',
+              headSha: '881b30be042ca8d058d4f91862bdf3dd5d57113e',
+              requirementsText: spinlabReq,
+              batchFiles: null,
+            },
+            {
+              id: 'spinlab-433-r3',
+              label: 'SpinLab #433 @ ed9d2ac9 (F-fabd848b)',
+              repo: 'Jiaze-Li/SpinLab',
+              prNumber: 433,
+              sourceDir: '/tmp/spinlab',
+              baseSha: '9df7cf0221a2320d24bd29e3bda6642a27382338',
+              headSha: 'ed9d2ac904e7e822569390b48d7e4b1c99f21837',
+              requirementsText: spinlabReq,
+              batchFiles: null,
+            },
+            {
+              id: 'transport-B1',
+              label: 'Transport-all B1 (GT-01 P1 UnboundLocalError)',
+              repo: 'nbb2026/Transport-all',
+              prNumber: 6,
+              sourceDir: '/tmp/transport',
+              baseSha: transportManifest.case.base_sha,
+              headSha: transportManifest.case.head_sha,
+              requirementsText: transportReq,
+              batchFiles: transportManifest.batches.find((b) => b.id === 'B1').files,
+            },
+            {
+              id: 'transport-B3',
+              label: 'Transport-all B3 (GT-04 P2, GT-06 P2)',
+              repo: 'nbb2026/Transport-all',
+              prNumber: 6,
+              sourceDir: '/tmp/transport',
+              baseSha: transportManifest.case.base_sha,
+              headSha: transportManifest.case.head_sha,
+              requirementsText: transportReq,
+              batchFiles: transportManifest.batches.find((b) => b.id === 'B3').files,
+            },
+            {
+              id: 'transport-B2',
+              label: 'Transport-all B2 (GT-02, GT-03, GT-04, GT-05 P2)',
+              repo: 'nbb2026/Transport-all',
+              prNumber: 6,
+              sourceDir: '/tmp/transport',
+              baseSha: transportManifest.case.base_sha,
+              headSha: transportManifest.case.head_sha,
+              requirementsText: transportReq,
+              batchFiles: transportManifest.batches.find((b) => b.id === 'B2').files,
+            },
+          ];
+
+          const results = [];
+          let totalCostUsd = 0;
+
+          for (const c of cases) {
+            if (totalCostUsd >= STOP_BEFORE_USD) {
+              results.push({ id: c.id, label: c.label, skipped: true, reason: `cost cap guard (${totalCostUsd.toFixed(4)} >= ${STOP_BEFORE_USD})` });
+              continue;
+            }
+            const workDir = `/tmp/replay-${c.id}`;
+            fs.rmSync(workDir, { recursive: true, force: true });
+            const ctxDir = path.join(workDir, '.review-context');
+            const safeDir = path.join(workDir, 'safe-target');
+            const baseDir = path.join(workDir, 'base-target');
+            fs.mkdirSync(ctxDir, { recursive: true });
+
+            const diffText = execFileSync('git', ['-C', c.sourceDir, 'diff', '--no-ext-diff', '--no-textconv', '--unified=3', c.baseSha, c.headSha], { maxBuffer: 50 * 1024 * 1024, encoding: 'utf8' });
+            const changedFiles = execFileSync('git', ['-C', c.sourceDir, 'diff', '--no-ext-diff', '--no-textconv', '--name-only', c.baseSha, c.headSha], { encoding: 'utf8' }).split('\n').filter(Boolean);
+            const diffStat = execFileSync('git', ['-C', c.sourceDir, 'diff', '--no-ext-diff', '--no-textconv', '--stat', c.baseSha, c.headSha], { encoding: 'utf8' });
+
+            fs.writeFileSync(path.join(ctxDir, 'pr.json'), JSON.stringify({ number: c.prNumber, headRefOid: c.headSha, baseRefOid: c.baseSha }));
+            fs.writeFileSync(path.join(ctxDir, 'merge-base.txt'), `${c.baseSha}\n`);
+            fs.writeFileSync(path.join(ctxDir, 'changed-files.txt'), `${changedFiles.join('\n')}\n`);
+            fs.writeFileSync(path.join(ctxDir, 'pr.diff'), diffText);
+            fs.writeFileSync(path.join(ctxDir, 'diff-stat.txt'), diffStat);
+            fs.writeFileSync(path.join(ctxDir, 'ignore-patterns.txt'), '');
+
+            execFileSync('node', ['scripts/materialize-safe-tree.mjs'], {
+              env: { ...process.env, HEAD_SHA: c.headSha, SOURCE_REPO_DIR: c.sourceDir, OUTPUT_DIR: safeDir, REVIEW_CONTEXT_DIR: ctxDir },
+              stdio: 'inherit',
+            });
+            const basePathsZ = execFileSync('git', ['-C', c.sourceDir, 'diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--name-only', '-z', c.baseSha, c.headSha]);
+            const basePathsFile = path.join(ctxDir, 'base-paths.z');
+            fs.writeFileSync(basePathsFile, basePathsZ);
+            execFileSync('node', ['scripts/materialize-safe-tree.mjs'], {
+              env: { ...process.env, HEAD_SHA: c.baseSha, SOURCE_REPO_DIR: c.sourceDir, OUTPUT_DIR: baseDir, REVIEW_CONTEXT_DIR: ctxDir, ONLY_PATHS_FILE: basePathsFile },
+              stdio: 'inherit',
+            });
+
+            const assignedPaths = c.batchFiles ?? changedFiles;
+            const chunks = splitDiffByFile(diffText).filter((ch) => assignedPaths.includes(ch.path));
+            const batchDiff = chunks.map((ch) => ch.text).join('\n');
+
+            const provider = await createLiteProvider({
+              env: { ...process.env, REVIEW_CONTEXT_DIR: ctxDir, SAFE_REPO_DIR: safeDir, BASE_REPO_DIR: baseDir },
+            });
+            provider.preflight();
+            const strategy = provider.strategy(false);
+            const prompt = buildLitePrompt({
+              repo: c.repo,
+              prNumber: c.prNumber,
+              headSha: c.headSha,
+              reviewKind: 'full',
+              requirementsText: c.requirementsText,
+              changedFiles,
+              assignedPaths,
+              diffText: batchDiff,
+              ...strategy,
+            });
+
+            const started = Date.now();
+            const outcome = await provider.run({ prompt, ignore: DEFAULT_IGNORE, fallback: false, schema: LITE_RESULT_SCHEMA });
+            const ev = evaluateExecution({ outcome, assignedPaths, assignedBlockers: [] });
+            const durationMs = Date.now() - started;
+            const meta = outcome?.meta ?? {};
+            const cost = Number.isFinite(meta.cost_usd_nominal) ? meta.cost_usd_nominal : 0;
+            totalCostUsd += cost;
+
+            const findings = ev.usable ? ev.structured.findings : ev.salvage.findings;
+            const caseResult = {
+              id: c.id,
+              label: c.label,
+              ok: outcome?.ok ?? false,
+              usable: ev.usable,
+              provider: meta.provider ?? provider.name,
+              requested_model: meta.requested_model ?? null,
+              resolved_model: meta.resolved_model ?? null,
+              turns_used: meta.num_turns ?? null,
+              duration_ms: durationMs,
+              input_tokens: meta.input_tokens ?? null,
+              output_tokens: meta.output_tokens ?? null,
+              cache_read_input_tokens: meta.cache_read_input_tokens ?? null,
+              cost_usd_nominal: cost,
+              cost_source: meta.cost_source ?? null,
+              findings: findings.map((f) => ({ severity: f.severity, path: f.path, title: f.title, failure_path: f.failure_path })),
+            };
+            results.push(caseResult);
+            console.log(`CASE ${c.id}:`, JSON.stringify(caseResult, null, 2));
+          }
+
+          const report = {
+            head_sha: process.env.GITHUB_SHA,
+            run_id: process.env.GITHUB_RUN_ID,
+            run_url: `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`,
+            nominal_cap_usd: NOMINAL_CAP_USD,
+            total_cost_usd_nominal: Number(totalCostUsd.toFixed(6)),
+            results,
+          };
+          fs.writeFileSync('replay-results.json', JSON.stringify(report, null, 2));
+
+          const md = [
+            `### Live Replay Acceptance (HEAD \`${report.head_sha?.slice(0, 7)}\`)`,
+            `Run: ${report.run_url}`,
+            `Total nominal cost: $${report.total_cost_usd_nominal.toFixed(4)} / $${NOMINAL_CAP_USD.toFixed(2)}`,
+            '',
+            ...results.map((r) => r.skipped
+              ? `- **${r.id}** (${r.label}): SKIPPED (${r.reason})`
+              : `- **${r.id}** (${r.label}): \`${r.provider}\` / \`${r.resolved_model ?? r.requested_model}\`, usable=${r.usable}, cost=$${(r.cost_usd_nominal ?? 0).toFixed(4)}, tokens(in=${r.input_tokens}, out=${r.output_tokens}, cache=${r.cache_read_input_tokens}), findings=${r.findings.length}\n${r.findings.map((f) => `  - [${f.severity}] \`${f.path}\`: ${f.title}`).join('\n')}`
+            ),
+          ].join('\n');
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${md}\n`);
+          EOF
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: replay-results
+          path: replay-results.json
