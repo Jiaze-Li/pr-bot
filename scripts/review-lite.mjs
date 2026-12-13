@@ -667,12 +667,16 @@ export async function runLiteReview({
   }
 
   const { batches, coverage } = computeCoverage({ scopeChunks, plannedBatches, startedBatches, batchOutcomes, preUnassigned, notExaminedPaths: allNotExamined });
+  const fallbackAlert = (fallbackCount >= MAX_FALLBACKS_PER_RUN || (fallbackCount >= 1 && hostRejectedCount >= 1))
+    ? `fallback storm guard: ${fallbackCount} ${provider.fallbackName} fallback execution(s) and ${hostRejectedCount} host_rejected primary output(s) in this run; inspect lite_execution logs`
+    : null;
+  if (fallbackAlert) log(`::error::${fallbackAlert}`);
   if (prInactiveStop || scopeAbortReason) {
     const merged = mergeNow(false);
     const code = stopPrecedence({ pr_inactive: prInactiveStop, scope_changed: Boolean(scopeAbortReason) });
     const st = makeState('STOPPED', scopeAbortReason ?? 'PR closed or draft', { stop_code: code, batches, coverage, findings: merged.findings, pending: pendingAfter(merged) });
     await writeState(st);
-    return { action: 'stopped', state: st };
+    return { action: 'stopped', state: st, fallbackAlert };
   }
   if (elapsedSec() >= SLOW_RUN_SECONDS && !slowReported) addWarning(warningsMap, 'slow_run', `elapsed ${Math.floor(elapsedSec() / 60)}m`);
   if (batches.usable === 0 && (coverage.files_total > 0 || openBlockers.length > 0)) {
@@ -681,7 +685,7 @@ export async function runLiteReview({
     const code = stopPrecedence({ time_limit: timedOutBeforeStart, execution_failed: !timedOutBeforeStart });
     const st = makeState('STOPPED', code === 'time_limit' ? 'run wall-time limit reached before any batch started' : 'no usable execution in any started batch', { stop_code: code, batches, coverage, findings: merged.findings, pending: pendingAfter(merged) });
     await writeState(st);
-    return { action: 'stopped', state: st };
+    return { action: 'stopped', state: st, fallbackAlert };
   }
 
   const merged = mergeNow(true);
@@ -694,12 +698,8 @@ export async function runLiteReview({
       : `findings_overflow: ${stillOwed} earlier unlisted blocker(s) need a full-coverage review before READY`;
     const st = makeState('STOPPED', reason, { stop_code: 'findings_overflow', omitted_blockers: stillOwed, pending: stillOwed, batches, coverage, findings: merged.findings });
     await writeState(st);
-    return { action: 'stopped', state: st };
+    return { action: 'stopped', state: st, fallbackAlert };
   }
-  const fallbackAlert = (fallbackCount >= MAX_FALLBACKS_PER_RUN || (fallbackCount >= 1 && hostRejectedCount >= 1))
-    ? `fallback storm guard: ${fallbackCount} ${provider.fallbackName} fallback execution(s) and ${hostRejectedCount} host_rejected primary output(s) in this run; inspect lite_execution logs`
-    : null;
-  if (fallbackAlert) log(`::error::${fallbackAlert}`);
   const finalStatus = hasBlocker ? 'CHANGES_REQUESTED' : 'READY';
   const finalReason = hasBlocker ? `${merged.findings.filter(isBlockingV3).length} unresolved blocking finding(s)`
     : (coverage.kind === 'partial' ? 'partial review concluded; no unresolved blocking findings' : 'review concluded; no unresolved blocking findings');

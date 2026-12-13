@@ -1150,4 +1150,23 @@ test('fallback storm guard caps fallbacks per run and alerts on host_rejected pr
   assert.ok(res.fallbackAlert, 'fallbackAlert must be set');
   assert.ok(logs.some((l) => l.startsWith('::error::fallback storm guard:')));
   assert.equal(res.state.status, 'READY');
+
+  // STOPPED path must also carry fallbackAlert so main() still fails loudly.
+  const stoppedLogs = [];
+  const stoppedRes = await runLiteReview({
+    env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '124', GITHUB_RUN_ID: '1000', REVIEW_PARALLELISM: '1' },
+    github: makeMockGithub({ pr: { state: 'open', draft: false, head_sha: H1, base_sha: BASE, title: 'T', body: 'B' }, comments: [] }),
+    scopePollMs: 0, log: (m) => stoppedLogs.push(m),
+    provider: {
+      limits: { maxTurns: 6 }, name: 'deepseek', fallbackName: 'gemini', canFallback: true,
+      async run({ fallback }) {
+        if (fallback) return { ok: false, errorKind: 'execution', error: 'down', meta: { provider: 'gemini' } };
+        return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [{ id: 'F-stray', ref: 'deadbeef', verification: 'FIXED', note: 'stray' }], complete: true }, meta: { provider: 'deepseek' } };
+      },
+    },
+    loadCtx: () => ({ changedFiles: ['a.js'], diffText: makeDiff('a.js', ['+1']), ignoreText: '' }),
+  });
+  assert.equal(stoppedRes.action, 'stopped');
+  assert.ok(stoppedRes.fallbackAlert, 'STOPPED path must still emit fallbackAlert');
+  assert.ok(stoppedLogs.some((l) => l.startsWith('::error::fallback storm guard:')));
 });
