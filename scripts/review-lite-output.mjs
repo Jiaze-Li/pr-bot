@@ -242,6 +242,15 @@ export function evaluateExecution({ outcome, assignedPaths, assignedBlockers = [
   if (norm.fatalNoRepair) {
     return { usable: false, partial: false, notExamined: [], salvage: salvageItems(outcome.structured, { assignedBlockers, assignedBlockerIds }), reason: norm.fatalNoRepair, noRepair: true, normalized: false };
   }
+  const assignedMap = buildAssignedBlockerMap(assignedBlockers, assignedBlockerIds);
+  let normalized = norm.normalized;
+  if (Array.isArray(norm.value.prior_findings)) {
+    const kept = norm.value.prior_findings.filter((p) => !(p && typeof p === 'object' && !Array.isArray(p) && typeof p.id === 'string' && p.id.trim() && !assignedMap.has(p.id)));
+    if (kept.length !== norm.value.prior_findings.length) {
+      norm.value.prior_findings = kept;
+      normalized = true;
+    }
+  }
   const valErr = validateLitePayload(norm.value, { assignedPaths, assignedBlockers, assignedBlockerIds });
   if (valErr) {
     return {
@@ -249,11 +258,11 @@ export function evaluateExecution({ outcome, assignedPaths, assignedBlockers = [
       salvage: salvageItems(norm.value, { assignedBlockers, assignedBlockerIds }),
       reason: valErr,
       noRepair: valErr === 'all_not_examined',
-      normalized: norm.normalized,
+      normalized,
     };
   }
   const notExamined = norm.value.complete ? [] : [...new Set(norm.value.not_examined.filter((p) => assignedPaths.includes(p)))].slice(0, 10);
-  return { usable: true, partial: !norm.value.complete, notExamined, structured: norm.value, normalized: norm.normalized };
+  return { usable: true, partial: !norm.value.complete, notExamined, structured: norm.value, normalized };
 }
 
 // Merges prior findings, per-blocker claims across batches/attempts (F002), and new findings.
