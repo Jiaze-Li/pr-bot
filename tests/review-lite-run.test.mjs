@@ -334,7 +334,8 @@ for (const [label, oldHead] of [['same HEAD', H1], ['new HEAD', OLD_HEAD]]) {
     assert.equal(res.state.findings.length, 43);
     assert.equal(res.state.findings.filter(isOpen).length, 17);
     assert.equal(res.state.findings.find((f) => f.id === 'F008').verification, 'REFUTED');
-    assert.match(prompts[0], /id=F008 \[REFUTED\] a\.js: Tracked 8 \| closed because: guard 8 exists/);
+    assert.match(prompts[0], /reopens=F008 \[REFUTED\] a\.js: Tracked 8 \| closed because: guard 8 exists/);
+    assert.doesNotMatch(prompts[0], /<<<TRACKED[\s\S]*id=F008/);
   });
 }
 
@@ -1118,4 +1119,58 @@ test('PATCH retry scope guard: refuses stale READY when requirements or merge-ba
     loadCtx: () => ({ changedFiles: ['a.js'], diffText: makeDiff('a.js', ['+1']), ignoreText: '' }),
   }), /PR HEAD moved before PATCH retry/);
   assert.equal(execFailPatches, 1);
+});
+
+test('fallback storm guard caps fallbacks per run and alerts on host_rejected primary fallback', async () => {
+  const closed = { id: 'F-closed', severity: 'P2', path: 'a.js', title: 'Old fixed', failure_path: 'fp', verification: 'FIXED', note: 'done', checked_head_sha: OLD_HEAD };
+  const otherOpen = { id: 'F-other', severity: 'P2', path: 'b.js', title: 'Other open', failure_path: 'fp', verification: 'OPEN', checked_head_sha: OLD_HEAD };
+  const prompt = buildLitePrompt({ repo: 'owner/repo', prNumber: 1, headSha: H1, reviewKind: 'full', requirementsText: '', changedFiles: ['a.js'], assignedPaths: ['a.js'], diffText: '', blockers: [], known: [closed, otherOpen] });
+  assert.match(prompt, /No open blockers are assigned to this batch; return prior_findings: \[\]\./);
+  assert.match(prompt, /reopens=F-closed \[FIXED\] a\.js: Old fixed/);
+  assert.match(prompt, /\[OPEN, other batch\] b\.js: Other open/);
+  assert.doesNotMatch(prompt, /F-other/);
+  assert.doesNotMatch(prompt, /<<<TRACKED[\s\S]*id=F-/);
+
+  const files = Array.from({ length: 4 }, (_, i) => `dir${i}/file${i}.js`);
+  const diff = files.map((f) => makeDiff(f, [`+${'x'.repeat(45000)}`])).join('\n');
+  const gh = makeMockGithub({ pr: { state: 'open', draft: false, head_sha: H1, base_sha: BASE, title: 'T', body: 'B' }, comments: [] });
+  const logs = [];
+  let primaryCalls = 0; let fallbackCalls = 0;
+  const res = await runLiteReview({
+    env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: '999', REVIEW_PARALLELISM: '1' },
+    github: gh, scopePollMs: 0, log: (m) => logs.push(m),
+    provider: {
+      limits: { maxTurns: 6 }, name: 'deepseek', fallbackName: 'gemini', canFallback: true,
+      async run({ fallback }) {
+        if (fallback) { fallbackCalls += 1; return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: true }, meta: { provider: 'gemini' } }; }
+        primaryCalls += 1;
+        return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [{ id: 'F-stray', ref: 'deadbeef', verification: 'FIXED', note: 'stray' }], complete: true }, meta: { provider: 'deepseek' } };
+      },
+    },
+    loadCtx: () => ({ changedFiles: files, diffText: diff, ignoreText: '' }),
+  });
+  assert.ok(primaryCalls >= 3, `expected multiple batches, got ${primaryCalls}`);
+  assert.equal(fallbackCalls, 2, 'fallback must stop after MAX_FALLBACKS_PER_RUN');
+  assert.ok(res.fallbackAlert, 'fallbackAlert must be set');
+  assert.ok(logs.some((l) => l.startsWith('::error::fallback storm guard:')));
+  assert.equal(res.state.status, 'READY');
+
+  // STOPPED path must also carry fallbackAlert so main() still fails loudly.
+  const stoppedLogs = [];
+  const stoppedRes = await runLiteReview({
+    env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '124', GITHUB_RUN_ID: '1000', REVIEW_PARALLELISM: '1' },
+    github: makeMockGithub({ pr: { state: 'open', draft: false, head_sha: H1, base_sha: BASE, title: 'T', body: 'B' }, comments: [] }),
+    scopePollMs: 0, log: (m) => stoppedLogs.push(m),
+    provider: {
+      limits: { maxTurns: 6 }, name: 'deepseek', fallbackName: 'gemini', canFallback: true,
+      async run({ fallback }) {
+        if (fallback) return { ok: false, errorKind: 'execution', error: 'down', meta: { provider: 'gemini' } };
+        return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [{ id: 'F-stray', ref: 'deadbeef', verification: 'FIXED', note: 'stray' }], complete: true }, meta: { provider: 'deepseek' } };
+      },
+    },
+    loadCtx: () => ({ changedFiles: ['a.js'], diffText: makeDiff('a.js', ['+1']), ignoreText: '' }),
+  });
+  assert.equal(stoppedRes.action, 'stopped');
+  assert.ok(stoppedRes.fallbackAlert, 'STOPPED path must still emit fallbackAlert');
+  assert.ok(stoppedLogs.some((l) => l.startsWith('::error::fallback storm guard:')));
 });
