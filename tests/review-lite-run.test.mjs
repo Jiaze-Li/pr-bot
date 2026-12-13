@@ -897,6 +897,10 @@ test('review relevance policy: prompt carries scope-specific priorities and bloc
     assert.match(p, /When in doubt between P2 and P3 on a non-data, non-security issue, pick P3/);
     // material new defect vs unrelated historical issue
     assert.match(p, /concrete failure mechanism, a material consequence, and attribution to this PR or its revision/);
+    // do not flag unverified historical GitHub permalinks as broken
+    assert.match(p, /External links and historical permalinks:/);
+    assert.match(p, /never report a GitHub permalink.*broken, missing, or pointing at a wrong commit based on diff text alone/);
+    assert.match(p, /if you cannot fetch or inspect the target commit or URL, do not speculate or file it as a P0-P2 blocker/);
     assert.match(p, /genuinely material PR-introduced defect missed earlier qualifies/);
     assert.match(p, /pre-existing unrelated issue.*is not a blocker/);
     assert.match(p, /Removing a test blocks only when/);
