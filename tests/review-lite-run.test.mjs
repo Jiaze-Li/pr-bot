@@ -1144,7 +1144,7 @@ test('fallback storm guard caps fallbacks per run and alerts on host_rejected pr
       async run({ fallback }) {
         if (fallback) { fallbackCalls += 1; return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: true }, meta: { provider: 'gemini' } }; }
         primaryCalls += 1;
-        return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [{ id: 'F-stray', ref: 'deadbeef', verification: 'FIXED', note: 'stray' }], complete: true }, meta: { provider: 'deepseek' } };
+        return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: false, not_examined: [] }, meta: { provider: 'deepseek' } };
       },
     },
     loadCtx: () => ({ changedFiles: files, diffText: diff, ignoreText: '' }),
@@ -1165,7 +1165,7 @@ test('fallback storm guard caps fallbacks per run and alerts on host_rejected pr
       limits: { maxTurns: 6 }, name: 'deepseek', fallbackName: 'gemini', canFallback: true,
       async run({ fallback }) {
         if (fallback) return { ok: false, errorKind: 'execution', error: 'down', meta: { provider: 'gemini' } };
-        return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [{ id: 'F-stray', ref: 'deadbeef', verification: 'FIXED', note: 'stray' }], complete: true }, meta: { provider: 'deepseek' } };
+        return { ok: true, errorKind: 'none', structured: { findings: [], prior_findings: [], complete: false, not_examined: [] }, meta: { provider: 'deepseek' } };
       },
     },
     loadCtx: () => ({ changedFiles: ['a.js'], diffText: makeDiff('a.js', ['+1']), ignoreText: '' }),
@@ -1173,4 +1173,50 @@ test('fallback storm guard caps fallbacks per run and alerts on host_rejected pr
   assert.equal(stoppedRes.action, 'stopped');
   assert.ok(stoppedRes.fallbackAlert, 'STOPPED path must still emit fallbackAlert');
   assert.ok(stoppedLogs.some((l) => l.startsWith('::error::fallback storm guard:')));
+});
+
+test('SpinLab #489 regression: unassigned prior_findings entries are dropped without rejecting the batch or burning fallback', async () => {
+  const b1 = { id: 'F-be741ce63f63ad621f7859a769eae2ff', severity: 'P2', title: 'Temperature offset', path: 'WorkbenchPlotDisplayVocabulary.swift', failure_path: 'drops °C offset', verification: 'OPEN', checked_head_sha: H1 };
+  const ref1 = computeAssignmentRef(b1, H2);
+  const priorState = {
+    schema_version: 3, repo: 'Jiaze-Li/SpinLab', pr_number: 489, head_sha: H1, status: 'CHANGES_REQUESTED',
+    reason: '1 open', scope: { merge_base_sha: BASE, requirements_sha256: 'a'.repeat(64), requirements_truncated: false, files_sha256: 'b'.repeat(64), total_files: 1, skipped_files: 0 },
+    review: { kind: 'full' }, batches: { total: 1, usable: 1, partial: 0, failed: 0 },
+    coverage: { kind: 'full', files_total: 1, files_assigned: 1, files_unassigned: 0, files_failed: 0, bytes_total: 100, bytes_unassigned: 0, unassigned_paths: [], failed_paths: [], not_examined_paths: [] },
+    execution: { elapsed_seconds: 1, warnings: [] }, evidence: { status: 'absent' },
+    findings: [b1], run_id: '1', updated_at: '2026-12-13T09:08:32Z',
+  };
+  let fallbackCalls = 0;
+  const res = await runLiteReview({
+    env: { TARGET_REPO: 'Jiaze-Li/SpinLab', PR_NUMBER: '489', GITHUB_RUN_ID: '49091802397' },
+    github: makeMockGithub({
+      pr: { state: 'open', draft: false, head_sha: H2, base_sha: BASE, title: 'Unify axis unit conversion', body: 'Fixes P2 and refutes P3 F-161a5af59ad54c962969f18210fb12f7' },
+      comments: [{ id: '1', type: 'Bot', login: 'jiaze-claude-review-bot[bot]', body: renderV3Comment(priorState) }],
+    }),
+    scopePollMs: 0, log: () => {},
+    provider: {
+      limits: { maxTurns: 6 }, name: 'deepseek', fallbackName: 'gemini', canFallback: true,
+      async run({ fallback }) {
+        if (fallback) { fallbackCalls += 1; return { ok: false, errorKind: 'unavailable', httpStatus: 429, error: 'rate limited', meta: { provider: 'gemini' } }; }
+        return {
+          ok: true, errorKind: 'none',
+          structured: {
+            complete: true,
+            findings: [],
+            prior_findings: [
+              { id: b1.id, ref: ref1, verification: 'FIXED', note: 'UnitBook.convert handles offset' },
+              { id: 'F-161a5af59ad54c962969f18210fb12f7', ref: 'deadbeef', verification: 'REFUTED', note: 'P3 echoed from PR prose' },
+            ],
+          },
+          meta: { provider: 'deepseek' },
+        };
+      },
+    },
+    loadCtx: () => ({ changedFiles: ['WorkbenchPlotDisplayVocabulary.swift'], diffText: makeDiff('WorkbenchPlotDisplayVocabulary.swift', ['+1']), ignoreText: '' }),
+  });
+  assert.equal(fallbackCalls, 0, 'must not call fallback when only extra unassigned verdict was returned');
+  assert.equal(res.action, 'concluded');
+  assert.equal(res.state.status, 'READY');
+  assert.equal(res.state.findings.find((f) => f.id === b1.id)?.verification, 'FIXED');
+  assert.ok(res.state.execution.warnings.some((w) => w.code === 'output_normalized'));
 });
