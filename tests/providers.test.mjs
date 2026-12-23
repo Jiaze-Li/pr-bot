@@ -1274,6 +1274,7 @@ test('OpenCode Go: low-effort exploration, thinking disabled on every tool-disab
   // Forced finish: four exploration turns, then the reserved final request.
   const forced = await run([read(), read(), read(), read(), good()]);
   assert.equal(forced.bodies.length, 5);
+  for (const body of forced.bodies) assert.equal(body.max_tokens, 32_768);
   forced.bodies.slice(0, 4).forEach((b) => assertExplore(b));
   assertClosed(forced.bodies[4]);
   assert.equal(forced.r.meta.final_effort, 'none');
