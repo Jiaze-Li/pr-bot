@@ -574,12 +574,17 @@ export async function runLiteReview({
       known: priorFindings.filter((f) => f.severity !== 'P3' && !batchAssignedMap.has(f.id)),
       ...strategy,
     });
-    for (let attempt = 1; attempt <= 2; attempt += 1) {
+    let fallbackAttempt = 2;
+    for (let attempt = 1; attempt <= fallbackAttempt; attempt += 1) {
       if (ac.signal.aborted || executionsUsed >= MAX_EXECUTIONS) break;
-      const useFallback = attempt === 2 && provider.canFallback && !unavailableProviders.has(provider.fallbackName);
+      if (attempt > 1 && now() - startedAt >= RUN_WALL_MS) break;
+      const fallbackAvailable = provider.canFallback && !unavailableProviders.has(provider.fallbackName);
+      const useFallback = attempt === fallbackAttempt && fallbackAvailable;
+      // Without fallback the normal second primary attempt already serves as the retry.
+      if (attempt === 3 && !useFallback) break;
       const targetProvider = useFallback ? provider.fallbackName : provider.name;
       if (unavailableProviders.has(targetProvider)) {
-        if (attempt === 1 && provider.canFallback && !unavailableProviders.has(provider.fallbackName)) continue;
+        if (attempt < fallbackAttempt && fallbackAvailable) continue;
         break;
       }
       executionsUsed += 1;
@@ -640,6 +645,13 @@ export async function runLiteReview({
         await writeProgress(`settled batch ${batch.index} attempt ${attempt}`);
       });
       if (ev.usable) return;
+      // Start with fresh context only after the adapter's truncation handling failed.
+      if (attempt === 1 && targetProvider === 'deepseek' && fallbackAvailable &&
+          outcome?.meta?.exploration_stop_reason !== 'wall_time' &&
+          (outcome?.ok || outcome?.errorKind === 'malformed') &&
+          (outcome.meta?.truncation_recovery || outcome.meta?.rejection_codes?.includes('truncated'))) {
+        fallbackAttempt = 3;
+      }
     }
     if (!batchOutcomes.has(batch.index)) {
       batchOutcomes.set(batch.index, { usable: false, partial: false });
