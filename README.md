@@ -50,6 +50,8 @@ The review runs one provider. An optional second provider replaces it only when 
 | `GEMINI_MODEL` | `gemini-flash-latest` | Gemini model |
 | `GEMINI_THINKING_LEVEL` | `medium` | `minimal`, `low`, `medium`, `high` |
 
+If DeepSeek output is truncated and still unusable after in-context recovery, the batch gets one fresh DeepSeek execution before Gemini fallback. Recovered fragments can supply findings but cannot certify coverage. HTTP failures and timeouts retain their normal handling. The retry counts toward the same 16 executions and cannot start after the 30-minute limit.
+
 A provider that returns 402/quota/unavailable is not re-probed in the same run (at most one probe per provider per workflow run); a later trigger probes again, so recovery needs no fake commit or manual budget. All providers get the same prompt, the same Read/Glob/Grep gateway tools, the same result schema and the same validation. Each execution (primary, fallback, repair) logs one `lite_execution` JSON line: batch, attempt, turn/tool-call counts and stop reason; `ok` (adapter returned a result) versus `usable` (the host accepted it), `outcome` and fixed `rejection_codes`; error kind and `cancel_reason` (a cancelled run is not a timeout); duration, model ids, token counts, nominal cost with its source (an estimate, never a bill) and the slowest turn. `null` means not reported. The line never contains model output, prompts, tool results or provider error text.
 
 Optional nominal prices per million tokens, used only for that diagnostics estimate: `DEEPSEEK_INPUT_PRICE_PER_MTOK`, `DEEPSEEK_OUTPUT_PRICE_PER_MTOK`, `DEEPSEEK_CACHED_INPUT_PRICE_PER_MTOK`, `GEMINI_INPUT_PRICE_PER_MTOK`, `GEMINI_OUTPUT_PRICE_PER_MTOK`, `GEMINI_CACHED_INPUT_PRICE_PER_MTOK`.

@@ -1220,3 +1220,33 @@ test('SpinLab #489 regression: unassigned prior_findings entries are dropped wit
   assert.equal(res.state.findings.find((f) => f.id === b1.id)?.verification, 'FIXED');
   assert.ok(res.state.execution.warnings.some((w) => w.code === 'output_normalized'));
 });
+
+test('DeepSeek gets one fresh review after unusable truncation before Gemini', async () => {
+  const truncated = { ok: true, errorKind: 'none', meta: { truncation_recovery: true }, structured: { complete: true, findings: [], prior_findings: [] } };
+  const malformed = { ok: false, errorKind: 'malformed', meta: { rejection_codes: ['truncated'] } };
+  const accepted = { ok: true, errorKind: 'none', structured: { complete: true, findings: [], prior_findings: [] } };
+  for (const [responses, expected, canFallback = true] of [
+    [[truncated, accepted], ['deepseek', 'deepseek']],
+    [[malformed, truncated, accepted], ['deepseek', 'deepseek', 'gemini']],
+    [[truncated, truncated], ['deepseek', 'deepseek'], false],
+    [[accepted], ['deepseek']],
+    [[{ ...truncated, ok: false, errorKind: 'timeout' }, accepted], ['deepseek', 'gemini']],
+  ]) {
+    const calls = [];
+    const pr = { state: 'open', draft: false, head_sha: H1, base_sha: BASE, title: 'Fix', body: 'Fix it' };
+    const result = await runLiteReview({
+      env: { TARGET_REPO: 'owner/repo', PR_NUMBER: '123', GITHUB_RUN_ID: '1' },
+      github: makeMockGithub({ pr }), scopePollMs: 0, log() {},
+      provider: {
+        name: 'deepseek', fallbackName: 'gemini', canFallback,
+        async run({ fallback }) {
+          calls.push(fallback ? 'gemini' : 'deepseek');
+          return responses[calls.length - 1];
+        },
+      },
+      loadCtx: () => ({ changedFiles: ['a.js'], diffText: makeDiff('a.js', ['+1']), ignoreText: '' }),
+    });
+    assert.deepEqual(calls, expected);
+    assert.equal(result.state.status, canFallback ? 'READY' : 'STOPPED');
+  }
+});
